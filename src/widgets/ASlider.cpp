@@ -229,6 +229,34 @@ void TipWindow::SetLabel(const TranslatableString & label)
    mLabel = label;
 }
 
+SliderDragTip::SliderDragTip() = default;
+
+SliderDragTip::~SliderDragTip()
+{
+   if (mWindow)
+      mWindow->Destroy();
+}
+
+void SliderDragTip::Show(wxWindow &parent, const wxRect &bounds,
+   const TranslatableString &value, const TranslatableStrings &labels)
+{
+   if (!mWindow)
+      mWindow = safenew TipWindow(&parent, labels);
+   auto &tip = *mWindow.get();
+   tip.SetLabel(value);
+   tip.SetPos(parent.ClientToScreen(wxPoint(
+      bounds.x + (bounds.width - tip.GetSize().x) / 2, bounds.GetBottom() + 2)));
+   if (!tip.IsShown())
+      tip.ShowWithoutActivating();
+   tip.Refresh();
+}
+
+void SliderDragTip::Hide()
+{
+   if (mWindow)
+      mWindow->Hide();
+}
+
 void TipWindow::OnPaint(wxPaintEvent & WXUNUSED(event))
 {
    wxAutoBufferedPaintDC dc(this);

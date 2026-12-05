@@ -21,10 +21,26 @@
 class wxBitmap;
 class wxSize;
 class wxPoint;
+class wxRect;
 class wxTextCtrl;
 
 class Ruler;
 class TipWindow;
+
+// The same floating readout as LWSlider, for controls drawn over a slider.
+class SliderDragTip
+{
+public:
+   SliderDragTip();
+   ~SliderDragTip();
+
+   void Show(wxWindow &parent, const wxRect &bounds,
+      const TranslatableString &value, const TranslatableStrings &labels);
+   void Hide();
+
+private:
+   wxWeakRef<TipWindow> mWindow;
+};
 
 //
 // Predefined slider types (mStyle)
