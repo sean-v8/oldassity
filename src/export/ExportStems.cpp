@@ -2,6 +2,14 @@
 
 #include "../LabelTrack.h"
 #include "../ProjectWindows.h"
+#include "../ProjectWindow.h"
+#include "../ProjectFileManager.h"
+#include "Project.h"
+#include "ProjectHistory.h"
+#include "UndoManager.h"
+#include "XMLAttributeValueView.h"
+#include "XMLWriter.h"
+#include "LinkedWav.h"
 #include "../toolbars/OperationsToolBar.h"
 #include "../effects/EBUR128.h"
 #include "AudacityException.h"
@@ -20,6 +28,9 @@
 #include "SampleBlock.h"
 #include "Sequence.h"
 
+#include <wx/base64.h>
+#include <wx/textctrl.h>
+#include <wx/utils.h>
 #include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/frame.h>
@@ -45,6 +56,49 @@ using Frame = long long;
 struct Span { Frame begin, end; };
 constexpr size_t blockSize = 8192;
 
+struct SyncNotes final : ClientData::Base
+{
+   wxString text;
+
+   static SyncNotes &Get(AudacityProject &project)
+   {
+      static const AttachedProjectObjects::RegisteredFactory key{
+         [](AudacityProject &) { return std::make_shared<SyncNotes>(); }};
+      return project.AttachedObjects::Get<SyncNotes &>(key);
+   }
+};
+
+static ProjectFileIORegistry::AttributeWriterEntry syncNotesWriter{
+   [](const AudacityProject &project, XMLWriter &writer) {
+      const auto &notes = SyncNotes::Get(const_cast<AudacityProject &>(project)).text;
+      if (!notes.empty()) {
+         const auto utf8 = notes.utf8_str();
+         writer.WriteAttr("oldassity-sync-notes", wxBase64Encode(utf8.data(), utf8.length()));
+      }
+   }};
+
+static ProjectFileIORegistry::AttributeReaderEntries syncNotesReader{
+   &SyncNotes::Get, {
+      {"oldassity-sync-notes", [](SyncNotes &notes, auto value) {
+         const auto utf8 = wxBase64Decode(value.ToWString());
+         notes.text = utf8.IsEmpty() ? wxString{} : wxString::FromUTF8(
+            static_cast<const char *>(utf8.GetData()), utf8.GetDataLen());
+      }}
+   }};
+
+struct SyncNotesRestorer final : UndoStateExtension
+{
+   explicit SyncNotesRestorer(AudacityProject &project) : text{SyncNotes::Get(project).text} {}
+   void RestoreUndoRedoState(AudacityProject &project) override
+   {
+      SyncNotes::Get(project).text = text;
+   }
+   wxString text;
+};
+
+static UndoRedoExtensionRegistry::Entry syncNotesUndo{
+   [](AudacityProject &project) { return std::make_shared<SyncNotesRestorer>(project); }};
+
 struct StemOptions
 {
    bool cut{}, normalize{}, balance{};
@@ -52,6 +106,7 @@ struct StemOptions
    Frame fadeFrames{};
    int rate{}, encoding{};
    wxString directory;
+   bool replace{}, trash{};
 };
 
 StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
@@ -123,6 +178,15 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    encoding->SetName(XO("Sample encoding").Translation());
    encoding->SetSelection(gPrefs->ReadBool("/StemExport/Float", false) ? 1 : 0);
    grid->Add(encoding, 0, wxEXPAND);
+   auto *replace = checkbox(XO("Replace project audio with linked stems"), "Replace");
+   replace->SetValue(gPrefs->ReadBool("/StemExport/Replace", false));
+   grid->AddSpacer(1);
+#ifdef __linux__
+   auto *trash = new wxCheckBox(&dialog, wxID_ANY,
+      XO("Offer to move original audio to Trash after saving").Translation());
+   grid->Add(trash, 0, wxALIGN_CENTER_VERTICAL);
+   grid->AddSpacer(1);
+#endif
    layout->Add(grid, 1, wxEXPAND | wxALL, 12);
    layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 12);
    const auto refresh = [&] {
@@ -130,8 +194,11 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
       seconds->Enable(fades->GetValue());
       peak->Enable(normalize->GetValue());
       balance->Enable(normalize->GetValue() && hasStereo);
+#ifdef __linux__
+      trash->Enable(replace->GetValue());
+#endif
    };
-   for (auto *control : {cut, fades, normalize})
+   for (auto *control : {cut, fades, normalize, replace})
       control->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent &) { refresh(); });
    refresh();
    dialog.SetSizerAndFit(layout);
@@ -148,12 +215,19 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    if (hasStereo && normalize->GetValue())
       gPrefs->Write("/StemExport/Balance", balance->GetValue());
    gPrefs->Write("/StemExport/Float", encoding->GetSelection() == 1);
+   gPrefs->Write("/StemExport/Replace", replace->GetValue());
    gPrefs->Flush();
    return {cut->GetValue(), normalize->GetValue(),
       normalize->GetValue() && hasStereo && balance->GetValue(), peak->GetValue(),
       fades->GetValue() ? std::llround(seconds->GetValue() * outputRate) : 0,
       outputRate, encoding->GetSelection() == 1 ? SF_FORMAT_FLOAT : SF_FORMAT_PCM_24,
-      location->GetPath()};
+      location->GetPath(), replace->GetValue(),
+#ifdef __linux__
+      replace->GetValue() && trash->GetValue()
+#else
+      false
+#endif
+   };
 }
 
 struct Cancelled {};
@@ -251,6 +325,70 @@ double Fade(Frame frame, Frame spanLength, Frame fadeLength)
       static_cast<double>(spanLength - 1 - frame) / length});
 }
 
+std::set<wxString> LinkedSources(const WaveTrack &track)
+{
+   std::set<wxString> paths;
+   for (const auto &channel : track.Channels())
+      for (const auto *clip : channel->GetTrack().GetAllClips())
+         for (const auto &block : clip->GetSequence(0)->GetBlockArray()) {
+            const auto path = block.sb->GetExternalAudioPath();
+            if (!path.empty())
+               paths.insert(path);
+         }
+   return paths;
+}
+
+#ifdef __linux__
+struct OriginalSource
+{
+   wxString path;
+   wxULongLong size;
+   wxDateTime modified;
+};
+
+void OfferToTrashSources(AudacityProject &project, const std::vector<OriginalSource> &sources)
+{
+   if (sources.empty())
+      return;
+
+   std::set<wxString> stillLinked;
+   for (const auto &open : AllProjects{})
+      for (const auto *track : TrackList::Get(*open).Any<WaveTrack>())
+         stillLinked.merge(LinkedSources(*track));
+
+   const auto unchanged = [](const OriginalSource &source) {
+      const wxFileName file(source.path);
+      return source.size != wxInvalidSize && source.modified.IsValid() &&
+         file.GetSize() == source.size && file.GetModificationTime() == source.modified;
+   };
+   std::vector<OriginalSource> eligible;
+   wxString paths;
+   for (const auto &source : sources)
+      if (!stillLinked.count(source.path) && unchanged(source)) {
+         eligible.push_back(source);
+         paths += "\n" + source.path;
+      }
+   if (eligible.empty())
+      return;
+   const auto answer = AudacityMessageBox(
+      XO("Save this project and move these original files to Trash? Restore them to their "
+         "original locations before undoing the relink or opening another project that uses them.\n%s")
+         .Format(paths), XO("Trash Original Audio"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
+   if (answer != wxYES || !ProjectFileManager::Get(project).Save())
+      return;
+
+   wxString failed;
+   for (const auto &source : eligible) {
+      const wxChar *argv[]{wxT("gio"), wxT("trash"), wxT("--"), source.path.c_str(), nullptr};
+      if (!unchanged(source) || wxExecute(argv, wxEXEC_SYNC | wxEXEC_NOEVENTS) != 0)
+         failed += "\n" + source.path;
+   }
+   if (!failed.empty())
+      AudacityMessageBox(XO("These files could not be moved to Trash and were left in place.\n%s")
+         .Format(failed), XO("Trash Original Audio"));
+}
+#endif
+
 wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
 {
    const auto anchor = [rate](const WaveTrack &track) -> std::optional<Frame> {
@@ -271,18 +409,11 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
    for (const auto *track : tracks) {
       if (const auto origin = anchor(*track)) {
          wxString sources;
-         std::set<wxString> seen;
-         for (const auto &interval : track->Intervals())
-            for (size_t channel = 0; channel < track->NChannels(); ++channel)
-               if (const auto clip = interval->GetClip(channel))
-                  for (const auto &block : clip->GetSequence(0)->GetBlockArray()) {
-                     const auto path = block.sb->GetExternalAudioPath();
-                     if (!path.empty() && seen.insert(path).second) {
-                        if (!sources.empty())
-                           sources += " / ";
-                        sources += wxFileName(path).GetFullName();
-                     }
-                  }
+         for (const auto &path : LinkedSources(*track)) {
+            if (!sources.empty())
+               sources += " / ";
+            sources += wxFileName(path).GetFullName();
+         }
          if (sources.empty() && *origin == *reference)
             continue;
          auto name = track->GetName();
@@ -433,6 +564,25 @@ void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
 }
 }
 
+void EditStemSyncNotes(AudacityProject &project)
+{
+   auto &notes = SyncNotes::Get(project).text;
+   wxDialog dialog(&GetProjectFrame(project), wxID_ANY, XO("Stem Sync Notes").Translation(),
+      wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+   auto *layout = new wxBoxSizer(wxVERTICAL);
+   auto *editor = new wxTextCtrl(&dialog, wxID_ANY, notes, wxDefaultPosition,
+      wxSize(520, 240), wxTE_MULTILINE);
+   editor->SetName(XO("Stem sync notes").Translation());
+   layout->Add(editor, 1, wxEXPAND | wxALL, 10);
+   layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 10);
+   dialog.SetSizerAndFit(layout);
+   editor->SetFocus();
+   if (dialog.ShowModal() == wxID_OK && editor->GetValue() != notes) {
+      notes = editor->GetValue();
+      ProjectHistory::Get(project).PushState(XO("Edited stem sync notes"), XO("Sync Notes"));
+   }
+}
+
 void ExportStems(AudacityProject &project)
 {
    auto &window = GetProjectFrame(project);
@@ -519,8 +669,14 @@ void ExportStems(AudacityProject &project)
    std::vector<std::vector<wxString>> paths;
    std::set<wxString> plannedPaths;
    const auto syncPath = wxFileName(directory, "sync.txt").GetFullPath();
-   const auto syncText = SyncText(options.cut ? spans : std::vector<Span>{},
+   auto syncText = SyncText(options.cut ? spans : std::vector<Span>{},
       AlignmentText(tracks, rate));
+   const auto &notes = SyncNotes::Get(project).text;
+   if (!notes.empty()) {
+      if (!syncText.empty())
+         syncText += "\n";
+      syncText += "Notes:\n" + notes + "\n";
+   }
    const auto exists = [](const wxString &path) { return wxFileExists(path) || wxDirExists(path); };
    try {
       if (!syncText.empty() && exists(syncPath))
@@ -539,8 +695,23 @@ void ExportStems(AudacityProject &project)
          }
       }
 
-      // Freeze the export inputs while the live project remains editable.
-      // Duplicates retain the same sample blocks.
+      if (options.replace)
+         if (const auto *audio = AudioIOBase::Get(); audio && audio->IsBusy())
+            throw ExportError{XO("Stop audio playback or recording before replacing project audio.")};
+#ifdef __linux__
+      std::vector<OriginalSource> originalSources;
+      if (options.trash) {
+         std::set<wxString> paths;
+         for (const auto *track : tracks)
+            paths.merge(LinkedSources(*track));
+         for (const auto &path : paths) {
+            const wxFileName file(path);
+            originalSources.push_back({path, file.GetSize(), file.GetModificationTime()});
+         }
+      }
+#endif
+      // Duplicates freeze the export inputs and retain the same sample blocks.
+      const auto originals = tracks;
       auto sources = TrackList::Create(nullptr);
       for (const auto *track : tracks)
          sources->Append(std::move(*track->Duplicate()));
@@ -551,12 +722,12 @@ void ExportStems(AudacityProject &project)
       OutputFiles outputs;
       auto *toolbar = OperationsToolBar::Get(project);
       auto progress = toolbar ? toolbar->StartEffectProgress(XO("Exporting stems"), {},
-         BasicUI::ProgressShowCancel, true) : nullptr;
+         BasicUI::ProgressShowCancel, !options.replace) : nullptr;
       if (!progress)
          throw ExportError{XO("The Operations toolbar is busy. Try again when the current operation finishes.")};
       unsigned long long done{};
       const auto total = static_cast<unsigned long long>(outputFrames) * tracks.size() *
-         (options.normalize ? 2 : 1);
+         ((options.normalize ? 2 : 1) + (options.replace ? 1 : 0));
       for (size_t index = 0; index < tracks.size(); ++index) {
          if (progress)
             progress->SetMessage(Verbatim(tracks[index]->GetName()));
@@ -569,8 +740,83 @@ void ExportStems(AudacityProject &project)
          if (!sync.Write(syncText, wxConvUTF8) || !sync.Close())
             throw ExportError{XO("Could not write %s.").Format(syncPath)};
       }
+      std::vector<TrackListHolder> replacements;
+      if (options.replace) {
+         for (size_t index = 0; index < tracks.size(); ++index) {
+            auto replacement = tracks[index]->Duplicate();
+            auto *leader = *replacement->Any<WaveTrack>().begin();
+            for (auto channel : leader->Channels()) {
+               auto &track = channel->GetTrack();
+               while (!track.GetClips().empty())
+                  track.RemoveAndReturnClip(track.GetClips().back().get());
+            }
+            leader->SetRate(rate);
+            leader->ConvertToSampleFormat(floatSample);
+            progress->SetMessage(XO("Linking %s").Format(leader->GetName()));
+            for (size_t channel = 0; channel < leader->NChannels(); ++channel) {
+               const auto base = done;
+               const auto channelFrames = outputFrames / leader->NChannels() +
+                  (channel == 0 ? outputFrames % leader->NChannels() : 0);
+               auto imported = ImportLinkedWav(project, paths[index][channel], {},
+                  [&](double fraction) {
+                     return progress->Poll(base + static_cast<unsigned long long>(
+                        fraction * channelFrames), total) == BasicUI::ProgressResult::Success;
+                  });
+               if (!imported)
+                  throw Cancelled{};
+               auto *stem = *imported->Any<WaveTrack>().begin();
+               const auto &clips = stem->GetClips();
+               if (stem->NChannels() != 1 || stem->GetRate() != rate || clips.size() != 1 ||
+                   clips.front()->GetVisibleSampleCount().as_long_long() != outputFrames)
+                  throw ExportError{XO("The exported stem could not be verified: %s.")
+                     .Format(paths[index][channel])};
+               auto clip = stem->RemoveAndReturnClip(clips.front().get());
+               clip->SetName(leader->GetName());
+               if (!leader->GetChannel(channel)->GetTrack().AddClip(clip))
+                  throw ExportError{XO("The exported stem could not be linked: %s.")
+                     .Format(paths[index][channel])};
+               done += channelFrames;
+            }
+            replacements.push_back(std::move(replacement));
+         }
+      }
+
+      // Once the project can refer to the stems, the output guard must keep them.
       outputs.Commit();
+      for (size_t index = 0; index < replacements.size(); ++index)
+         trackList.ReplaceOne(*originals[index], std::move(*replacements[index]));
+      if (options.replace) {
+         const auto mapTime = [&](double time) {
+            const auto sample = std::llround(time * rate);
+            Frame offset{};
+            for (const auto span : spans) {
+               if (sample <= span.end)
+                  return static_cast<double>(offset + std::max<Frame>(0, sample - span.begin)) / rate;
+               offset += span.end - span.begin;
+            }
+            return static_cast<double>(offset) / rate;
+         };
+         for (auto *labels : trackList.Any<LabelTrack>()) {
+            for (int index = 0; index < labels->GetNumLabels(); ++index) {
+               const auto &old = *labels->GetLabel(index);
+               labels->SetLabel(index, LabelStruct{old.getSelectedRegion(),
+                  mapTime(old.getT0()), mapTime(old.getT1()), old.title});
+            }
+            labels->SortLabels();
+         }
+         ProjectHistory::Get(project).PushState(
+            XO("Replaced project audio with linked stems"), XO("Link Exported Stems"));
+         auto &projectWindow = ProjectWindow::Get(project);
+         projectWindow.DoZoomFit();
+         projectWindow.HandleResize();
+         projectWindow.Refresh();
+      }
       FileNames::UpdateDefaultPath(FileNames::Operation::Export, directory);
+      progress.reset();
+#ifdef __linux__
+      if (options.trash)
+         OfferToTrashSources(project, originalSources);
+#endif
    }
    catch (const Cancelled &) {}
    catch (const ExportError &error) {

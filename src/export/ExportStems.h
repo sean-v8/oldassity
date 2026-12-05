@@ -3,6 +3,7 @@
 
 class AudacityProject;
 
+void EditStemSyncNotes(AudacityProject &project);
 void ExportStems(AudacityProject &project);
 
 #endif

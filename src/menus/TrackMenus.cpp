@@ -36,6 +36,9 @@
 #include "ProgressDialog.h"
 
 #include <wx/combobox.h>
+#include <wx/dialog.h>
+#include <wx/grid.h>
+#include <wx/sizer.h>
 
 #ifdef EXPERIMENTAL_SCOREALIGN
 #include "../effects/ScoreAlignDialog.h"
@@ -46,6 +49,55 @@
 
 // private helper classes and functions
 namespace {
+
+void OnEditTrackNames(const CommandContext &context)
+{
+   auto &project = context.project;
+   std::vector<Track *> tracks;
+   for (auto *track : TrackList::Get(project).Any())
+      tracks.push_back(track);
+   if (tracks.empty())
+      return;
+
+   wxDialog dialog(&ProjectWindow::Get(project), wxID_ANY, XO("Track Names").Translation(),
+      wxDefaultPosition, wxSize(520, 380), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+   auto *layout = new wxBoxSizer(wxVERTICAL);
+   auto *grid = new wxGrid(&dialog, wxID_ANY);
+   grid->CreateGrid(static_cast<int>(tracks.size()), 2);
+   grid->SetColLabelValue(0, XO("Name").Translation());
+   grid->SetColLabelValue(1, XO("Channels").Translation());
+   grid->SetColSize(0, 320);
+   grid->SetColSize(1, 90);
+   grid->DisableDragRowSize();
+   for (size_t row = 0; row < tracks.size(); ++row) {
+      grid->SetCellValue(row, 0, tracks[row]->GetName());
+      grid->SetReadOnly(row, 1);
+      if (const auto *wave = dynamic_cast<const WaveTrack *>(tracks[row]))
+         grid->SetCellValue(row, 1, wave->NChannels() == 2
+            ? XO("Stereo").Translation() : XO("Mono").Translation());
+   }
+   layout->Add(grid, 1, wxEXPAND | wxALL, 10);
+   layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 10);
+   dialog.SetSizer(layout);
+   grid->SetGridCursor(0, 0);
+   grid->SetFocus();
+   if (dialog.ShowModal() != wxID_OK)
+      return;
+   grid->SaveEditControlValue();
+
+   bool changed = false;
+   for (size_t row = 0; row < tracks.size(); ++row) {
+      const auto name = grid->GetCellValue(row, 0);
+      if (name != tracks[row]->GetName()) {
+         tracks[row]->SetName(name);
+         changed = true;
+      }
+   }
+   if (changed) {
+      ProjectHistory::Get(project).PushState(XO("Changed track names"), XO("Track Names"));
+      TrackPanel::Get(project).Refresh(false);
+   }
+}
 
 void DoPanTracks(AudacityProject &project, float PanValue)
 {
@@ -1085,6 +1137,8 @@ BaseItemSharedPtr TracksMenu()
 
    static BaseItemSharedPtr menu{
    Menu( wxT("Tracks"), XXO("&Tracks"),
+      Command(wxT("EditTrackNames"), XXO("Edit Track Names..."),
+         OnEditTrackNames, TracksExistFlag() | AudioIONotBusyFlag()),
       Section( "Add",
          Menu( wxT("Add"), XXO("Add &New") )
       ),
