@@ -341,12 +341,21 @@ wxString SyncText(const std::vector<Span> &spans, const wxString &alignments)
    wxString text = alignments;
    if (!text.empty() && !spans.empty())
       text += "\n~~~~~~~~~~\n\n";
-   if (spans.size() == 1)
-      text += wxString::Format("cuts %lld - %lld\n", spans.front().begin, spans.front().end);
-   else
-      for (size_t index = 0; index < spans.size(); ++index)
-         text += wxString::Format("s%llu cuts  %lld - %lld\n",
-            static_cast<unsigned long long>(index + 1), spans[index].begin, spans[index].end);
+   int startWidth{}, endWidth{};
+   for (const auto span : spans) {
+      startWidth = std::max(startWidth, static_cast<int>(wxString::Format("%lld", span.begin).length()));
+      endWidth = std::max(endWidth, static_cast<int>(wxString::Format("%lld", span.end).length()));
+   }
+   const auto setWidth = wxString::Format("s%llu",
+      static_cast<unsigned long long>(spans.size())).length();
+   for (size_t index = 0; index < spans.size(); ++index) {
+      if (spans.size() > 1) {
+         const auto set = wxString::Format("s%llu", static_cast<unsigned long long>(index + 1));
+         text += set + wxString(' ', setWidth - set.length() + 1);
+      }
+      text += wxString::Format("cuts %*lld - %*lld\n",
+         startWidth, spans[index].begin, endWidth, spans[index].end);
+   }
 
    if (spans.size() > 1) {
       text += "\nsetbreaks @ ";
@@ -451,8 +460,13 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
    if (!reference)
       return {};
 
-   std::vector<std::pair<wxString, Frame>> rows;
-   size_t nameWidth{};
+   struct Row { wxString source, destination; Frame offset; };
+   std::vector<Row> rows;
+   size_t sourceWidth{}, destinationWidth{};
+   const auto singleLine = [](wxString &name) {
+      name.Replace("\n", " ");
+      name.Replace("\r", " ");
+   };
    int offsetWidth{};
    for (const auto *track : tracks) {
       if (const auto origin = anchor(*track)) {
@@ -465,21 +479,24 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
          if (sources.empty() && *origin == *reference)
             continue;
          auto name = track->GetName();
-         if (!sources.empty())
-            name = sources + "  ->  " + name;
-         name.Replace("\n", " ");
-         name.Replace("\r", " ");
+         singleLine(sources);
+         singleLine(name);
          const auto offset = *origin - *reference;
-         nameWidth = std::max(nameWidth, name.length());
+         sourceWidth = std::max(sourceWidth, sources.length());
+         destinationWidth = std::max(destinationWidth, name.length());
          offsetWidth = std::max(offsetWidth,
             static_cast<int>(wxString::Format("%lld", std::abs(offset)).length()));
-         rows.emplace_back(std::move(name), offset);
+         rows.push_back({std::move(sources), std::move(name), offset});
       }
    }
    wxString text;
-   for (const auto &[name, offset] : rows)
-      text += name + wxString(' ', nameWidth - name.length() + 4) +
+   for (const auto &[source, destination, offset] : rows) {
+      if (sourceWidth)
+         text += source + wxString(' ', sourceWidth - source.length()) +
+            (source.empty() ? "      " : "  ->  ");
+      text += destination + wxString(' ', destinationWidth - destination.length() + 4) +
          (offset < 0 ? "-" : "+") + wxString::Format("%*lld\n", offsetWidth, std::abs(offset));
+   }
    return text;
 }
 
@@ -879,7 +896,7 @@ void ExportStems(AudacityProject &project)
                for (size_t index = 0; index + 1 < spans.size(); ++index) {
                   offset += spans[index].end - spans[index].begin;
                   const double time = static_cast<double>(offset) / rate;
-                  labels->AddLabel(SelectedRegion{time, time}, XO("Set break").Translation());
+                  labels->AddLabel(SelectedRegion{time, time}, {});
                }
                continue;
             }
