@@ -36,6 +36,7 @@ Paul Licameli split from TrackPanel.cpp
 #include "../../../../TrackPanel.h"
 #include "../../../../TrackPanelAx.h"
 #include "../../../../TrackPanelMouseEvent.h"
+#include "../../../../widgets/ASlider.h"
 #include "WaveTrack.h"
 #include "RealtimeEffectManager.h"
 #include "../../../../prefs/PrefsDialog.h"
@@ -47,6 +48,9 @@ Paul Licameli split from TrackPanel.cpp
 
 #include <wx/app.h>
 #include <wx/combobox.h>
+#include <wx/checkbox.h>
+#include <wx/spinctrl.h>
+#include <wx/stattext.h>
 #include <wx/frame.h>
 #include <wx/sizer.h>
 
@@ -57,6 +61,92 @@ int StereoPanX(const wxRect &rect, float position)
 {
    const auto travel = std::max(1, rect.width - 20);
    return rect.x + 10 + std::lround((1.0f + std::clamp(position, -1.0f, 1.0f)) * travel / 2);
+}
+
+bool StereoIsBalanced(const WaveTrack::StereoPan &pan)
+{
+   constexpr float tolerance = 0.001f;
+   return std::abs(pan.left + pan.width) < tolerance &&
+      std::abs(pan.right - pan.width) < tolerance;
+}
+
+TranslatableString StereoPanValue(const WaveTrack &track, bool right)
+{
+   const auto pan = track.GetStereoPan().value_or(WaveTrack::StereoPan{});
+   if (StereoIsBalanced(pan))
+      return XO("Width: %ld%%").Format(std::lround(100 * pan.width));
+
+   const auto position = std::clamp(track.GetPan() + (right ? pan.right : pan.left),
+      -1.0f, 1.0f);
+   return (right ? XO("Right: %+ld%%") : XO("Left: %+ld%%"))
+      .Format(std::lround(100 * position));
+}
+
+void CommitStereoPan(AudacityProject &project, const WaveTrack &track,
+   const std::optional<WaveTrack::StereoPan> &before)
+{
+   const auto after = track.GetStereoPan();
+   if (before.has_value() != after.has_value() ||
+       (after && (after->width != before->width ||
+          after->left != before->left || after->right != before->right)))
+      ProjectHistory::Get(project).PushState(XO("Changed stereo pan and width"), XO("Stereo Pan"));
+}
+
+void EditStereoPan(AudacityProject &project, WaveTrack &track, bool right)
+{
+   const auto before = track.GetStereoPan();
+   const auto original = before.value_or(WaveTrack::StereoPan{});
+   const auto center = track.GetPan();
+   const auto sideLabel = right ? XO("Right (%)") : XO("Left (%)");
+   wxDialog dialog(&GetProjectFrame(project), wxID_ANY, XO("Stereo Pan").Translation());
+   auto *layout = new wxBoxSizer(wxVERTICAL);
+   auto *fields = new wxFlexGridSizer(2, 6, 10);
+   const auto addField = [&](const TranslatableString &name, int min, int max, int value) {
+      fields->Add(new wxStaticText(&dialog, wxID_ANY, name.Translation()),
+         0, wxALIGN_CENTER_VERTICAL);
+      auto *field = new wxSpinCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition,
+         wxDefaultSize, wxSP_ARROW_KEYS, min, max, std::clamp(value, min, max));
+      field->SetName(name.Translation());
+      fields->Add(field, 1, wxEXPAND);
+      return field;
+   };
+   auto *width = addField(XO("Width (%)"), 0,
+      std::lround(100 * (1.0f - std::abs(center))), std::lround(100 * original.width));
+   auto *balanced = new wxCheckBox(&dialog, wxID_ANY, XO("Balanced").Translation());
+   balanced->SetValue(StereoIsBalanced(original));
+   fields->Add(balanced, 0, wxALIGN_CENTER_VERTICAL);
+   fields->AddSpacer(1);
+   auto *side = addField(sideLabel, -100, 100,
+      std::lround(100 * (center + (right ? original.right : original.left))));
+   const auto updateSide = [&] {
+      side->Enable(!balanced->GetValue());
+      if (balanced->GetValue())
+         side->SetValue(std::lround(center * 100) + (right ? 1 : -1) * width->GetValue());
+   };
+   balanced->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent &) { updateSide(); });
+   width->Bind(wxEVT_SPINCTRL, [&](wxSpinEvent &) { updateSide(); });
+   updateSide();
+   layout->Add(fields, 0, wxEXPAND | wxALL, 10);
+   layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL),
+      0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
+   dialog.SetSizerAndFit(layout);
+   width->SetFocus();
+   if (dialog.ShowModal() != wxID_OK)
+      return;
+
+   auto pan = original;
+   pan.width = std::min(width->GetValue() / 100.0f, 1.0f - std::abs(center));
+   if (balanced->GetValue() || std::abs(original.left + original.width) < 0.001f)
+      pan.left = -pan.width;
+   if (balanced->GetValue() || std::abs(original.right - original.width) < 0.001f)
+      pan.right = pan.width;
+   if (!balanced->GetValue())
+      (right ? pan.right : pan.left) = side->GetValue() / 100.0f - center;
+   if (pan.width != original.width || pan.left != original.left || pan.right != original.right) {
+      track.SetStereoPan(pan);
+      CommitStereoPan(project, track, before);
+      TrackPanel::Get(project).Refresh(false);
+   }
 }
 
 class StereoPanHandle final : public UIHandle
@@ -90,32 +180,33 @@ public:
       return {};
    }
 
-   Result Click(const TrackPanelMouseEvent &event, AudacityProject *) override
+   Result Click(const TrackPanelMouseEvent &event, AudacityProject *project) override
    {
       const auto track = mTrack.lock();
-      if (!track)
+      if (!track || !event.event.LeftDown())
          return RefreshCode::Cancelled;
       mBefore = track->GetStereoPan();
-      if (event.event.LeftDClick()) {
-         mReset = true;
-         track->SetStereoPan({});
-      }
+      mPress = event.event.GetPosition();
+      mIndependent = event.event.ControlDown() ||
+         !StereoIsBalanced(mBefore.value_or(WaveTrack::StereoPan{}));
+      ShowDragTip(*project, *track);
       return RefreshCode::RefreshCell;
    }
 
-   Result Drag(const TrackPanelMouseEvent &event, AudacityProject *) override
+   Result Drag(const TrackPanelMouseEvent &event, AudacityProject *project) override
    {
       const auto track = mTrack.lock();
       if (!track)
          return RefreshCode::Cancelled;
-      if (mReset)
+      if (!mDragged && std::abs(event.event.GetX() - mPress.x) < 3)
          return RefreshCode::RefreshNone;
+      mDragged = true;
       auto pan = track->GetStereoPan().value_or(WaveTrack::StereoPan{});
       const auto center = track->GetPan();
       const auto position = std::clamp(2.0f * (event.event.GetX() - mBounds.x - 10) /
          std::max(1, mBounds.width - 20) - 1.0f, -1.0f, 1.0f);
       const auto snapped = std::round(position * 20.0f) / 20.0f;
-      if (event.event.ControlDown()) {
+      if (mIndependent || event.event.ControlDown()) {
          const auto paired = mRight ? pan.width : -pan.width;
          const auto nearTick = std::abs(event.event.GetX() -
             StereoPanX(mBounds, center + paired)) <= 4;
@@ -128,57 +219,63 @@ public:
          pan.right = pan.width;
       }
       track->SetStereoPan(pan);
+      ShowDragTip(*project, *track);
       return RefreshCode::RefreshCell;
    }
 
-   HitTestPreview Preview(const TrackPanelMouseState &state, AudacityProject *) override
+   HitTestPreview Preview(const TrackPanelMouseState &, AudacityProject *) override
    {
       const auto track = mTrack.lock();
-      if (!track)
+      if (!track || mDragged)
          return {};
-      const auto pan = track->GetStereoPan().value_or(WaveTrack::StereoPan{});
-      TranslatableString value;
-      if (state.state.ControlDown()) {
-         const auto position = track->GetPan() + (mRight ? pan.right : pan.left);
-         value = (mRight ? XO("Right: %ld%%") : XO("Left: %ld%%"))
-            .Format(std::lround(100 * position));
-         if (position > 0)
-            value = (mRight ? XO("Right: +%ld%%") : XO("Left: +%ld%%"))
-               .Format(std::lround(100 * position));
-      }
-      else
-         value = XO("Width: %ld%%").Format(std::lround(100 * pan.width));
-      return {XO("Drag for stereo width. Ctrl+drag to pan one channel. Double-click to reset."),
-         nullptr, value};
+      return {{}, nullptr, StereoPanValue(*track, mRight)};
    }
 
    Result Release(const TrackPanelMouseEvent &, AudacityProject *project, wxWindow *) override
    {
+      mTip.Hide();
       if (const auto track = mTrack.lock()) {
-         const auto after = track->GetStereoPan();
-         if (mBefore.has_value() != after.has_value() ||
-             (after && (after->width != mBefore->width ||
-                 after->left != mBefore->left || after->right != mBefore->right)))
-            ProjectHistory::Get(*project).PushState(XO("Changed stereo pan and width"),
-               XO("Stereo Pan"), UndoPush::CONSOLIDATE);
+         if (mDragged)
+            CommitStereoPan(*project, *track, mBefore);
+         else {
+            // Release the track panel's mouse capture before showing the dialog.
+            GetProjectFrame(*project).CallAfter([project, weak = mTrack, right = mRight] {
+               if (const auto current = TrackList::Get(*project).Lock(weak))
+                  if (current->NChannels() == 2)
+                     EditStereoPan(*project, *current, right);
+            });
+         }
       }
       return RefreshCode::RefreshCell;
    }
 
    Result Cancel(AudacityProject *) override
    {
+      mTip.Hide();
       if (const auto track = mTrack.lock())
-         track->SetStereoPan(mBefore);
+         if (mDragged)
+            track->SetStereoPan(mBefore);
       return RefreshCode::RefreshCell;
    }
 
    bool StopsOnKeystroke() override { return true; }
 
 private:
+   void ShowDragTip(AudacityProject &project, const WaveTrack &track)
+   {
+      static const TranslatableStrings labels{
+         XO("Width: %ld%%").Format(100L), XO("Left: %+ld%%").Format(-100L),
+         XO("Left: %+ld%%").Format(100L), XO("Right: %+ld%%").Format(-100L),
+         XO("Right: %+ld%%").Format(100L)};
+      mTip.Show(TrackPanel::Get(project), mBounds, StereoPanValue(track, mRight), labels);
+   }
+
+   SliderDragTip mTip;
+   wxPoint mPress;
    std::weak_ptr<WaveTrack> mTrack;
    wxRect mBounds;
    std::optional<WaveTrack::StereoPan> mBefore;
-   bool mRight{}, mReset{};
+   bool mRight{}, mDragged{}, mIndependent{};
 };
 }
 
@@ -191,8 +288,11 @@ std::vector<UIHandlePtr> WaveTrackControls::HitTest
    // Hits are mutually exclusive, results single
    const wxMouseState &state = st.state;
    const wxRect &rect = st.rect;
+   auto track = FindTrack();
+   if (!state.RightIsDown() && !state.MiddleIsDown())
+      if (auto width = StereoPanHandle::HitTest(state, rect, track))
+         return {std::move(width)};
    if (state.ButtonIsDown(wxMOUSE_BTN_LEFT)) {
-      auto track = FindTrack();
       std::vector<UIHandlePtr> results;
       auto result = [&]{
          UIHandlePtr result;
@@ -211,9 +311,6 @@ std::vector<UIHandlePtr> WaveTrackControls::HitTest
          if (NULL != (result = GainSliderHandle::HitTest(
             mGainHandle, state, rect, track)))
             return result;
-
-         if (auto width = StereoPanHandle::HitTest(state, rect, track))
-            return width;
 
          if (NULL != (result = PanSliderHandle::HitTest(
             mPanHandle, state, rect, track)))
