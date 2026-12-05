@@ -89,6 +89,11 @@ size_t StretchingSequence::NChannels() const
    return mSequence.NChannels();
 }
 
+bool StretchingSequence::GetStereoMixGains(std::array<float, 4> &gains) const
+{
+   return mSequence.GetStereoMixGains(gains);
+}
+
 float StretchingSequence::GetChannelGain(int channel) const
 {
    return mSequence.GetChannelGain(channel);

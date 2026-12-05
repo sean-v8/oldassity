@@ -1280,7 +1280,7 @@ bool AudioIO::AllocateBuffers(
                [=]{ return std::make_unique<RingBuffer>(floatSample, playbackBufferSize); }
             );
 
-            mMasterInputGains.assign(mPlaybackSequences.size(), {0.0f, 0.0f});
+            mMasterInputGains.assign(mPlaybackSequences.size(), {});
             mPlaybackMixers.clear();
 
             const auto &warpOptions =
@@ -2192,19 +2192,30 @@ bool AudioIO::ProcessPlaybackSlices(
       const auto &sequence = *mPlaybackSequences[index];
       const auto channels = sequence.NChannels();
       const bool silent = !sequence.GetSolo() && (hasSolo || sequence.GetMute());
-      for (size_t channel = 0; channel < mNumPlaybackChannels; ++channel) {
-         const auto gain = silent ? 0.0f : sequence.GetChannelGain(channel);
-         auto &previous = mMasterInputGains[index][channel];
-         const auto fade = mbMicroFades ? std::min(samplesAvailable,
-            static_cast<size_t>(std::max(1.0, mRate * 0.005))) : size_t{0};
-         const auto step = fade ? (gain - previous) / fade : 0.0f;
-         const auto &source = mProcessingBuffers[bufferIndex + std::min(channel, channels - 1)];
-         auto &master = mMasterBuffers[channel];
-         for (size_t i = 0; i < fade; ++i)
-            master[i] += source[i] * (previous + i * step);
-         for (size_t i = fade; i < samplesAvailable; ++i)
-            master[i] += source[i] * gain;
-         previous = gain;
+      std::array<float, 4> matrix{};
+      if (mNumPlaybackChannels != 2 || !sequence.GetStereoMixGains(matrix)) {
+         for (size_t output = 0; output < mNumPlaybackChannels; ++output)
+            matrix[output * 2 + std::min(output, channels - 1)] =
+               sequence.GetChannelGain(output);
+      }
+      const auto fade = mbMicroFades ? std::min(samplesAvailable,
+         static_cast<size_t>(std::max(1.0, mRate * 0.005))) : size_t{0};
+      for (size_t output = 0; output < mNumPlaybackChannels; ++output) {
+         auto &master = mMasterBuffers[output];
+         for (size_t input = 0; input < std::min<size_t>(channels, 2); ++input) {
+            const auto slot = output * 2 + input;
+            const auto gain = silent ? 0.0f : matrix[slot];
+            auto &previous = mMasterInputGains[index][slot];
+            if (gain == 0.0f && previous == 0.0f)
+               continue;
+            const auto &source = mProcessingBuffers[bufferIndex + input];
+            const auto step = fade ? (gain - previous) / fade : 0.0f;
+            for (size_t i = 0; i < fade; ++i)
+               master[i] += source[i] * (previous + i * step);
+            for (size_t i = fade; i < samplesAvailable; ++i)
+               master[i] += source[i] * gain;
+            previous = gain;
+         }
       }
       bufferIndex += channels;
    }
@@ -3331,7 +3342,7 @@ int AudioIoCallback::CallbackDoSeek()
 
    for (auto &buffer : mProcessingBuffers)
       buffer.clear();
-   std::fill(mMasterInputGains.begin(), mMasterInputGains.end(), std::array<float, 2>{});
+   std::fill(mMasterInputGains.begin(), mMasterInputGains.end(), std::array<float, 4>{});
    mOldPlaybackGain = 0.0f;
    mPlaybackSchedule.mTimeQueue.Prime(time);
    mResetRealtimeLookahead.store(true, std::memory_order_release);

@@ -61,6 +61,7 @@
 #include "ChangeClipSpeedDialog.h"
 
 #include "BasicUI.h"
+#include "../../../../toolbars/OperationsToolBar.h"
 #include "UserException.h"
 
 
@@ -276,18 +277,28 @@ void WaveTrackAffordanceControls::Draw(TrackPanelDrawingContext& context, const 
                 const auto selected = GetSelectedInterval() == it;
                 const auto highlight = selected || affordanceRect.Contains(px, py);
                 const auto titleRect = TrackArt::DrawClipAffordance(context.dc, affordanceRect, highlight, selected);
+                auto displayName = interval->GetName();
+                const auto leftGain = interval->GetClip(0)->GetClipGainLabel();
+                const auto rightClip = waveTrack->NChannels() > 1 ? interval->GetClip(1) : nullptr;
+                const auto rightGain = rightClip ? rightClip->GetClipGainLabel() : leftGain;
+                if (leftGain != rightGain)
+                   displayName += wxString::Format(" (L %s / R %s)",
+                      leftGain.empty() ? wxString{"0 dB"} : leftGain,
+                      rightGain.empty() ? wxString{"0 dB"} : rightGain);
+                else if (!leftGain.empty())
+                   displayName += " (" + leftGain + ")";
                 if (mTextEditHelper && mEditedInterval == it)
                 {
                     if(!mTextEditHelper->Draw(context.dc, titleRect))
                     {
                         mTextEditHelper->Cancel(nullptr);
                         TrackArt::DrawAudioClipTitle(
-                           context.dc, titleRect, interval->GetName(),
+                           context.dc, titleRect, displayName,
                            interval->GetStretchRatio());
                     }
                 }
                 else if (TrackArt::DrawAudioClipTitle(
-                            context.dc, titleRect, interval->GetName(),
+                            context.dc, titleRect, displayName,
                             interval->GetStretchRatio()))
                 {
                    mVisibleIntervals.push_back(it);
@@ -749,6 +760,32 @@ void NormalizeClipGain(const CommandContext &context, bool loudness)
       return;
 
    const bool perChannel = independent->GetValue();
+   const auto targetDb = target->GetValue();
+   const bool useDualMono = dualMono->GetValue();
+   const auto trackLifetime = track->SharedPointer<WaveTrack>();
+   std::vector<unsigned> revisions;
+   std::vector<std::pair<double, double>> timing;
+   for (const auto &clip : clips) {
+      revisions.push_back(clip->GetAudioRevision());
+      timing.emplace_back(clip->GetPlayStartTime(), clip->GetPlayEndTime());
+   }
+   const auto stillCurrent = [&] {
+      if (trackLifetime->GetOwner().get() != &TrackList::Get(project))
+         return false;
+      for (size_t channel = 0; channel < clips.size(); ++channel) {
+         const auto source = trackLifetime->GetChannel(channel);
+         if (!source || clips[channel]->GetAudioRevision() != revisions[channel] ||
+             timing[channel] != std::make_pair(clips[channel]->GetPlayStartTime(),
+                clips[channel]->GetPlayEndTime()))
+            return false;
+         const auto &current = source->GetTrack().GetClips();
+         if (std::none_of(current.begin(), current.end(), [&](const auto &clip) {
+               return clip.get() == clips[channel].get();
+            }))
+            return false;
+      }
+      return true;
+   };
    const size_t groups = perChannel ? count : 1;
    std::vector<std::unique_ptr<EBUR128>> meters;
    std::vector<double> peak(groups), gains(groups);
@@ -769,8 +806,13 @@ void NormalizeClipGain(const CommandContext &context, bool loudness)
    constexpr size_t blockSize = 65536;
    std::vector<std::vector<float>> buffer(count, std::vector<float>(blockSize));
    {
-      auto progress = BasicUI::MakeProgress(XO("Analyzing clip"), {},
-         BasicUI::ProgressShowCancel);
+      auto *toolbar = OperationsToolBar::Get(project);
+      auto progress = toolbar ? toolbar->StartEffectProgress(XO("Analyzing clip"), {},
+         BasicUI::ProgressShowCancel, true) : nullptr;
+      if (!progress) {
+         AudacityMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
+         return;
+      }
       for (sampleCount start = 0; start < length;) {
          const auto size = limitSampleBufferSize(blockSize, length - start);
          for (size_t channel = 0; channel < count; ++channel)
@@ -791,9 +833,14 @@ void NormalizeClipGain(const CommandContext &context, bool loudness)
                   meter->NextSample();
          }
          start += size;
-         if (progress && progress->Poll(start.as_long_long(), length.as_long_long()) !=
+         if (progress->Poll(start.as_long_long(), length.as_long_long()) !=
                BasicUI::ProgressResult::Success)
             return;
+         if (!stillCurrent()) {
+            progress.reset();
+            AudacityMessageBox(XO("The clip changed during analysis. No gain was applied."));
+            return;
+         }
       }
    }
 
@@ -801,19 +848,19 @@ void NormalizeClipGain(const CommandContext &context, bool loudness)
    for (size_t group = 0; group < groups; ++group) {
       if (loudness) {
          const auto extent = meters[group]->IntegrativeLoudness();
-         const auto monoWeight = perChannel || (count == 1 && dualMono->GetValue()) ? 2.0 : 1.0;
+         const auto monoWeight = perChannel || (count == 1 && useDualMono) ? 2.0 : 1.0;
          if (extent > 0.0)
-            gains[group] = std::sqrt(std::pow(10.0, target->GetValue() / 10.0) /
+            gains[group] = std::sqrt(std::pow(10.0, targetDb / 10.0) /
                (extent * monoWeight));
       }
       else if (peak[group] > 0.0)
-         gains[group] = std::pow(10.0, target->GetValue() / 20.0) / peak[group];
+         gains[group] = std::pow(10.0, targetDb / 20.0) / peak[group];
    }
    for (size_t channel = 0; channel < count; ++channel) {
       const auto gain = gains[perChannel ? channel : 0];
-      if (std::isfinite(gain) && gain > 0.0 && gain != clips[channel]->GetClipGain()) {
-         clips[channel]->SetClipGain(gain);
-         changed = true;
+      if (std::isfinite(gain) && gain > 0.0) {
+         clips[channel]->SetClipGain(gain, targetDb, loudness);
+         changed |= clips[channel]->GetAudioRevision() != revisions[channel];
       }
    }
    if (changed) {

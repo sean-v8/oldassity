@@ -573,6 +573,10 @@ private:
    //! Atomic because it may be read by worker threads in playback
    std::atomic<float> mPan{ 0.0f };
 
+   // The three handles must be read together by the playback thread.
+   friend class ::WaveTrack;
+   std::atomic<long long> mStereoPan{};
+
    int mRate{ 44100 };
    double mOrigin{ 0.0 };
    int mWaveColorIndex{ 0 };
@@ -587,6 +591,7 @@ waveTrackDataFactory{
 WaveTrackData::WaveTrackData(const WaveTrackData &other) {
    SetGain(other.GetGain());
    SetPan(other.GetPan());
+   mStereoPan.store(other.mStereoPan.load(std::memory_order_relaxed), std::memory_order_relaxed);
    mRate = other.mRate;
    mOrigin = other.mOrigin;
    mWaveColorIndex = other.mWaveColorIndex;
@@ -1145,6 +1150,55 @@ void WaveTrack::SetPan(float newPan)
       DoSetPan(newPan);
       Notify(true);
    }
+}
+
+namespace {
+constexpr long long stereoPanBase = 4096;
+constexpr float stereoPanScale = 1000.0f;
+}
+
+std::optional<WaveTrack::StereoPan> WaveTrack::GetStereoPan() const
+{
+   auto value = WaveTrackData::Get(*this).mStereoPan.load(std::memory_order_relaxed);
+   if (value <= 0)
+      return {};
+   --value;
+   const auto right = (value % stereoPanBase) / stereoPanScale - 2.0f;
+   value /= stereoPanBase;
+   const auto left = (value % stereoPanBase) / stereoPanScale - 2.0f;
+   const auto width = (value / stereoPanBase) / stereoPanScale;
+   return StereoPan{width, left, right};
+}
+
+void WaveTrack::SetStereoPan(std::optional<StereoPan> pan)
+{
+   long long value{};
+   if (pan) {
+      const auto encode = [](float x) {
+         return std::llround((std::clamp(x, -2.0f, 2.0f) + 2.0f) * stereoPanScale);
+      };
+      const auto width = std::llround(std::clamp(pan->width, 0.0f, 1.0f) * stereoPanScale);
+      value = 1 + (width * stereoPanBase + encode(pan->left)) * stereoPanBase + encode(pan->right);
+   }
+   auto &state = WaveTrackData::Get(*this).mStereoPan;
+   if (state.exchange(value, std::memory_order_relaxed) != value)
+      Notify(true);
+}
+
+bool WaveTrack::GetStereoMixGains(std::array<float, 4> &gains) const
+{
+   const auto stereo = GetStereoPan();
+   if (!stereo || NChannels() != 2)
+      return false;
+   const auto center = GetPan();
+   const auto left = std::clamp(center + stereo->left, -1.0f, 1.0f);
+   const auto right = std::clamp(center + stereo->right, -1.0f, 1.0f);
+   const auto gain = GetGain();
+   gains = {gain * (1.0f - std::max(left, 0.0f)),
+      gain * (1.0f - std::max(right, 0.0f)),
+      gain * (1.0f + std::min(left, 0.0f)),
+      gain * (1.0f + std::min(right, 0.0f))};
+   return true;
 }
 
 float WaveTrack::GetChannelGain(int channel) const
@@ -2829,6 +2883,16 @@ bool WaveTrack::HandleXMLTag(const std::string_view& tag, const AttributesList &
          else if (attr == "pan" && value.TryGet(dblValue) &&
                   (dblValue >= -1.0) && (dblValue <= 1.0))
             DoSetPan(dblValue);
+         else if (attr == "stereopan") {
+            long long state{};
+            if (value.TryGet(state) && state > 0) {
+               const auto packed = state - 1;
+               if (packed / (stereoPanBase * stereoPanBase) <= 1000 &&
+                   (packed / stereoPanBase) % stereoPanBase <= 4000 &&
+                   packed % stereoPanBase <= 4000)
+                  WaveTrackData::Get(*this).mStereoPan.store(state, std::memory_order_relaxed);
+            }
+         }
          else if (attr == "linked" && value.TryGet(nValue))
             SetLinkType(ToLinkType(nValue), false);
          else if (attr == "colorindex" && value.TryGet(nValue))
@@ -2952,6 +3016,9 @@ void WaveTrack::WriteOneXML(const WaveTrack &track, XMLWriter &xmlFile,
    // a project is opened in an earlier version.
    xmlFile.WriteAttr(wxT("gain"), static_cast<double>(track.GetGain()));
    xmlFile.WriteAttr(wxT("pan"), static_cast<double>(track.GetPan()));
+   const auto stereoPan = WaveTrackData::Get(track).mStereoPan.load(std::memory_order_relaxed);
+   if (stereoPan)
+      xmlFile.WriteAttr(wxT("stereopan"), stereoPan);
    xmlFile.WriteAttr(wxT("colorindex"), track.GetWaveColorIndex());
 
    xmlFile.WriteAttr(wxT("sampleformat"), static_cast<long>(track.GetSampleFormat()));

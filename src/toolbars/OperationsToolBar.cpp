@@ -197,14 +197,15 @@ struct OperationsToolBar::EffectProgress final
    : BasicUI::ProgressDialog, wxEventFilter
 {
    EffectProgress(OperationsToolBar &toolbar, const TranslatableString &title,
-      const TranslatableString &message, unsigned flags)
-      : toolbar{toolbar}, title{title}, message{message}, flags{flags}
+      const TranslatableString &message, unsigned flags, bool allowEdits)
+      : toolbar{toolbar}, title{title}, message{message}, flags{flags}, allowEdits{allowEdits}
    {
       projectWindow = &ProjectWindow::Get(toolbar.mProject);
       toolbarWindow = wxGetTopLevelParent(&toolbar);
       // Keep Cancel reachable in the docked toolbar or its floating frame.
       // wxWidgets 3.1 can exempt only one top-level window.
-      disabler = std::make_unique<wxWindowDisabler>(toolbarWindow);
+      if (!allowEdits)
+         disabler = std::make_unique<wxWindowDisabler>(toolbarWindow);
       if (toolbar.mQueueDialog)
          toolbar.mQueueDialog->Enable();
       wxEvtHandler::AddFilter(this);
@@ -220,6 +221,13 @@ struct OperationsToolBar::EffectProgress final
    int FilterEvent(wxEvent &event) override
    {
       const auto type = event.GetEventType();
+      if (allowEdits) {
+         if (type == wxEVT_CLOSE_WINDOW && event.GetEventObject() == projectWindow) {
+            result = BasicUI::ProgressResult::Cancelled;
+            return Event_Ignore;
+         }
+         return Event_Skip;
+      }
       if (type == wxEVT_MENU || type == wxEVT_MENU_OPEN)
          return Event_Ignore;
       auto *window = dynamic_cast<wxWindow *>(event.GetEventObject());
@@ -268,6 +276,7 @@ struct OperationsToolBar::EffectProgress final
    TranslatableString title;
    TranslatableString message;
    unsigned flags;
+   const bool allowEdits;
    Clock::time_point started{Clock::now()};
    Clock::time_point lastPaint{};
    double fraction{};
@@ -494,14 +503,14 @@ void OperationsToolBar::CancelQueuedRender(std::uint64_t id)
 }
 
 std::unique_ptr<BasicUI::ProgressDialog> OperationsToolBar::StartEffectProgress(
-   const TranslatableString &title, const TranslatableString &message, unsigned flags)
+   const TranslatableString &title, const TranslatableString &message, unsigned flags, bool allowEdits)
 {
    if (mEffectProgress || !CanServiceRender() || !mStatus ||
        (flags & BasicUI::ProgressConfirmStopOrCancel))
       return {};
 
    ToolManager::Get(mProject).Expose(ID(), true);
-   auto progress = std::make_unique<EffectProgress>(*this, title, message, flags);
+   auto progress = std::make_unique<EffectProgress>(*this, title, message, flags, allowEdits);
    mEffectProgress = progress.get();
    UpdateDisplay();
    return progress;
