@@ -38,6 +38,7 @@ It handles initialization and termination by subclassing wxApp.
 #include <wx/snglinst.h>
 #include <wx/splash.h>
 #include <wx/stdpaths.h>
+#include <wx/stopwatch.h>
 #include <wx/sysopt.h>
 #include <wx/fontmap.h>
 
@@ -102,6 +103,7 @@ It handles initialization and termination by subclassing wxApp.
 #include "LoadThemeResources.h"
 #include "Track.h"
 #include "prefs/PrefsDialog.h"
+#include "prefs/EffectsPrefs.h"
 #include "Theme.h"
 #include "PlatformCompatibility.h"
 #include "AutoRecoveryDialog.h"
@@ -1444,14 +1446,19 @@ bool AudacityApp::InitPart2()
    InitCommandHandler();
 
    // Initialize the ModuleManager, including loading found modules
+   wxStopWatch startupStage;
    ModuleManager::Get().Initialize();
+   wxLogMessage("Startup: module initialization took %ld ms", startupStage.Time());
 
    // Initialize the PluginManager
+   startupStage.Start();
    PluginManager::Get().Initialize( [](const FilePath &localFileName){
       return std::make_unique<SettingsWX>(
          AudacityFileConfig::Create({}, {}, localFileName)
       );
    });
+
+   wxLogMessage("Startup: plugin registry and providers took %ld ms", startupStage.Time());
 
    // Parse command line and handle options that might require
    // immediate exit...no need to initialize all of the audio
@@ -1542,7 +1549,9 @@ bool AudacityApp::InitPart2()
       // More initialization
 
       InitDitherers();
+      startupStage.Start();
       AudioIO::Init();
+      wxLogMessage("Startup: audio initialization took %ld ms", startupStage.Time());
 
 #ifdef __WXMAC__
 
@@ -1576,16 +1585,23 @@ bool AudacityApp::InitPart2()
 
    //Search for the new plugins
    std::vector<wxString> failedPlugins;
-   if(!playingJournal)
+   if (!playingJournal && ScanForNewPluginsOnStartup.Read())
    {
+      startupStage.Start();
       auto newPlugins = PluginManager::Get().CheckPluginUpdates();
+      wxLogMessage("Startup: plugin discovery took %ld ms", startupStage.Time());
       if(!newPlugins.empty())
       {
          PluginStartupRegistration reg(newPlugins);
+         startupStage.Start();
          reg.Run();
+         wxLogMessage("Startup: new plugin registration took %ld ms", startupStage.Time());
          failedPlugins = reg.GetFailedPluginsPaths();
       }
    }
+
+   else if (!playingJournal)
+      wxLogMessage("Startup: new plugin discovery disabled");
 
    // Must do this before creating the first project, else the early exit path
    // may crash
@@ -1601,7 +1617,9 @@ bool AudacityApp::InitPart2()
    // Root cause is problem with wxSplashScreen and other dialogs co-existing, that
    // seemed to arrive with wx3.
    {
+      startupStage.Start();
       project = ProjectManager::New();
+      wxLogMessage("Startup: first project took %ld ms", startupStage.Time());
    }
 
    if (!playingJournal && ProjectSettings::Get(*project).GetShowSplashScreen())
