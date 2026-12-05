@@ -1,3 +1,4 @@
+#include "../export/ExportStems.h"
 #include "../CommonCommandFlags.h"
 #include "FileNames.h"
 #include "../LabelTrack.h"
@@ -294,6 +295,11 @@ void OnExportOgg(const CommandContext &context)
    DoExport(project, "OGG");
 }
 
+void OnExportStems(const CommandContext &context)
+{
+   ExportStems(context.project);
+}
+
 void OnExportAudio(const CommandContext &context)
 {
    auto &project = context.project;
@@ -559,6 +565,10 @@ BaseItemSharedPtr FileMenu()
          Command( wxT("Export"), XXO("&Export Audio..."), OnExportAudio,
             AudioIONotBusyFlag() | WaveTracksExistFlag(), wxT("Ctrl+Shift+E") ),
               
+         Command(wxT("ExportStems"), XXO("Export Stems..."),
+            OnExportStems,
+            AudioIONotBusyFlag() | WaveTracksExistFlag()),
+
          Menu( wxT("ExportOther"), XXO("Export Other"),
             Command( wxT("ExportLabels"), XXO("Export &Labels..."),
                OnExportLabels,

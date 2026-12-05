@@ -602,6 +602,8 @@ list( APPEND SOURCES
       menus/ClipMenus.cpp
       menus/EditMenus.cpp
       menus/ExtraMenus.cpp
+      export/ExportStems.cpp
+      export/ExportStems.h
       menus/FileMenus.cpp
       menus/HelpMenus.cpp
       menus/LabelMenus.cpp
