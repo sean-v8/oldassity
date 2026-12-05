@@ -71,6 +71,8 @@ class AUDIO_DEVICES_API DeviceManager final
 #endif
 
 private:
+   void Scan(bool initial);
+
    std::chrono::time_point<std::chrono::steady_clock> mRescanTime;
 
  protected:

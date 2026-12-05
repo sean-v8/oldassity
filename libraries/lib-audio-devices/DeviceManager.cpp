@@ -181,7 +181,8 @@ static bool IsInputDeviceAMapperDevice(const PaDeviceInfo *info)
 
 #endif
 
-static void AddSources(int deviceIndex, int rate, std::vector<DeviceSourceMap> *maps, int isInput)
+static void AddSources(int deviceIndex, int rate, std::vector<DeviceSourceMap> *maps, int isInput,
+                       bool probeInputSources = true)
 {
    int error = 0;
    DeviceSourceMap map;
@@ -208,7 +209,7 @@ static void AddSources(int deviceIndex, int rate, std::vector<DeviceSourceMap> *
    // Also, for mapper devices we don't want to keep any sources, so check for it here
    bool probeSources = false;
 #ifdef USE_PORTMIXER
-   probeSources = isInput && !IsInputDeviceAMapperDevice(info);
+   probeSources = isInput && probeInputSources && !IsInputDeviceAMapperDevice(info);
 #ifdef __linux__
    // The bundled PortMixer only supports ALSA and OSS on Linux.
    // Opening a capture stream on another host cannot reveal mixer sources.
@@ -261,6 +262,11 @@ static void AddSources(int deviceIndex, int rate, std::vector<DeviceSourceMap> *
 /// Assumes that DeviceManager is only used on the main thread.
 void DeviceManager::Rescan()
 {
+   Scan(false);
+}
+
+void DeviceManager::Scan(bool initial)
+{
    // get rid of the previous scan info
    this->mInputDeviceSourceMaps.clear();
    this->mOutputDeviceSourceMaps.clear();
@@ -289,6 +295,12 @@ void DeviceManager::Rescan()
    // FIXME: TRAP_ERR PaErrorCode not handled in ReScan()
    int nDevices = Pa_GetDeviceCount();
 
+#if defined(__linux__) && defined(USE_PORTMIXER)
+   const auto recordingHost = AudioIOHost.Read();
+   const auto recordingDevice = AudioIORecordingDevice.Read();
+   unsigned skippedAlsaProbes = 0;
+#endif
+
    //The hierarchy for devices is Host/device/source.
    //Some newer systems aggregate this.
    //So we need to call port mixer for every device to get the sources
@@ -305,9 +317,30 @@ void DeviceManager::Rescan()
              PaWasapi_IsLoopback(i) > 0)
 #endif
 #endif
-         AddSources(i, info->defaultSampleRate, &mInputDeviceSourceMaps, 1);
+         {
+            bool probeInputSources = true;
+#if defined(__linux__) && defined(USE_PORTMIXER)
+            const auto host = Pa_GetHostApiInfo(info->hostApi);
+            if (initial && host && host->type == paALSA) {
+               DeviceSourceMap device;
+               FillHostDeviceInfo(&device, info, i, 1);
+               probeInputSources = device.hostString == recordingHost &&
+                  device.deviceString == recordingDevice;
+               if (!probeInputSources)
+                  ++skippedAlsaProbes;
+            }
+#endif
+            AddSources(i, info->defaultSampleRate, &mInputDeviceSourceMaps, 1,
+                       probeInputSources);
+         }
       }
    }
+
+#if defined(__linux__) && defined(USE_PORTMIXER)
+   if (skippedAlsaProbes)
+      wxLogMessage("Audio device scan: deferred %u unselected ALSA input-source probes until rescan",
+                   skippedAlsaProbes);
+#endif
 
    // If this was not an initial scan update each device toolbar.
    if ( m_inited )
@@ -344,7 +377,7 @@ DeviceManager::~DeviceManager()
 
 void DeviceManager::Init()
 {
-    Rescan();
+    Scan(true);
 
 #if defined(EXPERIMENTAL_DEVICE_CHANGE_HANDLER)
 #if defined(HAVE_DEVICE_CHANGE)
