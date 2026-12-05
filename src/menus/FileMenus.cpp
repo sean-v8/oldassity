@@ -38,6 +38,10 @@
 #include "export/ExportAudioDialog.h"
 
 #include <wx/app.h>
+#include <wx/checkbox.h>
+#include <wx/dialog.h>
+#include <wx/spinctrl.h>
+#include <wx/sizer.h>
 #include <wx/filename.h>
 #include <wx/menu.h>
 
@@ -373,6 +377,36 @@ void OnImport(const CommandContext &context)
    DoImport(context, false);
 }
 
+class LinkedImportOptions final : public wxPanel
+{
+public:
+   explicit LinkedImportOptions(wxWindow *parent) : wxPanel(parent)
+   {
+      mNormalize = new wxCheckBox(this, wxID_ANY, XO("Peak normalize on import (dBFS)").Translation());
+      mNormalize->SetValue(true);
+      mTarget = new wxSpinCtrlDouble(this, wxID_ANY, {}, wxDefaultPosition,
+         wxDefaultSize, wxSP_ARROW_KEYS, -145.0, 0.0, -0.02, 0.01);
+      mTarget->SetDigits(2);
+      mTarget->SetName(XO("Peak target (dBFS)").Translation());
+      mNormalize->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
+         mTarget->Enable(mNormalize->GetValue());
+      });
+      auto *row = new wxBoxSizer(wxHORIZONTAL);
+      row->Add(mNormalize, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+      row->Add(mTarget, 0, wxALIGN_CENTER_VERTICAL);
+      SetSizerAndFit(row);
+   }
+
+   std::optional<double> Target() const
+   {
+      return mNormalize->GetValue() ? std::optional<double>{mTarget->GetValue()} : std::nullopt;
+   }
+
+private:
+   wxCheckBox *mNormalize{};
+   wxSpinCtrlDouble *mTarget{};
+};
+
 void OnImportLinkedWav(const CommandContext &context)
 {
    auto &project = context.project;
@@ -383,14 +417,48 @@ void OnImportLinkedWav(const CommandContext &context)
       return;
    }
 
-   auto paths = ProjectFileManager::ShowOpenDialog(FileNames::Operation::Import);
+   auto &parent = GetProjectFrame(project);
+   FileDialogWrapper picker(&parent, XO("Import WAV by Reference"),
+      FileNames::FindDefaultPath(FileNames::Operation::Import), {},
+      {{XO("WAV, RF64 and Wave64"), {wxT("wav"), wxT("rf64"), wxT("w64")}, true},
+         FileNames::AllFiles},
+      wxFD_OPEN | wxFD_MULTIPLE);
+   LinkedImportOptions *options = nullptr;
+   picker.SetUserPaneCreator([](wxWindow *window, wxUIntPtr data) {
+      auto &panel = *reinterpret_cast<LinkedImportOptions **>(data);
+      panel = new LinkedImportOptions(window);
+      auto *layout = new wxBoxSizer(wxVERTICAL);
+      layout->Add(panel, 0, wxALL, 6);
+      window->SetSizerAndFit(layout);
+   }, reinterpret_cast<wxUIntPtr>(&options));
+   if (picker.ShowModal() != wxID_OK)
+      return;
+   wxArrayString paths;
+   picker.GetPaths(paths);
+   if (paths.empty())
+      return;
+
+   std::optional<double> peakTarget;
+   if (options)
+      peakTarget = options->Target();
+   else {
+      wxDialog settings(&parent, wxID_ANY, XO("Linked WAV Import Options").Translation());
+      auto *optionsPanel = new LinkedImportOptions(&settings);
+      auto *layout = new wxBoxSizer(wxVERTICAL);
+      layout->Add(optionsPanel, 0, wxALL, 10);
+      layout->Add(settings.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 10);
+      settings.SetSizerAndFit(layout);
+      if (settings.ShowModal() != wxID_OK)
+         return;
+      peakTarget = optionsPanel->Target();
+   }
    paths.Sort(FileNames::CompareNoCase);
    for (const auto &path : paths) {
       TrackListHolder tracks;
       try {
          auto progress = BasicUI::MakeProgress(XO("Importing WAV by Reference"),
             Verbatim(wxFileName{path}.GetFullName()), BasicUI::ProgressShowCancel);
-         tracks = ImportLinkedWav(project, path, [&](double fraction) {
+         tracks = ImportLinkedWav(project, path, peakTarget, [&](double fraction) {
             constexpr unsigned steps = 1000;
             return !progress || progress->Poll(fraction * steps, steps) ==
                BasicUI::ProgressResult::Success;
@@ -409,7 +477,10 @@ void OnImportLinkedWav(const CommandContext &context)
          track->OnProjectTempoChange(tempo);
 
       ProjectFileManager::Get(project).AddImportedTracks(path, {std::move(tracks)});
-      FileNames::UpdateDefaultPath(FileNames::Operation::Import, wxPathOnly(path));
+      const auto directory = wxFileName(path).GetPath();
+      FileNames::UpdateDefaultPath(FileNames::Operation::Import, directory);
+      gPrefs->Write(wxT("/Directories/LastLinkedWavImport"), directory);
+      gPrefs->Flush();
    }
    if (!paths.empty()) {
       auto &window = ProjectWindow::Get(project);
