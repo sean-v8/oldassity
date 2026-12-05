@@ -32,6 +32,7 @@
 #include <wx/textctrl.h>
 #include <wx/utils.h>
 #include <wx/file.h>
+#include <wx/log.h>
 #include <wx/filename.h>
 #include <wx/frame.h>
 #include <wx/button.h>
@@ -159,6 +160,8 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
       XO("Choose the stem export folder").Translation(), wxDefaultPosition,
       wxSize(360, -1), wxDIRP_USE_TEXTCTRL | wxDIRP_DIR_MUST_EXIST);
    location->SetName(XO("Export location").Translation());
+   if (auto *text = location->GetTextCtrl())
+      text->ChangeValue(directory);
    grid->Add(location, 0, wxEXPAND);
    label(XO("Sample rate (Hz)"));
    std::vector<int> rates(AudioIOBase::StandardRates,
@@ -221,7 +224,8 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
       normalize->GetValue() && hasStereo && balance->GetValue(), peak->GetValue(),
       fades->GetValue() ? std::llround(seconds->GetValue() * outputRate) : 0,
       outputRate, encoding->GetSelection() == 1 ? SF_FORMAT_FLOAT : SF_FORMAT_PCM_24,
-      location->GetPath(), replace->GetValue(),
+      location->GetTextCtrl() ? location->GetTextCtrl()->GetValue() : location->GetPath(),
+      replace->GetValue(),
 #ifdef __linux__
       replace->GetValue() && trash->GetValue()
 #else
@@ -236,24 +240,68 @@ struct ExportError { TranslatableString message; };
 class OutputFiles
 {
 public:
+   explicit OutputFiles(const std::set<wxString> &replace) : mReplace{replace} {}
+
    ~OutputFiles()
    {
-      if (!mDone)
-         for (const auto &path : mCreated)
-            wxRemoveFile(path);
+      for (auto it = mFiles.rbegin(); it != mFiles.rend(); ++it) {
+         if (it->installed && !mDone)
+            wxRemoveFile(it->path);
+         if (!it->backup.empty()) {
+            if (mDone)
+               wxRemoveFile(it->backup);
+            else if (!wxRenameFile(it->backup, it->path, false))
+               wxLogWarning(XO("Could not restore %s. The previous file is at %s.")
+                  .Format(it->path, it->backup).Translation());
+         }
+         if (wxFileExists(it->staged))
+            wxRemoveFile(it->staged);
+      }
    }
 
    void Create(wxFile &file, const wxString &path)
    {
-      if (!file.Create(path, false))
+      auto &entry = mFiles.emplace_back();
+      entry.path = path;
+      entry.staged = TempFile(path);
+      if (!file.Open(entry.staged, wxFile::write))
          throw ExportError{XO("Could not create %s.").Format(path)};
-      mCreated.push_back(path);
+   }
+
+   void Install()
+   {
+      for (auto &entry : mFiles) {
+         if (wxFileExists(entry.path)) {
+            if (!mReplace.count(entry.path))
+               throw ExportError{XO("%s appeared during export.").Format(entry.path)};
+            const auto backup = TempFile(entry.path);
+            if (!wxRenameFile(entry.path, backup, true)) {
+               wxRemoveFile(backup);
+               throw ExportError{XO("Could not set aside %s.").Format(entry.path)};
+            }
+            entry.backup = backup;
+         }
+         if (!wxRenameFile(entry.staged, entry.path, false))
+            throw ExportError{XO("Could not install %s.").Format(entry.path)};
+         entry.installed = true;
+      }
    }
 
    void Commit() { mDone = true; }
 
 private:
-   std::vector<wxString> mCreated;
+   static wxString TempFile(const wxString &path)
+   {
+      const auto prefix = wxFileName(wxFileName(path).GetPath(), ".oldassity-stems-").GetFullPath();
+      const auto temporary = wxFileName::CreateTempFileName(prefix);
+      if (temporary.empty())
+         throw ExportError{XO("Could not create a temporary file for %s.").Format(path)};
+      return temporary;
+   }
+
+   struct Entry { wxString path, staged, backup; bool installed{}; };
+   std::vector<Entry> mFiles;
+   const std::set<wxString> &mReplace;
    bool mDone{};
 };
 
@@ -677,10 +725,9 @@ void ExportStems(AudacityProject &project)
          syncText += "\n";
       syncText += "Notes:\n" + notes + "\n";
    }
-   const auto exists = [](const wxString &path) { return wxFileExists(path) || wxDirExists(path); };
    try {
-      if (!syncText.empty() && exists(syncPath))
-         throw ExportError{XO("%s already exists. Choose a different export folder.").Format(syncPath)};
+      if (!syncText.empty())
+         plannedPaths.insert(syncPath);
       for (auto track : tracks) {
          auto &group = paths.emplace_back();
          for (size_t channel = 0; channel < track->NChannels(); ++channel) {
@@ -689,11 +736,36 @@ void ExportStems(AudacityProject &project)
             if (!plannedPaths.insert(path).second)
                throw ExportError{XO("More than one stem would be named %s. Rename the tracks before exporting.")
                   .Format(wxFileName(path).GetFullName())};
-            if (exists(path))
-               throw ExportError{XO("%s already exists. Choose a different export folder.").Format(path)};
             group.push_back(path);
          }
       }
+
+      const auto checkLinkedDestinations = [&] {
+         for (const auto &open : AllProjects{})
+            for (const auto *track : TrackList::Get(*open).Any<WaveTrack>())
+               for (const auto &source : LinkedSources(*track))
+                  if (std::any_of(plannedPaths.begin(), plannedPaths.end(), [&](const auto &path) {
+                        return wxFileName(source).SameAs(wxFileName(path));
+                     }))
+                     throw ExportError{XO("%s is linked to an open project. Choose a different export location.")
+                        .Format(source)};
+      };
+      checkLinkedDestinations();
+
+      std::set<wxString> replace;
+      wxString replacementsList;
+      for (const auto &path : plannedPaths) {
+         if (wxDirExists(path))
+            throw ExportError{XO("%s is a folder. Choose a different export location.").Format(path)};
+         if (wxFileExists(path)) {
+            replace.insert(path);
+            replacementsList += "\n" + wxFileName(path).GetFullName();
+         }
+      }
+      if (!replace.empty() && AudacityMessageBox(
+            XO("Replace these files in the export folder?\n%s").Format(replacementsList),
+            XO("Replace Exported Stems"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION) != wxYES)
+         return;
 
       if (options.replace)
          if (const auto *audio = AudioIOBase::Get(); audio && audio->IsBusy())
@@ -719,7 +791,7 @@ void ExportStems(AudacityProject &project)
       for (auto *track : sources->Any<WaveTrack>())
          tracks.push_back(track);
 
-      OutputFiles outputs;
+      OutputFiles outputs{replace};
       auto *toolbar = OperationsToolBar::Get(project);
       auto progress = toolbar ? toolbar->StartEffectProgress(XO("Exporting stems"), {},
          BasicUI::ProgressShowCancel, !options.replace) : nullptr;
@@ -740,6 +812,9 @@ void ExportStems(AudacityProject &project)
          if (!sync.Write(syncText, wxConvUTF8) || !sync.Close())
             throw ExportError{XO("Could not write %s.").Format(syncPath)};
       }
+      checkLinkedDestinations();
+      outputs.Install();
+
       std::vector<TrackListHolder> replacements;
       if (options.replace) {
          for (size_t index = 0; index < tracks.size(); ++index) {
@@ -797,6 +872,17 @@ void ExportStems(AudacityProject &project)
             return static_cast<double>(offset) / rate;
          };
          for (auto *labels : trackList.Any<LabelTrack>()) {
+            if (options.cut && labels == labelTracks[labelIndex]) {
+               for (int index = labels->GetNumLabels(); index > 0; --index)
+                  labels->DeleteLabel(index - 1);
+               Frame offset{};
+               for (size_t index = 0; index + 1 < spans.size(); ++index) {
+                  offset += spans[index].end - spans[index].begin;
+                  const double time = static_cast<double>(offset) / rate;
+                  labels->AddLabel(SelectedRegion{time, time}, XO("Set break").Translation());
+               }
+               continue;
+            }
             for (int index = 0; index < labels->GetNumLabels(); ++index) {
                const auto &old = *labels->GetLabel(index);
                labels->SetLabel(index, LabelStruct{old.getSelectedRegion(),
