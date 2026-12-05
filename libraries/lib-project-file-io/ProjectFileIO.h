@@ -101,6 +101,7 @@ public:
 
    // Should be empty or a fully qualified file name
    const FilePath &GetFileName() const;
+   bool EnableLinkedAudio();
    void SetFileName( const FilePath &fileName );
 
    bool IsModified() const;

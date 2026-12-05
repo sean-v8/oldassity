@@ -13,6 +13,20 @@ Paul Licameli -- split from SampleBlock.cpp and SampleBlock.h
 
 #include "BasicUI.h"
 #include "DBConnection.h"
+#include "FileFormats.h"
+#include "Dither.h"
+#include "LinkedWav.h"
+#include "Sequence.h"
+#include "WaveClip.h"
+#include "wxFileNameWrapper.h"
+
+#include <wx/file.h>
+#include <climits>
+#include <iterator>
+#include <locale>
+#include <optional>
+#include <sstream>
+#include <tuple>
 #include "ProjectFileIO.h"
 #include "SampleFormat.h"
 #include "AudioSegmentSampleView.h"
@@ -26,6 +40,115 @@ Paul Licameli -- split from SampleBlock.cpp and SampleBlock.h
 #include <wx/log.h>
 
 #include <mutex>
+
+namespace {
+struct WavReference
+{
+   FilePath path;
+   long long bytes{};
+   long long modified{};
+   long long start{};
+   unsigned channel{};
+};
+
+[[noreturn]] void LinkedWavError(const FilePath &path)
+{
+   throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+      XO("Cannot read linked WAV: %s. Check that the original file is available at this path and has not changed.")
+         .Format(path), XO("Linked WAV")};
+}
+
+bool IsSupportedWav(const SF_INFO &info)
+{
+   const int type = info.format & SF_FORMAT_TYPEMASK;
+   return (type == SF_FORMAT_WAV || type == SF_FORMAT_WAVEX || type == SF_FORMAT_RF64)
+      && (info.format & SF_FORMAT_SUBMASK) == SF_FORMAT_PCM_24
+      && info.channels >= 1 && info.channels <= 2 && info.frames > 0
+      && info.samplerate > 0 && info.seekable;
+}
+
+bool SourceMatches(const WavReference &ref)
+{
+   const wxFileName name{ref.path};
+   if (!name.FileExists())
+      return false;
+   const auto modified = name.GetModificationTime();
+   return modified.IsValid() && modified.GetValue().GetValue() == ref.modified
+      && name.GetSize().GetValue() == static_cast<unsigned long long>(ref.bytes);
+}
+
+class LinkedWavReader
+{
+public:
+   explicit LinkedWavReader(const WavReference &ref)
+   {
+      if (!SourceMatches(ref) || !mFile.Open(ref.path))
+         LinkedWavError(ref.path);
+
+      // wxFile owns the descriptor and outlives the decoder.
+      mDecoder.reset(sf_open_fd(mFile.fd(), SFM_READ, &info, SF_FALSE));
+      if (!mDecoder)
+         LinkedWavError(ref.path);
+   }
+
+   sf_count_t Read(float *buffer, sf_count_t frames)
+   {
+      return sf_readf_float(mDecoder.get(), buffer, frames);
+   }
+
+   bool Seek(sf_count_t frame)
+   {
+      return sf_seek(mDecoder.get(), frame, SEEK_SET) == frame;
+   }
+
+   SF_INFO info{};
+
+private:
+   wxFile mFile;
+   SFFile mDecoder;
+};
+
+// Share the decoder between a file's blocks and stereo channels. Seeking
+// and reading use one lock because the decoder has a single file position.
+class LinkedWavSource
+{
+public:
+   size_t Read(const WavReference &reference, size_t blockSize,
+      size_t offset, size_t count, samplePtr dest, sampleFormat format)
+   {
+      std::lock_guard lock{mMutex};
+      if (!SourceMatches(reference))
+         LinkedWavError(reference.path);
+      if (!mReader)
+         mReader.emplace(reference);
+
+      const auto &info = mReader->info;
+      if (!IsSupportedWav(info)
+          || reference.channel >= static_cast<unsigned>(info.channels)
+          || reference.start > info.frames
+          || blockSize > static_cast<unsigned long long>(info.frames - reference.start))
+         LinkedWavError(reference.path);
+
+      const auto available = offset < blockSize ? blockSize - offset : 0;
+      const auto length = std::min(available, count);
+      if (length) {
+         mBuffer.resize(length * info.channels);
+         if (!mReader->Seek(reference.start + static_cast<sf_count_t>(offset))
+             || mReader->Read(mBuffer.data(), length) != static_cast<sf_count_t>(length))
+            LinkedWavError(reference.path);
+         CopySamples(reinterpret_cast<constSamplePtr>(mBuffer.data() + reference.channel),
+            floatSample, dest, format, length, DitherType::none, info.channels);
+      }
+      ClearSamples(dest, format, length, count - length);
+      return length;
+   }
+
+private:
+   std::mutex mMutex;
+   std::optional<LinkedWavReader> mReader;
+   std::vector<float> mBuffer;
+};
+}
 
 class SqliteSampleBlockFactory;
 
@@ -118,6 +241,8 @@ private:
 
    SampleBlockID mBlockID{ 0 };
 
+   std::optional<WavReference> mWav;
+   std::shared_ptr<LinkedWavSource> mWavSource;
    ArrayOf<char> mSamples;
    size_t mSampleBytes;
    size_t mSampleCount;
@@ -151,6 +276,8 @@ public:
    ~SqliteSampleBlockFactory() override;
 
    SampleBlockIDs GetActiveBlockIDs() override;
+   SampleBlockPtr CreateLinked(const WavReference &reference,
+      const float *samples, size_t count);
 
    SampleBlockPtr DoCreate(constSamplePtr src,
       size_t numsamples,
@@ -169,6 +296,10 @@ private:
    void OnEndPurge();
 
    friend SqliteSampleBlock;
+
+   std::shared_ptr<LinkedWavSource> GetWavSource(const WavReference &reference);
+   std::map<std::tuple<FilePath, long long, long long>,
+      std::weak_ptr<LinkedWavSource>> mWavSources;
 
    AudacityProject &mProject;
    Observer::Subscription mUndoSubscription;
@@ -211,6 +342,98 @@ SampleBlockPtr SqliteSampleBlockFactory::DoCreate(
    // block id has now been assigned
    mAllBlocks[ sb->GetBlockID() ] = sb;
    return sb;
+}
+
+std::shared_ptr<LinkedWavSource> SqliteSampleBlockFactory::GetWavSource(
+   const WavReference &reference)
+{
+   auto &entry = mWavSources[{reference.path, reference.bytes, reference.modified}];
+   if (auto source = entry.lock())
+      return source;
+   auto source = std::make_shared<LinkedWavSource>();
+   entry = source;
+   return source;
+}
+
+SampleBlockPtr SqliteSampleBlockFactory::CreateLinked(
+   const WavReference &reference, const float *samples, size_t count)
+{
+   auto block = std::make_shared<SqliteSampleBlock>(shared_from_this());
+   block->mWav = reference;
+   block->mWavSource = GetWavSource(reference);
+   block->SetSamples(reinterpret_cast<constSamplePtr>(samples), count, floatSample);
+   mAllBlocks[block->GetBlockID()] = block;
+   return block;
+}
+
+TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
+   const std::function<bool(double)> &progress)
+{
+   auto &fileIO = ProjectFileIO::Get(project);
+   if (!fileIO.EnableLinkedAudio())
+      throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+         XO("Save the project with the .olp extension before importing a linked WAV."),
+         XO("Linked WAV")};
+
+   wxFileName name{path};
+   if (!name.MakeAbsolute() || !name.FileExists())
+      LinkedWavError(path);
+   const auto modified = name.GetModificationTime();
+   const auto bytes = name.GetSize();
+   if (!modified.IsValid() || bytes == wxInvalidSize
+       || bytes.GetValue() > static_cast<unsigned long long>(LLONG_MAX))
+      LinkedWavError(path);
+
+   WavReference reference{name.GetFullPath(),
+      static_cast<long long>(bytes.GetValue()), modified.GetValue().GetValue()};
+   LinkedWavReader reader{reference};
+   if (!IsSupportedWav(reader.info))
+      throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+         XO("Import by reference requires a mono or stereo 24-bit PCM WAV: %s").Format(path),
+         XO("Linked WAV")};
+   auto &trackFactory = WaveTrackFactory::Get(project);
+   auto &blockFactory = dynamic_cast<SqliteSampleBlockFactory &>(
+      *trackFactory.GetSampleBlockFactory());
+   auto tracks = trackFactory.Create(reader.info.channels, floatSample,
+      reader.info.samplerate);
+
+   std::vector<WaveClip *> clips;
+   for (auto track : tracks->Any<WaveTrack>())
+      for (auto channel : track->Channels())
+         clips.push_back(channel->GetTrack().CreateClip());
+
+   if (clips.size() != static_cast<size_t>(reader.info.channels))
+      THROW_INCONSISTENCY_EXCEPTION;
+
+   const auto chunkSize = clips.front()->GetSequence(0)->GetMaxBlockSize();
+   std::vector<float> interleaved(chunkSize * clips.size());
+   std::vector<float> mono(chunkSize);
+   for (sf_count_t start = 0; start < reader.info.frames;) {
+      const auto frames = std::min<sf_count_t>(chunkSize, reader.info.frames - start);
+      if (reader.Read(interleaved.data(), frames) != frames)
+         LinkedWavError(reference.path);
+
+      reference.start = start;
+      for (unsigned channel = 0; channel < clips.size(); ++channel) {
+         for (sf_count_t i = 0; i < frames; ++i)
+            mono[i] = interleaved[i * clips.size() + channel];
+         reference.channel = channel;
+         clips[channel]->AppendSharedBlock(
+            blockFactory.CreateLinked(reference, mono.data(), frames));
+      }
+      start += frames;
+      if (!progress(static_cast<double>(start) / reader.info.frames))
+         return {};
+   }
+
+   if (!SourceMatches(reference))
+      LinkedWavError(reference.path);
+
+   for (auto clip : clips) {
+      clip->UpdateEnvelopeTrackLen();
+      clip->MarkChanged();
+   }
+   return tracks;
 }
 
 auto SqliteSampleBlockFactory::GetActiveBlockIDs() -> SampleBlockIDs
@@ -420,6 +643,10 @@ size_t SqliteSampleBlock::DoGetSamples(samplePtr dest,
       memset(dest, 0, numsamples * size);
       return numsamples;
    }
+
+   if (mWav)
+      return mWavSource->Read(*mWav, mSampleCount, sampleoffset,
+         numsamples, dest, destformat);
 
    // Prepare and cache statement...automatically finalized at DB close
    sqlite3_stmt *stmt = Conn()->Prepare(DBConnection::GetSamples,
@@ -714,7 +941,7 @@ void SqliteSampleBlock::Load(SampleBlockID sbid)
    // Prepare and cache statement...automatically finalized at DB close
    sqlite3_stmt *stmt = Conn()->Prepare(DBConnection::LoadSampleBlock,
       "SELECT sampleformat, summin, summax, sumrms,"
-      "       length(samples)"
+      "       length(samples), CASE WHEN typeof(samples) = 'text' THEN samples END"
       "  FROM sampleblocks WHERE blockid = ?1;");
 
    // Bind statement parameters
@@ -756,12 +983,37 @@ void SqliteSampleBlock::Load(SampleBlockID sbid)
    mSumMax = sqlite3_column_double(stmt, 2);
    mSumRms = sqlite3_column_double(stmt, 3);
    mSampleBytes = sqlite3_column_int(stmt, 4);
-   mSampleCount = mSampleBytes / SAMPLE_SIZE(mSampleFormat);
+   const auto text = sqlite3_column_text(stmt, 5);
+   const bool linked = text != nullptr;
+   const std::string reference = text
+      ? std::string{reinterpret_cast<const char *>(text),
+                    static_cast<size_t>(sqlite3_column_bytes(stmt, 5))}
+      : std::string{};
 
-   // Clear statement bindings and rewind statement
    sqlite3_clear_bindings(stmt);
    sqlite3_reset(stmt);
 
+   if (linked) {
+      std::istringstream fields{reference};
+      fields.imbue(std::locale::classic());
+      WavReference ref;
+      long long count{};
+      char separator{};
+      if (!(fields >> ref.bytes >> ref.modified >> ref.start >> ref.channel >> count)
+          || !fields.get(separator) || separator != '\n'
+          || ref.bytes <= 0 || ref.start < 0 || ref.channel > 1
+          || count <= 0 || count > (1 << 22) || mSampleFormat != floatSample)
+         THROW_INCONSISTENCY_EXCEPTION;
+      const std::string path{std::istreambuf_iterator<char>{fields},
+         std::istreambuf_iterator<char>{}};
+      ref.path = wxString::FromUTF8(path.data(), path.size());
+      if (!wxFileName{ref.path}.IsAbsolute())
+         THROW_INCONSISTENCY_EXCEPTION;
+      mWavSource = mpFactory->GetWavSource(ref);
+      mWav = std::move(ref);
+      mSampleBytes = count * SAMPLE_SIZE(mSampleFormat);
+   }
+   mSampleCount = mSampleBytes / SAMPLE_SIZE(mSampleFormat);
    mValid = true;
 }
 
@@ -779,24 +1031,31 @@ void SqliteSampleBlock::Commit(Sizes sizes)
       "                          summary256, summary64k, samples)"
       "                         VALUES(?1,?2,?3,?4,?5,?6,?7);");
 
-   // Bind statement parameters
-   // Might return SQLITE_MISUSE which means it's our mistake that we violated
-   // preconditions; should return SQL_OK which is 0
+   // Keep descriptors in the existing samples column so block copying,
+   // pruning and compaction carry them along with their waveform summaries.
+   int samplesResult;
+   if (mWav) {
+      const auto &ref = *mWav;
+      const auto description = (wxString::Format("%lld %lld %lld %u %llu\n",
+         ref.bytes, ref.modified, ref.start, ref.channel,
+         static_cast<unsigned long long>(mSampleCount)) + ref.path).utf8_str();
+      samplesResult = sqlite3_bind_text(stmt, 7, description.data(),
+         description.length(), SQLITE_TRANSIENT);
+   }
+   else
+      samplesResult = sqlite3_bind_blob(stmt, 7, mSamples.get(), mSampleBytes, SQLITE_STATIC);
+
    if (sqlite3_bind_int(stmt, 1, static_cast<int>(mSampleFormat)) ||
        sqlite3_bind_double(stmt, 2, mSumMin) ||
        sqlite3_bind_double(stmt, 3, mSumMax) ||
        sqlite3_bind_double(stmt, 4, mSumRms) ||
        sqlite3_bind_blob(stmt, 5, mSummary256.get(), mSummary256Bytes, SQLITE_STATIC) ||
        sqlite3_bind_blob(stmt, 6, mSummary64k.get(), mSummary64kBytes, SQLITE_STATIC) ||
-       sqlite3_bind_blob(stmt, 7, mSamples.get(), mSampleBytes, SQLITE_STATIC))
+       samplesResult != SQLITE_OK)
    {
-
-      ADD_EXCEPTION_CONTEXT(
-         "sqlite3.rc", std::to_string(sqlite3_errcode(Conn()->DB())));
-      ADD_EXCEPTION_CONTEXT("sqlite3.context", "SqliteSampleBlock::Commit::bind");
-
-
-      wxASSERT_MSG(false, wxT("Binding failed...bug!!!"));
+      sqlite3_clear_bindings(stmt);
+      sqlite3_reset(stmt);
+      Conn()->ThrowException(true);
    }
 
    // Execute the statement
@@ -1107,7 +1366,7 @@ void SqliteSampleBlockFactory::OnBeginPurge(size_t begin, size_t end)
    if(nToDelete == 0)
        return;
    auto purgeStartTime = std::chrono::system_clock::now();
-   std::shared_ptr<ProgressDialog> progressDialog;
+   std::shared_ptr<BasicUI::ProgressDialog> progressDialog;
    mScope.emplace([=, nDeleted = 0](auto&) mutable {
       ++nDeleted;
       if(!progressDialog)
