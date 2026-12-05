@@ -50,6 +50,8 @@ public:
    // Last effect applied to this project
    PluginID mLastGenerator{};
    PluginID mLastEffect{};
+   void (*mRepeatClipGain)(const CommandContext &) {};
+   TranslatableString mRepeatClipGainLabel;
    PluginID mLastAnalyzer{};
    int mLastAnalyzerRegistration;
    int mLastAnalyzerRegisteredId;

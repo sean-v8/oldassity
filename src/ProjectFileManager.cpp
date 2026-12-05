@@ -1535,6 +1535,12 @@ public:
 void ProjectFileManager::Compact()
 {
    auto &project = mProject;
+   if (const auto *operations = OperationsToolBar::Get(project);
+       operations && operations->IsRunning()) {
+      AudacityMessageBox(XO("Finish or cancel the operation before compacting this project."),
+         XO("Compact Project"));
+      return;
+   }
    auto &undoManager = UndoManager::Get(project);
    auto &projectFileIO = ProjectFileIO::Get(project);
    const auto savedState = undoManager.GetSavedState();

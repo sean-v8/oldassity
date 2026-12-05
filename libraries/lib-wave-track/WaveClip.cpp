@@ -399,8 +399,15 @@ constSamplePtr WaveClip::GetAppendBuffer(size_t ii) const
 
 void WaveClip::SetClipGain(double gain, std::optional<double> target, bool loudness)
 {
-   if (std::isfinite(gain) && gain > 0.0 &&
-       (gain != GetClipGain() || target != mClipGainTarget || loudness != mClipGainLoudness)) {
+   if (!std::isfinite(gain) || gain <= 0.0)
+      return;
+   if (std::round(2000.0 * std::log10(gain)) == 0.0) {
+      gain = 1.0;
+      target.reset();
+   }
+   if (!target)
+      loudness = false;
+   if (gain != GetClipGain() || target != mClipGainTarget || loudness != mClipGainLoudness) {
       mClipGain = gain;
       mClipGainTarget = target;
       mClipGainLoudness = loudness;
@@ -411,13 +418,15 @@ void WaveClip::SetClipGain(double gain, std::optional<double> target, bool loudn
 wxString WaveClip::GetClipGainLabel() const
 {
    const auto db = 20.0 * std::log10(GetClipGain());
+   if (std::round(db * 100.0) == 0.0)
+      return {};
    if (mClipGainTarget) {
       const auto target = wxString::Format("%.2f", *mClipGainTarget);
       const auto compact = target.EndsWith("00") ? wxString::Format("%.0f", *mClipGainTarget) : target;
-      return (mClipGainLoudness ? XO("%+.2f dB to %s LUFS")
-         : XO("%+.2f dB to %s dB peak")).Format(db, compact).Translation();
+      return (mClipGainLoudness ? XO("%+.2fdB to %sLUFS")
+         : XO("%+.2fdB to %sdB peak")).Format(db, compact).Translation();
    }
-   return GetClipGain() == 1.0 ? wxString{} : XO("%+.2f dB").Format(db).Translation();
+   return GetClipGain() == 1.0 ? wxString{} : XO("%+.2fdB").Format(db).Translation();
 }
 
 void WaveClip::MarkChanged() // NOFAIL-GUARANTEE

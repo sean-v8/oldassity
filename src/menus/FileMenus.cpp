@@ -23,6 +23,7 @@
 #include "RealtimeEffectState.h"
 #include "Import.h"
 #include "LinkedWav.h"
+#include "toolbars/OperationsToolBar.h"
 #include "BasicUI.h"
 #include "ProjectFileIO.h"
 #include "ProjectTimeSignature.h"
@@ -169,7 +170,7 @@ void DoImport(const CommandContext &context, bool isRaw)
    auto cleanup = finally( [&] {
 
       Importer::SetLastOpenType({});
-      window.ZoomAfterImport(nullptr);
+      window.DoZoomFit();
       window.HandleResize(); // Adjust scrollers for NEW track sizes.
    } );
 
@@ -372,30 +373,33 @@ void OnExportLabels(const CommandContext &context)
    f.Close();
 }
 
-void OnImport(const CommandContext &context)
-{
-   DoImport(context, false);
-}
-
 class LinkedImportOptions final : public wxPanel
 {
 public:
    explicit LinkedImportOptions(wxWindow *parent) : wxPanel(parent)
    {
+      mReference = new wxCheckBox(this, wxID_ANY, XO("Import WAV by reference").Translation());
+      mReference->SetValue(true);
       mNormalize = new wxCheckBox(this, wxID_ANY, XO("Peak normalize on import (dBFS)").Translation());
       mNormalize->SetValue(true);
       mTarget = new wxSpinCtrlDouble(this, wxID_ANY, {}, wxDefaultPosition,
          wxDefaultSize, wxSP_ARROW_KEYS, -145.0, 0.0, -0.02, 0.01);
       mTarget->SetDigits(2);
       mTarget->SetName(XO("Peak target (dBFS)").Translation());
-      mNormalize->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
-         mTarget->Enable(mNormalize->GetValue());
-      });
+      const auto refresh = [this](wxCommandEvent &) {
+         mNormalize->Enable(mReference->GetValue());
+         mTarget->Enable(mReference->GetValue() && mNormalize->GetValue());
+      };
+      mReference->Bind(wxEVT_CHECKBOX, refresh);
+      mNormalize->Bind(wxEVT_CHECKBOX, refresh);
       auto *row = new wxBoxSizer(wxHORIZONTAL);
+      row->Add(mReference, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
       row->Add(mNormalize, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
       row->Add(mTarget, 0, wxALIGN_CENTER_VERTICAL);
       SetSizerAndFit(row);
    }
+
+   bool Reference() const { return mReference->GetValue(); }
 
    std::optional<double> Target() const
    {
@@ -403,26 +407,21 @@ public:
    }
 
 private:
+   wxCheckBox *mReference{};
    wxCheckBox *mNormalize{};
    wxSpinCtrlDouble *mTarget{};
 };
 
-void OnImportLinkedWav(const CommandContext &context)
+void OnImport(const CommandContext &context)
 {
    auto &project = context.project;
-   auto &fileIO = ProjectFileIO::Get(project);
-   if (fileIO.IsTemporary() ||
-       !fileIO.GetFileName().AfterLast('.').IsSameAs(wxT("olp"), false)) {
-      AudacityMessageBox(XO("Save the project with the .olp extension before importing a linked WAV."));
-      return;
-   }
-
    auto &parent = GetProjectFrame(project);
-   FileDialogWrapper picker(&parent, XO("Import WAV by Reference"),
+   const auto fileTypes = Importer::Get().GetFileTypes(
+      {XO("WAV, RF64 and Wave64"), {wxT("wav"), wxT("rf64"), wxT("w64")}, true});
+   FileDialogWrapper picker(&parent, XO("Select one or more files"),
       FileNames::FindDefaultPath(FileNames::Operation::Import), {},
-      {{XO("WAV, RF64 and Wave64"), {wxT("wav"), wxT("rf64"), wxT("w64")}, true},
-         FileNames::AllFiles},
-      wxFD_OPEN | wxFD_MULTIPLE);
+      fileTypes, wxFD_OPEN | wxFD_MULTIPLE | wxRESIZE_BORDER);
+   picker.SetFilterIndex(Importer::SelectDefaultOpenType(fileTypes));
    LinkedImportOptions *options = nullptr;
    picker.SetUserPaneCreator([](wxWindow *window, wxUIntPtr data) {
       auto &panel = *reinterpret_cast<LinkedImportOptions **>(data);
@@ -438,11 +437,14 @@ void OnImportLinkedWav(const CommandContext &context)
    if (paths.empty())
       return;
 
+   bool reference = true;
    std::optional<double> peakTarget;
-   if (options)
+   if (options) {
+      reference = options->Reference();
       peakTarget = options->Target();
+   }
    else {
-      wxDialog settings(&parent, wxID_ANY, XO("Linked WAV Import Options").Translation());
+      wxDialog settings(&parent, wxID_ANY, XO("Audio Import Options").Translation());
       auto *optionsPanel = new LinkedImportOptions(&settings);
       auto *layout = new wxBoxSizer(wxVERTICAL);
       layout->Add(optionsPanel, 0, wxALL, 10);
@@ -450,18 +452,36 @@ void OnImportLinkedWav(const CommandContext &context)
       settings.SetSizerAndFit(layout);
       if (settings.ShowModal() != wxID_OK)
          return;
+      reference = optionsPanel->Reference();
       peakTarget = optionsPanel->Target();
    }
+   const auto &type = fileTypes[picker.GetFilterIndex()];
+   Importer::SetDefaultOpenType(type);
+   Importer::SetLastOpenType(type);
+   auto resetType = finally([] { Importer::SetLastOpenType({}); });
+   NewImportingSession.Write(false);
    paths.Sort(FileNames::CompareNoCase);
    for (const auto &path : paths) {
+      const wxFileName source(path);
+      const auto extension = source.GetExt().Lower();
+      FileNames::UpdateDefaultPath(FileNames::Operation::Import, source.GetPath());
+      if (!reference || (extension != "wav" && extension != "rf64" && extension != "w64")) {
+         ProjectFileManager::Get(project).Import(path);
+         continue;
+      }
+
       TrackListHolder tracks;
       try {
-         auto progress = BasicUI::MakeProgress(XO("Importing WAV by Reference"),
-            Verbatim(wxFileName{path}.GetFullName()), BasicUI::ProgressShowCancel);
+         auto *toolbar = OperationsToolBar::Get(project);
+         auto progress = toolbar ? toolbar->StartEffectProgress(XO("Importing WAV by Reference"),
+            Verbatim(source.GetFullName()), BasicUI::ProgressShowCancel, true) : nullptr;
+         if (!progress) {
+            AudacityMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
+            break;
+         }
          tracks = ImportLinkedWav(project, path, peakTarget, [&](double fraction) {
             constexpr unsigned steps = 1000;
-            return !progress || progress->Poll(fraction * steps, steps) ==
-               BasicUI::ProgressResult::Success;
+            return progress->Poll(fraction * steps, steps) == BasicUI::ProgressResult::Success;
          });
       }
       catch (const SimpleMessageBoxException &error) {
@@ -484,7 +504,7 @@ void OnImportLinkedWav(const CommandContext &context)
    }
    if (!paths.empty()) {
       auto &window = ProjectWindow::Get(project);
-      window.ZoomAfterImport(nullptr);
+      window.DoZoomFit();
       window.HandleResize();
    }
 }
@@ -531,7 +551,7 @@ void OnImportLabels(const CommandContext &context)
          XO("Imported labels from '%s'").Format( fileName ),
             XO("Import Labels"));
 
-      window.ZoomAfterImport(nullptr);
+      window.DoZoomFit();
    }
 }
 
@@ -649,8 +669,6 @@ BaseItemSharedPtr FileMenu()
          Menu( wxT("Import"), XXO("&Import"),
             Command( wxT("ImportAudio"), XXO("&Audio..."), OnImport,
                AudioIONotBusyFlag(), wxT("Ctrl+Shift+I") ),
-            Command( wxT("ImportLinkedWav"), XXO("WAV by &Reference..."), OnImportLinkedWav,
-               AudioIONotBusyFlag() ),
             Command( wxT("ImportLabels"), XXO("&Labels..."), OnImportLabels,
                AudioIONotBusyFlag() ),
             Command( wxT("ImportRaw"), XXO("&Raw Data..."), OnImportRaw,

@@ -1285,6 +1285,7 @@ DialogFactoryResults EffectUI::DialogFactory(wxWindow &parent,
          case EffectTypeProcess:
             commandManager.Modify(wxT("RepeatLastEffect"), lastEffectDesc);
             menuManager.mLastEffect = ID;
+            menuManager.mRepeatClipGain = nullptr;
             menuManager.mRepeatEffectFlags = EffectManager::kConfigured;
             break;
          case EffectTypeAnalyze:

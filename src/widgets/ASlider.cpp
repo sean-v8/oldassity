@@ -519,7 +519,7 @@ LWSlider::LWSlider(wxWindow *parent,
    case PAN_SLIDER:
       minValue = -1.0f;
       maxValue = +1.0f;
-      stepValue = 0.1f;
+      stepValue = 0.05f;
       orientation = wxHORIZONTAL; //v Vertical PAN_SLIDER currently not handled, forced to horizontal.
       break;
    case DB_SLIDER:

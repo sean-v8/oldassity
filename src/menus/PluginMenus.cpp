@@ -76,6 +76,7 @@ void OnResetConfig(const CommandContext &context)
    menuManager.mLastToolRegistration = MenuCreator::repeattypenone;
    menuManager.mLastGenerator = "";
    menuManager.mLastEffect = "";
+   menuManager.mRepeatClipGain = nullptr;
    menuManager.mLastAnalyzer = "";
    menuManager.mLastTool = "";
 
@@ -171,6 +172,10 @@ void OnRepeatLastGenerator(const CommandContext &context)
 void OnRepeatLastEffect(const CommandContext &context)
 {
    auto& menuManager = MenuManager::Get(context.project);
+   if (const auto repeat = menuManager.mRepeatClipGain) {
+      repeat(context);
+      return;
+   }
    auto lastEffect = menuManager.mLastEffect;
    if (!lastEffect.empty())
    {
@@ -345,7 +350,8 @@ AttachedItem sAttachment1{
 const ReservedCommandFlag&
    HasLastEffectFlag() { static ReservedCommandFlag flag{
       [](const AudacityProject &project) {
-         return !MenuManager::Get(project).mLastEffect.empty();
+         const auto &menu = MenuManager::Get(project);
+         return menu.mRepeatClipGain || !menu.mLastEffect.empty();
       }
    }; return flag;
 }
@@ -385,9 +391,12 @@ BaseItemSharedPtr EffectMenu()
          // Delayed evaluation:
          [](AudacityProject &project)
          {
-            const auto &lastEffect = MenuManager::Get(project).mLastEffect;
+            const auto &menu = MenuManager::Get(project);
+            const auto &lastEffect = menu.mLastEffect;
             TranslatableString buildMenuLabel;
-            if (!lastEffect.empty())
+            if (menu.mRepeatClipGain)
+               buildMenuLabel = menu.mRepeatClipGainLabel;
+            else if (!lastEffect.empty())
                buildMenuLabel = XO("Repeat %s")
                   .Format( EffectManager::Get().GetCommandName(lastEffect) );
             else

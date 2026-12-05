@@ -86,6 +86,8 @@ std::vector<CommonTrackPanelCell::MenuItem> GetWaveClipMenuItems()
         {},
         { L"RenameClip", XO("Rename Clip...") },
         { L"ChangeClipSpeed", XO("Change Speed...") },
+        { L"SetClipGain", XO("Set Clip Gain...") },
+        { L"ClearClipGain", XO("Clear Clip Gain") },
         { L"NormalizeClipPeak", XO("Normalize Clip Peak...") },
         { L"NormalizeClipLoudness", XO("Normalize Clip Loudness...") },
         { L"RenderClipStretching", XO("Render Clip Stretching") },
