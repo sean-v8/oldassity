@@ -496,7 +496,7 @@ For an audio file that will open in other apps, use 'Export'.\n");
             title,
             filename.GetPath(),
             filename.GetFullName(),
-            wxT("aup3"),
+            filename.GetExt().IsSameAs(wxT("olp"), false) ? wxT("olp") : wxT("aup3"),
             { FileNames::AudacityProjects },
             wxFD_SAVE | wxRESIZE_BORDER,
             &window);
@@ -507,7 +507,8 @@ For an audio file that will open in other apps, use 'Export'.\n");
          filename = fName;
       };
 
-      filename.SetExt(wxT("aup3"));
+      if (!filename.GetExt().IsSameAs(wxT("olp"), false))
+         filename.SetExt(wxT("aup3"));
 
       if ((!bPrompt || !allowOverwrite) && filename.FileExists()) {
          // Saving a copy of the project should never overwrite an existing project.
@@ -636,7 +637,7 @@ bool ProjectFileManager::SaveCopy(const FilePath &fileName /* = wxT("") */)
                                        title,
                                        filename.GetPath(),
                                        filename.GetFullName(),
-                                       wxT("aup3"),
+                                       filename.GetExt().IsSameAs(wxT("olp"), false) ? wxT("olp") : wxT("aup3"),
                                        { FileNames::AudacityProjects },
                                        wxFD_SAVE | wxRESIZE_BORDER,
                                        &window);
@@ -649,7 +650,8 @@ bool ProjectFileManager::SaveCopy(const FilePath &fileName /* = wxT("") */)
          filename = fName;
       };
 
-      filename.SetExt(wxT("aup3"));
+      if (!filename.GetExt().IsSameAs(wxT("olp"), false))
+         filename.SetExt(wxT("aup3"));
 
       if (TempDirectory::FATFilesystemDenied(filename.GetFullPath(), XO("Projects cannot be saved to FAT drives.")))
       {
@@ -921,7 +923,8 @@ AudacityProject *ProjectFileManager::OpenFile( const ProjectChooserFn &chooser,
    // Data loss may occur if users mistakenly try to open ".aup3.bak" files
    // left over from an unsuccessful save or by previous versions of Audacity.
    // So we always refuse to open such files.
-   if (fileName.Lower().EndsWith(wxT(".aup3.bak")))
+   if (fileName.Lower().EndsWith(wxT(".aup3.bak")) ||
+       fileName.Lower().EndsWith(wxT(".olp.bak")))
    {
       AudacityMessageBox(
          XO(
@@ -1345,6 +1348,14 @@ bool ProjectFileManager::Import(
    bool initiallyEmpty = TrackList::Get(project).empty();
    TrackHolders newTracks;
    TranslatableString errorMessage;
+
+   if (fileName.AfterLast('.').IsSameAs(wxT("olp"), false)) {
+      BasicUI::ShowErrorDialog(*ProjectFramePlacement(&project),
+         XO("Error Importing"),
+         XO("Use File > Open to open an Oldassity project."),
+         wxT("File_Menu"));
+      return false;
+   }
 
 #ifdef EXPERIMENTAL_IMPORT_AUP3
    // Handle AUP3 ("project") files directly

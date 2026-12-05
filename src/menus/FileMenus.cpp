@@ -21,6 +21,11 @@
 #include "RealtimeEffectList.h"
 #include "RealtimeEffectState.h"
 #include "Import.h"
+#include "LinkedWav.h"
+#include "BasicUI.h"
+#include "ProjectFileIO.h"
+#include "ProjectTimeSignature.h"
+#include "AudacityException.h"
 #include "../import/ImportRaw.h"
 #include "AudacityMessageBox.h"
 #include "../widgets/FileHistory.h"
@@ -32,6 +37,7 @@
 #include "export/ExportAudioDialog.h"
 
 #include <wx/app.h>
+#include <wx/filename.h>
 #include <wx/menu.h>
 
 #include "ExportPluginRegistry.h"
@@ -361,6 +367,51 @@ void OnImport(const CommandContext &context)
    DoImport(context, false);
 }
 
+void OnImportLinkedWav(const CommandContext &context)
+{
+   auto &project = context.project;
+   auto &fileIO = ProjectFileIO::Get(project);
+   if (fileIO.IsTemporary() ||
+       !fileIO.GetFileName().AfterLast('.').IsSameAs(wxT("olp"), false)) {
+      AudacityMessageBox(XO("Save the project with the .olp extension before importing a linked WAV."));
+      return;
+   }
+
+   auto paths = ProjectFileManager::ShowOpenDialog(FileNames::Operation::Import);
+   paths.Sort(FileNames::CompareNoCase);
+   for (const auto &path : paths) {
+      TrackListHolder tracks;
+      try {
+         auto progress = BasicUI::MakeProgress(XO("Importing WAV by Reference"),
+            Verbatim(wxFileName{path}.GetFullName()), BasicUI::ProgressShowCancel);
+         tracks = ImportLinkedWav(project, path, [&](double fraction) {
+            constexpr unsigned steps = 1000;
+            return !progress || progress->Poll(fraction * steps, steps) ==
+               BasicUI::ProgressResult::Success;
+         });
+      }
+      catch (const SimpleMessageBoxException &error) {
+         AudacityMessageBox(error.ErrorMessage(), XO("Linked WAV"),
+            wxOK | wxCENTRE | wxICON_ERROR);
+         break;
+      }
+
+      if (!tracks)
+         break;
+      const auto tempo = ProjectTimeSignature::Get(project).GetTempo();
+      for (auto track : *tracks)
+         track->OnProjectTempoChange(tempo);
+
+      ProjectFileManager::Get(project).AddImportedTracks(path, {std::move(tracks)});
+      FileNames::UpdateDefaultPath(FileNames::Operation::Import, wxPathOnly(path));
+   }
+   if (!paths.empty()) {
+      auto &window = ProjectWindow::Get(project);
+      window.ZoomAfterImport(nullptr);
+      window.HandleResize();
+   }
+}
+
 void OnImportLabels(const CommandContext &context)
 {
    auto &project = context.project;
@@ -517,6 +568,8 @@ BaseItemSharedPtr FileMenu()
          Menu( wxT("Import"), XXO("&Import"),
             Command( wxT("ImportAudio"), XXO("&Audio..."), OnImport,
                AudioIONotBusyFlag(), wxT("Ctrl+Shift+I") ),
+            Command( wxT("ImportLinkedWav"), XXO("WAV by &Reference..."), OnImportLinkedWav,
+               AudioIONotBusyFlag() ),
             Command( wxT("ImportLabels"), XXO("&Labels..."), OnImportLabels,
                AudioIONotBusyFlag() ),
             Command( wxT("ImportRaw"), XXO("&Raw Data..."), OnImportRaw,

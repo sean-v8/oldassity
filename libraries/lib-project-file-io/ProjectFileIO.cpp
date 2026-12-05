@@ -63,6 +63,12 @@ Paul Licameli split from AudacityProject.cpp
 // as an Audacity project file. It can be used by applications that identify file
 // types, such as the Linux "file" command.
 static const int ProjectFileID = PACK('A', 'U', 'D', 'Y');
+static const int LinkedProjectFileID = PACK('O', 'L', 'D', 'P');
+
+static bool IsLinkedProjectName(const FilePath &path)
+{
+   return path.AfterLast('.').IsSameAs(wxT("olp"), false);
+}
 
 // The "ProjectFileVersion" represents the version of Audacity at which a specific
 // database schema was used. It is assumed that any changes to the database schema
@@ -798,7 +804,8 @@ bool ProjectFileIO::CheckVersion()
    }
 
    // It's a database that SQLite recognizes, but it's not one of ours
-   if (wxStrtoul<char **>(result, nullptr, 10) != ProjectFileID)
+   const auto id = wxStrtoul<char **>(result, nullptr, 10);
+   if (id != ProjectFileID && id != LinkedProjectFileID)
    {
       SetError(XO("This is not an Audacity project file"));
       return false;
@@ -824,6 +831,14 @@ bool ProjectFileIO::CheckVersion()
    }
    
    return true;
+}
+
+bool ProjectFileIO::EnableLinkedAudio()
+{
+   if (IsTemporary() || !IsLinkedProjectName(mFileName))
+      return false;
+   return Query(wxString::Format("PRAGMA application_id = %d",
+      LinkedProjectFileID).c_str(), [](auto...) { return 0; });
 }
 
 bool ProjectFileIO::InstallSchema(sqlite3 *db, const char *schema /* = "main" */)
@@ -1061,6 +1076,16 @@ bool ProjectFileIO::CopyTo(const FilePath &destpath,
    {
       // Message already set
       return false;
+   }
+
+   int64_t sourceId{};
+   if (!GetValue("PRAGMA main.application_id;", sourceId))
+      return false;
+   if (sourceId == LinkedProjectFileID || IsLinkedProjectName(destpath)) {
+      const auto sql = wxString::Format("PRAGMA outbound.application_id = %d",
+         LinkedProjectFileID);
+      if (!Query(sql.c_str(), [](auto...) { return 0; }))
+         return false;
    }
 
    {
@@ -2204,6 +2229,12 @@ bool ProjectFileIO::UpdateSaved(const TrackList *tracks)
 bool ProjectFileIO::SaveProject(
    const FilePath &fileName, const TrackList *lastSaved)
 {
+   if (IsLinkedProjectName(mFileName) && !IsLinkedProjectName(fileName)) {
+      ShowError({}, XO("Error Saving Project"),
+         XO("Save this Oldassity project with the .olp extension."), {});
+      return false;
+   }
+
    // In the case where we're saving a temporary project to a permanent project,
    // we'll try to simply rename the project to save a bit of time. We then fall
    // through to the normal Save (not SaveAs) processing.
@@ -2411,6 +2442,11 @@ bool ProjectFileIO::SaveProject(
 
 bool ProjectFileIO::SaveCopy(const FilePath& fileName)
 {
+   if (IsLinkedProjectName(mFileName) && !IsLinkedProjectName(fileName)) {
+      ShowError({}, XO("Error Saving Project"),
+         XO("Save the project copy with the .olp extension."), {});
+      return false;
+   }
    return CopyTo(fileName, XO("Backing up project"), false, true,
       {&TrackList::Get(mProject)});
 }

@@ -17,6 +17,7 @@ set( SOURCES
    ProjectSerializer.cpp
    ProjectSerializer.h
    SqliteSampleBlock.cpp
+   LinkedWav.h
 )
 
 set( LIBRARIES
@@ -35,6 +36,7 @@ list( APPEND LIBRARIES
 list( APPEND LIBRARIES
    PRIVATE
       sqlite
+      lib-file-formats-interface
 )
 
 audacity_library( lib-project-file-io "${SOURCES}" "${LIBRARIES}"
