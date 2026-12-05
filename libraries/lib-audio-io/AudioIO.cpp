@@ -92,6 +92,7 @@ time warp info and AudioIOListener and whether the playback is looped.
 
 #include <wx/wxcrtvararg.h>
 #include <wx/log.h>
+#include <wx/stopwatch.h>
 #include <wx/time.h>
 #include <wx/debug.h>
 
@@ -269,7 +270,9 @@ AudioIO::AudioIO()
 
    mOutputMeter.reset();
 
+   wxStopWatch audioStage;
    PaError err = Pa_Initialize();
+   wxLogMessage("Audio initialization: PortAudio host setup took %ld ms", audioStage.Time());
 
    if (err != paNoError) {
       auto errStr = XO("Could not find any audio devices.\n");
@@ -296,7 +299,9 @@ AudioIO::AudioIO()
 #if defined(USE_PORTMIXER)
    mPortMixer = NULL;
    mPreviousHWPlaythrough = -1.0;
+   audioStage.Start();
    HandleDeviceChange();
+   wxLogMessage("Audio initialization: initial device setup took %ld ms", audioStage.Time());
 #else
    mInputMixerWorks = false;
 #endif
