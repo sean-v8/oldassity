@@ -14,6 +14,7 @@ Paul Licameli split from AudioIO.cpp
 #include <cassert>
 
 #include <wx/log.h>
+#include <wx/stopwatch.h>
 #include <wx/sstream.h>
 #include <wx/txtstrm.h>
 
@@ -108,6 +109,18 @@ void AudioIOBase::SetMixer(int inputSource)
 #endif
 }
 
+namespace {
+std::vector<long> CommonSampleRates(const std::vector<long> &playback,
+                                    const std::vector<long> &capture)
+{
+   std::vector<long> result;
+   for (const auto rate : playback)
+      if (make_iterator_range(capture).contains(rate))
+         result.push_back(rate);
+   return result;
+}
+}
+
 void AudioIOBase::HandleDeviceChange()
 {
    // This should not happen, but it would screw things up if it did.
@@ -127,9 +140,11 @@ void AudioIOBase::HandleDeviceChange()
        return;
 
    // cache playback/capture rates
+   wxStopWatch rateProbe;
    mCachedPlaybackRates = GetSupportedPlaybackRates(playDeviceNum);
    mCachedCaptureRates = GetSupportedCaptureRates(recDeviceNum);
-   mCachedSampleRates = GetSupportedSampleRates(playDeviceNum, recDeviceNum);
+   mCachedSampleRates = CommonSampleRates(mCachedPlaybackRates, mCachedCaptureRates);
+   wxLogMessage("Audio initialization: device sample-rate probes took %ld ms", rateProbe.Time());
    mCachedPlaybackIndex = playDeviceNum;
    mCachedCaptureIndex = recDeviceNum;
    mCachedBestRateIn = 0.0;
@@ -150,6 +165,19 @@ void AudioIOBase::HandleDeviceChange()
       mPortMixer = NULL;
    }
 
+   mInputMixerWorks = false;
+
+#ifdef __linux__
+   // Px_OpenMixer selects the host by input device when available, or by
+   // output device otherwise. The bundled Linux mixer supports ALSA and OSS.
+   const auto device = Pa_GetDeviceInfo(recDeviceNum >= 0 ? recDeviceNum : playDeviceNum);
+   const auto host = device ? Pa_GetHostApiInfo(device->hostApi) : nullptr;
+   if (!host || (host->type != paALSA && host->type != paOSS)) {
+      wxLogMessage("Audio initialization: hardware mixer probe skipped for this host");
+      return;
+   }
+#endif
+
    // that might have given us no rates whatsoever, so we have to guess an
    // answer to do the next bit
    int numrates = mCachedSampleRates.size();
@@ -165,8 +193,6 @@ void AudioIOBase::HandleDeviceChange()
       // mCachedSampleRates is still empty, but it's not used again, so
       // can ignore
    }
-
-   mInputMixerWorks = false;
 
    int error;
    // This tries to open the device with the samplerate worked out above, which
@@ -523,25 +549,9 @@ std::vector<long> AudioIOBase::GetSupportedSampleRates(
       return mCachedSampleRates;
    }
 
-   auto playback = GetSupportedPlaybackRates(playDevice, rate);
-   auto capture = GetSupportedCaptureRates(recDevice, rate);
-   int i;
-
-   // Return only sample rates which are in both arrays
-   std::vector<long> result;
-
-   for (i = 0; i < (int)playback.size(); i++)
-      if (make_iterator_range(capture).contains(playback[i]))
-         result.push_back(playback[i]);
-
-   // If this yields no results, use the default sample rates nevertheless
-/*   if (result.empty())
-   {
-      for (i = 0; i < NumStandardRates; i++)
-         result.push_back(StandardRates[i]);
-   }*/
-
-   return result;
+   const auto playback = GetSupportedPlaybackRates(playDevice, rate);
+   const auto capture = GetSupportedCaptureRates(recDevice, rate);
+   return CommonSampleRates(playback, capture);
 }
 
 /** \todo: should this take into account PortAudio's value for
