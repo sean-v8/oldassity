@@ -42,6 +42,8 @@ class RealtimeEffectPanel : public wxPanel
    AudacityProject& mProject;
 
    std::weak_ptr<SampleTrack> mCurrentTrack;
+   wxButton *mPreviewButton{};
+   size_t mPreviewResolution{256};
 
    Observer::Subscription mTrackListChanged;
    Observer::Subscription mUndoSubscription;

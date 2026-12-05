@@ -12,6 +12,7 @@
 
 #include <wx/app.h>
 #include <wx/button.h>
+#include "TrackWaveformPreview.h"
 #include <wx/statline.h>
 #include <wx/dialog.h>
 #include <wx/listbox.h>
@@ -1363,7 +1364,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    }
    vSizer->Add(header, 0, wxEXPAND);
    const auto addStackHeader = [&](const TranslatableString &powerLabel,
-      const TranslatableString &title, AButton *&power) {
+      const TranslatableString &title, AButton *&power, bool preview = false) {
       auto *row = safenew wxBoxSizer(wxHORIZONTAL);
       auto *button = safenew ThemedAButtonWrapper<AButton>(this);
       button->SetImageIndices(0, bmpEffectOff, bmpEffectOff, bmpEffectOn,
@@ -1378,11 +1379,38 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       label->SetForegroundColorIndex(clrTrackPanelText);
       row->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
       row->Add(label, 1, wxALIGN_CENTER_VERTICAL);
+      if (preview) {
+         mPreviewButton = safenew wxButton(this, wxID_ANY, XO("Preview").Translation(),
+            wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+         row->Add(mPreviewButton, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
+      }
       vSizer->Add(row, 0, wxEXPAND | wxALL, 6);
       return label;
    };
 
-   mTrackTitle = addStackHeader(XO("Track effects power"), {}, mTrackPower);
+   mTrackTitle = addStackHeader(XO("Track effects power"), {}, mTrackPower, true);
+   mPreviewButton->SetToolTip(XO("Generate a waveform preview. Right-click for resolution.").Translation());
+   mPreviewButton->Disable();
+   mPreviewButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+      const auto track = std::dynamic_pointer_cast<WaveTrack>(mCurrentTrack.lock());
+      const auto owner = track ? track->GetOwner() : nullptr;
+      if (owner) {
+         const auto leader = static_cast<WaveTrack *>(*owner->Find(track.get()));
+         TrackWaveformPreview::Generate(*leader, mPreviewResolution);
+      }
+   });
+   mPreviewButton->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent &) {
+      wxMenu menu;
+      for (const size_t resolution : {64, 256, 1024}) {
+         auto *item = menu.AppendRadioItem(wxID_ANY,
+            XO("%d samples per bucket").Format(static_cast<int>(resolution)).Translation());
+         item->Check(resolution == mPreviewResolution);
+         menu.Bind(wxEVT_MENU, [this, resolution](wxCommandEvent &) {
+            mPreviewResolution = resolution;
+         }, item->GetId());
+      }
+      mPreviewButton->PopupMenu(&menu);
+   });
    mTrackTitle->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent &) {
       ShowChainPresetMenu(*mTrackTitle, false);
    });
@@ -1608,6 +1636,7 @@ void RealtimeEffectPanel::SetTrack(const std::shared_ptr<SampleTrack>& track)
    {
       mTrackTitle->SetLabel(track->GetName());
       mTrackPower->Enable();
+      mPreviewButton->Enable();
       mEffectList->SetTrack(mProject, track);
       mCurrentTrack = track;
       UpdatePowerButtons();
@@ -1621,6 +1650,7 @@ void RealtimeEffectPanel::SetTrack(const std::shared_ptr<SampleTrack>& track)
 void RealtimeEffectPanel::ResetTrack()
 {
    mTrackTitle->SetLabel(wxEmptyString);
+   mPreviewButton->Disable();
    mTrackPower->Disable();
    mTrackPower->PopUp();
    mEffectList->ResetTrack();

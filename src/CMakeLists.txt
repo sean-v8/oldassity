@@ -171,6 +171,8 @@ list( APPEND SOURCES
       RefreshCode.h
       ProjectWindows.cpp
       ProjectWindows.h
+      TrackWaveformPreview.cpp
+      TrackWaveformPreview.h
       RealtimeEffectPanel.cpp
       RealtimeEffectPanel.h
       Screenshot.cpp

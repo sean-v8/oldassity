@@ -26,6 +26,7 @@ Paul Licameli split from WaveChannelView.cpp
 #include "SelectedRegion.h"
 #include "SyncLock.h"
 #include "../../../../TrackArt.h"
+#include "../../../../TrackWaveformPreview.h"
 #include "../../../../TrackArtist.h"
 #include "../../../../TrackPanelDrawingContext.h"
 #include "../../../../TrackPanelMouseEvent.h"
@@ -641,7 +642,8 @@ void DrawEnvelope(TrackPanelDrawingContext &context,
 //#include "tracks/ui/EnvelopeHandle.h"
 void DrawClipWaveform(TrackPanelDrawingContext &context,
    const WaveTrack &track, const WaveChannelInterval &clip,
-   const wxRect &rect, bool dB, bool muted, bool selected)
+   const wxRect &rect, bool dB, bool muted, bool selected,
+   const TrackWaveformPreview *preview, bool stale)
 {
    const Envelope &envelope = clip.GetEnvelope();
    auto &dc = context.dc;
@@ -859,6 +861,45 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
       leftOffset += rectPortion.width + skippedRight;
    }
 
+   const auto gain = clip.GetClipGain();
+   const auto spp = preview ? preview->rate / averagePixelsPerSecond : 0.0;
+   if (preview || gain != 1.0) {
+      wxDCClipper clipper(dc, mid);
+      const auto foreground = artist->samplePen.GetColour();
+      const auto background = artist->blankBrush.GetColour();
+      dc.SetTextForeground(foreground);
+      if (preview) {
+         const double blend = std::clamp(spp / preview->resolution - 1.0, 0.0, 1.0);
+         if (blend > 0.0) {
+            // Fade using the theme's background, with a distinct accent at overview zoom.
+            const wxColour accent{60, 190, 195};
+            const auto mix = [blend](int from, int to) { return int(from + blend * (to - from)); };
+            dc.SetPen(wxPen{wxColour{mix(background.Red(), accent.Red()),
+               mix(background.Green(), accent.Green()), mix(background.Blue(), accent.Blue())}});
+            for (int x = mid.x; x < mid.x + mid.width; ++x) {
+               const auto first = zoomInfo.PositionToTime(x, rect.x);
+               const auto last = zoomInfo.PositionToTime(x + 1, rect.x);
+               if (last <= preview->start || first >= preview->end)
+                  continue;
+               const auto [minimum, maximum] = preview->Range(clip.GetChannelIndex(), first, last);
+               const auto top = GetWaveYPos(maximum, zoomMin, zoomMax,
+                  mid.height, dB, true, dBRange, true);
+               const auto bottom = GetWaveYPos(minimum, zoomMin, zoomMax,
+                  mid.height, dB, true, dBRange, true);
+               dc.DrawLine(x, mid.y + top, x, mid.y + bottom + 1);
+            }
+         }
+         const auto label = (blend == 0.0 ? XO("Source (zoomed in)") :
+            (stale ? XO("Preview*") : XO("Preview"))).Translation();
+         const auto width = dc.GetTextExtent(label).GetWidth();
+         if (width + 8 < mid.width)
+            dc.DrawText(label, mid.GetRight() - width - 4, mid.y + 2);
+      }
+      if (gain != 1.0)
+         dc.DrawText(XO("%+.2f dB clip gain").Format(20.0 * std::log10(gain)).Translation(),
+            mid.x + 4, mid.y + 2);
+   }
+
    const auto drawEnvelope = artist->drawEnvelope;
    if (drawEnvelope) {
       DrawEnvelope(
@@ -974,11 +1015,15 @@ void WaveformView::DoDraw(TrackPanelDrawingContext &context, size_t channel,
    auto pLeader = *track.GetHolder()->Find(&track);
    assert(pLeader->IsLeader());
 
+   const auto &leader = *static_cast<const WaveTrack *>(pLeader);
+   const auto *preview = TrackWaveformPreview::Find(leader);
+   const bool stale = preview && preview->IsStale(leader);
+
    for (const auto pInterval :
-      static_cast<const WaveTrack*>(pLeader)->GetChannel(channel)->Intervals()
+      leader.GetChannel(channel)->Intervals()
    ) {
       DrawClipWaveform(context, track, *pInterval, rect,
-         dB, muted, (&pInterval->GetClip() == selectedClip));
+         dB, muted, (&pInterval->GetClip() == selectedClip), preview, stale);
    }
    DrawBoldBoundaries(context, track, rect);
 

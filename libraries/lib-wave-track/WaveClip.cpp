@@ -75,6 +75,7 @@ WaveClip::WaveClip(
          std::make_unique<Sequence>(*pSequence, factory));
 
    mEnvelope = std::make_unique<Envelope>(*orig.mEnvelope);
+   mClipGain = orig.mClipGain;
 
    mName = orig.mName;
 
@@ -127,6 +128,7 @@ WaveClip::WaveClip(
          std::make_unique<Sequence>(*pSequence, factory));
 
    mEnvelope = std::make_unique<Envelope>(*orig.mEnvelope);
+   mClipGain = orig.mClipGain;
 
    if (copyCutlines)
       for (const auto &cutline : orig.mCutLines)
@@ -391,8 +393,17 @@ constSamplePtr WaveClip::GetAppendBuffer(size_t ii) const
    return mSequences[ii]->GetAppendBuffer();
 }
 
+void WaveClip::SetClipGain(double gain)
+{
+   if (std::isfinite(gain) && gain > 0.0 && gain != mClipGain) {
+      mClipGain = gain;
+      MarkChanged();
+   }
+}
+
 void WaveClip::MarkChanged() // NOFAIL-GUARANTEE
 {
+   ++mAudioRevision;
    Caches::ForEach( std::mem_fn( &WaveClipListener::MarkChanged ) );
 }
 
@@ -551,6 +562,12 @@ bool WaveClip::HandleXMLTag(const std::string_view& tag, const AttributesList &a
                return false;
             SetSequenceStartTime(dblValue);
          }
+         else if (attr == "clipGain")
+         {
+            if (!value.TryGet(dblValue) || !std::isfinite(dblValue) || dblValue <= 0.0)
+               return false;
+            mClipGain = dblValue;
+         }
          else if (attr == "trimLeft")
          {
             if (!value.TryGet(dblValue))
@@ -650,6 +667,8 @@ void WaveClip::WriteXML(XMLWriter &xmlFile) const
    xmlFile.StartTag(wxT("waveclip"));
    xmlFile.WriteAttr(wxT("offset"), mSequenceOffset, 8);
    xmlFile.WriteAttr(wxT("trimLeft"), mTrimLeft, 8);
+   if (mClipGain != 1.0)
+      xmlFile.WriteAttr(wxT("clipGain"), mClipGain, 17);
    xmlFile.WriteAttr(wxT("trimRight"), mTrimRight, 8);
    xmlFile.WriteAttr(wxT("rawAudioTempo"), mRawAudioTempo.value_or(0.), 8);
    xmlFile.WriteAttr(wxT("clipStretchRatio"), mClipStretchRatio, 8);
@@ -672,7 +691,8 @@ bool WaveClip::Paste(double t0, const WaveClip& other)
    if (GetWidth() != other.GetWidth())
       return false;
 
-   if (GetSequenceSamplesCount() == 0)
+   const bool destinationWasEmpty = GetSequenceSamplesCount() == 0;
+   if (destinationWasEmpty)
    {
       // Empty clip: we're flexible and adopt the other's stretching.
       mRawAudioTempo = other.mRawAudioTempo;
@@ -760,6 +780,8 @@ bool WaveClip::Paste(double t0, const WaveClip& other)
    transaction.Commit();
 
    // Assume No-fail-guarantee in the remaining
+   if (destinationWasEmpty)
+      mClipGain = other.mClipGain;
    MarkChanged();
    const auto sampleTime = 1.0 / GetRate();
    const auto timeOffsetInEnvelope =

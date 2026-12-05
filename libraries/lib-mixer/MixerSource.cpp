@@ -140,6 +140,7 @@ size_t MixerSource::MixVariableRates(
                backwards);
             for (size_t iChannel = 0; iChannel < nChannels; ++iChannel) {
                const auto queue = mSampleQueue[iChannel].data();
+               mpLeader->ApplyClipGains(iChannel, queue + queueLen, pos, getLen, backwards);
                for (decltype(getLen) i = 0; i < getLen; i++)
                   queue[(queueLen) + i] *= mEnvValues[i];
             }
@@ -264,6 +265,7 @@ size_t MixerSource::MixSameRate(unsigned nChannels, const size_t maxOut,
 
    for (size_t iChannel = 0; iChannel < nChannels; ++iChannel) {
       const auto pFloat = floatBuffers[iChannel];
+      mpLeader->ApplyClipGains(iChannel, pFloat, pos, slen, backwards);
       for (size_t i = 0; i < slen; i++)
          pFloat[i] *= mEnvValues[i]; // Track gain control will go here?
    }

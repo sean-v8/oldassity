@@ -344,7 +344,7 @@ void TimerRecordDialog::OnAutoSavePathButton_Click(wxCommandEvent& WXUNUSED(even
       XO("Save Timer Recording As"),
       m_fnAutoSaveFile.GetPath(),
       m_fnAutoSaveFile.GetFullName(),
-      wxT("aup3"),
+      wxT("olp"),
       { FileNames::AudacityProjects },
       wxFD_SAVE | wxRESIZE_BORDER,
       this);
@@ -370,7 +370,8 @@ would overwrite another project.\nPlease try again and select an original name."
    m_bProjectAlreadySaved = projectFileIO.GetFileName() == fName? true : false;
 
    m_fnAutoSaveFile = fName;
-   m_fnAutoSaveFile.SetExt(wxT("aup3"));
+   if (!m_fnAutoSaveFile.GetExt().IsSameAs(wxT("aup3"), false))
+      m_fnAutoSaveFile.SetExt(wxT("olp"));
    this->UpdateTextBoxControls();
 }
 

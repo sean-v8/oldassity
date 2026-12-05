@@ -179,6 +179,10 @@ public:
    void Resample(int rate, BasicUI::ProgressDialog *progress = nullptr);
 
    void SetColourIndex(int index) { mColourIndex = index; }
+   double GetClipGain() const { return mClipGain; }
+   void SetClipGain(double gain);
+   unsigned GetAudioRevision() const { return mAudioRevision; }
+
    int GetColourIndex() const { return mColourIndex; }
 
    double GetSequenceStartTime() const noexcept;
@@ -627,6 +631,8 @@ private:
    std::vector<std::unique_ptr<Sequence>> mSequences;
    //! Envelope is unique, not per-sequence
    std::unique_ptr<Envelope> mEnvelope;
+   double mClipGain{1.0};
+   unsigned mAudioRevision{};
 
    //! Cut Lines are nothing more than ordinary wave clips, with the
    //! offset relative to the start of the clip.
