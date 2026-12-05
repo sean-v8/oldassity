@@ -100,6 +100,8 @@ ChoiceSetting RealtimeEffectsGroupBy{
    6 // "groupby:type:publisher"
 };
 
+BoolSetting ScanForNewPluginsOnStartup{wxT("/Effects/ScanForNewPluginsOnStartup"), true};
+
 void EffectsPrefs::PopulateOrExchange(ShuttleGui & S)
 {
    S.SetBorder(2);
@@ -127,6 +129,8 @@ void EffectsPrefs::PopulateOrExchange(ShuttleGui & S)
    }
    S.EndStatic();
 #endif
+
+   S.TieCheckBox(XXO("Scan for new plugins on startup"), ScanForNewPluginsOnStartup);
 
    if (auto pButton = S.AddButton(XO("Open Plugin Manager"), wxALIGN_LEFT))
       pButton->Bind(wxEVT_BUTTON, [this](auto) {
