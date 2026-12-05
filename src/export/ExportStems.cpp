@@ -22,6 +22,7 @@
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/filepicker.h>
+#include <wx/regex.h>
 #include <wx/sizer.h>
 #include <wx/spinctrl.h>
 #include <wx/stattext.h>
@@ -165,8 +166,14 @@ wxString StemName(wxString name, size_t channel, size_t channels)
    name.Trim().Trim(false);
    if (name.empty())
       name = XO("Track").Translation();
-   if (channels == 2)
+   if (channels == 2) {
+      wxRegEx numberedPair(wxT("^([0-9]+)-([0-9]+)[[:space:]]+([^[:space:]].*)$"));
+      if (numberedPair.Matches(name)) {
+         const auto number = numberedPair.GetMatch(name, channel + 1);
+         name = number + " " + numberedPair.GetMatch(name, 3);
+      }
       name += channel == 0 ? " L" : " R";
+   }
    return name + ".wav";
 }
 
