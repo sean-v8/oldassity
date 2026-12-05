@@ -61,8 +61,8 @@ struct WavReference
 bool IsSupportedWav(const SF_INFO &info)
 {
    const int type = info.format & SF_FORMAT_TYPEMASK;
-   return (type == SF_FORMAT_WAV || type == SF_FORMAT_WAVEX || type == SF_FORMAT_RF64)
-      && (info.format & SF_FORMAT_SUBMASK) == SF_FORMAT_PCM_24
+   return (type == SF_FORMAT_WAV || type == SF_FORMAT_WAVEX
+      || type == SF_FORMAT_RF64 || type == SF_FORMAT_W64)
       && info.channels >= 1 && info.channels <= 2 && info.frames > 0
       && info.samplerate > 0 && info.seekable;
 }
@@ -367,7 +367,7 @@ SampleBlockPtr SqliteSampleBlockFactory::CreateLinked(
 }
 
 TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
-   const std::function<bool(double)> &progress)
+   std::optional<double> peakTargetDb, const std::function<bool(double)> &progress)
 {
    auto &fileIO = ProjectFileIO::Get(project);
    if (!fileIO.EnableLinkedAudio())
@@ -389,7 +389,7 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    LinkedWavReader reader{reference};
    if (!IsSupportedWav(reader.info))
       throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
-         XO("Import by reference requires a mono or stereo 24-bit PCM WAV: %s").Format(path),
+         XO("Import by reference requires a seekable mono or stereo WAV, RF64, or Wave64 file: %s").Format(path),
          XO("Linked WAV")};
    auto &trackFactory = WaveTrackFactory::Get(project);
    auto &blockFactory = dynamic_cast<SqliteSampleBlockFactory &>(
@@ -408,6 +408,7 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    const auto chunkSize = clips.front()->GetSequence(0)->GetMaxBlockSize();
    std::vector<float> interleaved(chunkSize * clips.size());
    std::vector<float> mono(chunkSize);
+   double peak = 0.0;
    for (sf_count_t start = 0; start < reader.info.frames;) {
       const auto frames = std::min<sf_count_t>(chunkSize, reader.info.frames - start);
       if (reader.Read(interleaved.data(), frames) != frames)
@@ -418,8 +419,12 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
          for (sf_count_t i = 0; i < frames; ++i)
             mono[i] = interleaved[i * clips.size() + channel];
          reference.channel = channel;
-         clips[channel]->AppendSharedBlock(
-            blockFactory.CreateLinked(reference, mono.data(), frames));
+         auto block = blockFactory.CreateLinked(reference, mono.data(), frames);
+         if (peakTargetDb) {
+            const auto extrema = block->GetMinMaxRMS();
+            peak = std::max({peak, -double(extrema.min), double(extrema.max)});
+         }
+         clips[channel]->AppendSharedBlock(block);
       }
       start += frames;
       if (!progress(static_cast<double>(start) / reader.info.frames))
@@ -429,7 +434,12 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    if (!SourceMatches(reference))
       LinkedWavError(reference.path);
 
+   // One value for the file keeps the original L/R balance. The block
+   // extrema were already calculated during import for waveform drawing.
+   const auto gain = peakTargetDb && peak > 0.0 && std::isfinite(peak)
+      ? std::pow(10.0, *peakTargetDb / 20.0) / peak : 1.0;
    for (auto clip : clips) {
+      clip->SetClipGain(gain);
       clip->UpdateEnvelopeTrackLen();
       clip->MarkChanged();
    }

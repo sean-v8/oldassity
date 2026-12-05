@@ -11,26 +11,123 @@
 #include "Mix.h"
 #include "ProjectFileIO.h"
 #include "ProjectRate.h"
+#include "Prefs.h"
 #include "StretchingSequence.h"
 #include "WaveTrack.h"
 
-#include <wx/choicdlg.h>
-#include <wx/dirdlg.h>
 #include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/frame.h>
-#include <wx/textdlg.h>
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
+#include <wx/filepicker.h>
+#include <wx/sizer.h>
+#include <wx/spinctrl.h>
+#include <wx/stattext.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace {
 using Frame = long long;
 struct Span { Frame begin, end; };
 constexpr size_t blockSize = 8192;
+
+struct StemOptions
+{
+   bool cut{}, normalize{}, balance{};
+   double peakDb{};
+   Frame fadeFrames{};
+   int rate{}, encoding{};
+   wxString directory;
+};
+
+StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
+   const wxString &directory, const wxArrayString &labelNames,
+   int &labelIndex, bool hasStereo)
+{
+   wxDialog dialog(&parent, wxID_ANY, XO("Export Stems").Translation());
+   auto *layout = new wxBoxSizer(wxVERTICAL);
+   auto *grid = new wxFlexGridSizer(2, 8, 10);
+   grid->AddGrowableCol(1);
+   const auto checkbox = [&](const TranslatableString &label) {
+      auto *control = new wxCheckBox(&dialog, wxID_ANY, label.Translation());
+      control->SetValue(true);
+      grid->Add(control, 0, wxALIGN_CENTER_VERTICAL);
+      return control;
+   };
+   const auto label = [&](const TranslatableString &text) {
+      grid->Add(new wxStaticText(&dialog, wxID_ANY, text.Translation()),
+         0, wxALIGN_CENTER_VERTICAL);
+   };
+   const auto decimal = [&](const TranslatableString &name, double minimum,
+      double maximum, double value) {
+      auto *control = new wxSpinCtrlDouble(&dialog, wxID_ANY, {}, wxDefaultPosition,
+         wxDefaultSize, wxSP_ARROW_KEYS, minimum, maximum, value, 0.01);
+      control->SetName(name.Translation());
+      control->SetDigits(2);
+      grid->Add(control, 0, wxEXPAND);
+      return control;
+   };
+
+   auto *cut = checkbox(XO("Cut at label boundaries"));
+   auto *labels = new wxChoice(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, labelNames);
+   labels->SetName(XO("Label track").Translation());
+   if (!labelNames.empty())
+      labels->SetSelection(0);
+   cut->SetValue(!labelNames.empty());
+   cut->Enable(!labelNames.empty());
+   grid->Add(labels, 0, wxEXPAND);
+   auto *fades = checkbox(XO("Apply fades (seconds)"));
+   auto *seconds = decimal(XO("Fade duration (seconds)"), 0.0, 3600.0, 3.0);
+   auto *normalize = checkbox(XO("Normalize peaks (dBFS)"));
+   auto *peak = decimal(XO("Peak target (dBFS)"), -145.0, 0.0, -0.02);
+   auto *balance = checkbox(XO("Balance stereo pairs"));
+   grid->AddSpacer(1);
+   label(XO("Export location"));
+   auto *location = new wxDirPickerCtrl(&dialog, wxID_ANY, directory,
+      XO("Choose the stem export folder").Translation(), wxDefaultPosition,
+      wxSize(360, -1), wxDIRP_USE_TEXTCTRL | wxDIRP_DIR_MUST_EXIST);
+   location->SetName(XO("Export location").Translation());
+   grid->Add(location, 0, wxEXPAND);
+   label(XO("Sample rate (Hz)"));
+   auto *rate = new wxSpinCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition,
+      wxDefaultSize, wxSP_ARROW_KEYS, 8000, 768000, defaultRate);
+   rate->SetName(XO("Sample rate (Hz)").Translation());
+   grid->Add(rate, 0, wxEXPAND);
+   label(XO("Sample encoding"));
+   const wxString encodings[]{XO("24-bit PCM").Translation(), XO("32-bit float").Translation()};
+   auto *encoding = new wxChoice(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, 2, encodings);
+   encoding->SetName(XO("Sample encoding").Translation());
+   encoding->SetSelection(0);
+   grid->Add(encoding, 0, wxEXPAND);
+   layout->Add(grid, 1, wxEXPAND | wxALL, 12);
+   layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 12);
+   const auto refresh = [&] {
+      labels->Enable(cut->GetValue());
+      seconds->Enable(fades->GetValue());
+      peak->Enable(normalize->GetValue());
+      balance->Enable(normalize->GetValue() && hasStereo);
+   };
+   for (auto *control : {cut, fades, normalize})
+      control->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent &) { refresh(); });
+   refresh();
+   dialog.SetSizerAndFit(layout);
+   if (dialog.ShowModal() != wxID_OK)
+      return {};
+   labelIndex = labels->GetSelection();
+   const auto outputRate = rate->GetValue();
+   return {cut->GetValue(), normalize->GetValue(),
+      normalize->GetValue() && hasStereo && balance->GetValue(), peak->GetValue(),
+      fades->GetValue() ? std::llround(seconds->GetValue() * outputRate) : 0,
+      outputRate, encoding->GetSelection() == 1 ? SF_FORMAT_FLOAT : SF_FORMAT_PCM_24,
+      location->GetPath()};
+}
 
 struct Cancelled {};
 struct ExportError { TranslatableString message; };
@@ -59,13 +156,8 @@ private:
    bool mDone{};
 };
 
-wxString StemName(wxString name, size_t number, size_t channel, size_t channels)
+wxString StemName(wxString name, size_t channel, size_t channels)
 {
-   size_t digits = 0;
-   while (digits < name.length() && name[digits] >= '0' && name[digits] <= '9')
-      ++digits;
-   if (digits && digits < name.length() && name[digits] == ' ')
-      name = name.Mid(digits + 1);
    for (const auto ch : wxString{"/\\:*?\"<>|"})
       name.Replace(wxString(ch), "_");
    name.Replace("\n", " ");
@@ -75,7 +167,7 @@ wxString StemName(wxString name, size_t number, size_t channel, size_t channels)
       name = XO("Track").Translation();
    if (channels == 2)
       name += channel == 0 ? " L" : " R";
-   return wxString::Format("%02llu ", static_cast<unsigned long long>(number)) + name + ".wav";
+   return name + ".wav";
 }
 
 std::vector<Span> KeptSpans(const std::vector<Frame> &cuts, Frame end)
@@ -113,6 +205,8 @@ wxString SyncText(const std::vector<Span> &spans)
 double Fade(Frame frame, Frame spanLength, Frame fadeLength)
 {
    const auto length = std::min(fadeLength, spanLength / 2);
+   if (fadeLength <= 0)
+      return 1.0;
    if (length < 1)
       return spanLength <= 1 ? 0.0 : 1.0;
    return std::min({1.0, static_cast<double>(frame) / length,
@@ -160,50 +254,54 @@ struct StemFile
    SFFile encoder; // close before its descriptor
 };
 
-void ExportTrack(const WaveTrack &track, Frame end, const std::vector<Span> &spans,
-   Frame outputFrames, int rate, double targetLufs, const std::vector<wxString> &paths,
+void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
+   Frame outputFrames, const StemOptions &options,
+   const std::vector<wxString> &paths,
    OutputFiles &outputs, BasicUI::ProgressDialog *progress,
    unsigned long long &done, unsigned long long total)
 {
    const auto channels = track.NChannels();
-   const double targetPeak = std::pow(10.0, -0.02 / 20.0);
-   double originalPeak{};
-   ReadSpan(track, {0, end}, rate, progress, done, total,
-      [&](const auto &buffers, Frame, size_t count) {
-         for (size_t channel = 0; channel < channels; ++channel)
-            for (size_t frame = 0; frame < count; ++frame)
-               originalPeak = std::max(originalPeak, std::abs(double(buffers[channel][frame])));
-      });
-   const double initialGain = originalPeak > 0.0 ? targetPeak / originalPeak : 1.0;
-   std::array<double, 2> gain{initialGain, initialGain};
-
-   if (channels == 2) {
-      std::array<EBUR128, 2> meters{{{static_cast<double>(rate), 1}, {static_cast<double>(rate), 1}}};
+   const auto rate = options.rate;
+   const bool balance = options.balance && channels == 2;
+   std::array<double, 2> gain{1.0, 1.0};
+   if (options.normalize) {
+      std::array<std::unique_ptr<EBUR128>, 2> meters;
+      if (balance)
+         for (auto &meter : meters)
+            meter = std::make_unique<EBUR128>(rate, 1);
       std::array<double, 2> peak{};
       for (const auto span : spans)
          ReadSpan(track, span, rate, progress, done, total,
             [&](const auto &buffers, Frame offset, size_t count) {
                for (size_t frame = 0; frame < count; ++frame) {
-                  const auto fade = Fade(offset + frame, span.end - span.begin, Frame{3} * rate);
+                  const auto fade = Fade(offset + frame, span.end - span.begin, options.fadeFrames);
                   for (size_t channel = 0; channel < channels; ++channel) {
-                     const float sample = buffers[channel][frame] * fade * initialGain;
-                     meters[channel].ProcessSampleFromChannel(sample, 0);
-                     meters[channel].NextSample();
+                     const float sample = buffers[channel][frame] * fade;
                      peak[channel] = std::max(peak[channel], std::abs(double(sample)));
+                     if (balance) {
+                        meters[channel]->ProcessSampleFromChannel(sample, 0);
+                        meters[channel]->NextSample();
+                     }
                   }
                }
             });
-      const auto power = std::pow(10.0, targetLufs / 10.0);
-      double pairPeak{};
-      for (size_t channel = 0; channel < channels; ++channel) {
-         const auto loudness = meters[channel].IntegrativeLoudness();
-         const auto multiplier = loudness > 0.0 ? std::sqrt(power / (2.0 * loudness)) : 1.0;
-         gain[channel] *= multiplier;
-         pairPeak = std::max(pairPeak, peak[channel] * multiplier);
+
+      if (balance) {
+         const auto left = meters[0]->IntegrativeLoudness();
+         const auto right = meters[1]->IntegrativeLoudness();
+         if (left > 0.0 && right > 0.0 && std::isfinite(left) && std::isfinite(right)) {
+            // Only attenuate the louder channel before the shared peak adjustment.
+            gain[left > right ? 0 : 1] = std::sqrt(std::min(left, right) / std::max(left, right));
+         }
       }
-      if (pairPeak > 0.0)
+      double groupPeak{};
+      for (size_t channel = 0; channel < channels; ++channel)
+         groupPeak = std::max(groupPeak, peak[channel] * gain[channel]);
+      if (groupPeak > 0.0 && std::isfinite(groupPeak)) {
+         const auto scale = std::pow(10.0, options.peakDb / 20.0) / groupPeak;
          for (auto &value : gain)
-            value *= targetPeak / pairPeak;
+            value *= scale;
+      }
    }
 
    std::array<StemFile, 2> files;
@@ -213,11 +311,14 @@ void ExportTrack(const WaveTrack &track, Frame end, const std::vector<Span> &spa
       SF_INFO info{};
       info.samplerate = rate;
       info.channels = 1;
-      info.format = SF_FORMAT_PCM_24 |
-         (outputFrames > (0xffffffffLL - 4096) / 3 ? SF_FORMAT_RF64 : SF_FORMAT_WAV);
+      const auto bytesPerSample = options.encoding == SF_FORMAT_FLOAT ? 4 : 3;
+      info.format = options.encoding |
+         (outputFrames > (0xffffffffLL - 4096) / bytesPerSample ? SF_FORMAT_RF64 : SF_FORMAT_WAV);
       file.encoder.reset(sf_open_fd(file.file.fd(), SFM_WRITE, &info, SF_FALSE));
       if (!file.encoder)
          throw ExportError{XO("Could not open the WAV encoder for %s.").Format(paths[channel])};
+      if (options.encoding == SF_FORMAT_PCM_24)
+         sf_command(file.encoder.get(), SFC_SET_CLIPPING, nullptr, SF_TRUE);
    }
 
    std::array<float, blockSize> samples{};
@@ -225,9 +326,10 @@ void ExportTrack(const WaveTrack &track, Frame end, const std::vector<Span> &spa
       ReadSpan(track, span, rate, progress, done, total,
          [&](const auto &buffers, Frame offset, size_t count) {
             for (size_t channel = 0; channel < channels; ++channel) {
-               for (size_t frame = 0; frame < count; ++frame)
-                  samples[frame] = gain[channel] * buffers[channel][frame] *
-                     Fade(offset + frame, span.end - span.begin, Frame{3} * rate);
+               for (size_t frame = 0; frame < count; ++frame) {
+                  const auto fade = Fade(offset + frame, span.end - span.begin, options.fadeFrames);
+                  samples[frame] = gain[channel] * buffers[channel][frame] * fade;
+               }
                if (sf_writef_float(files[channel].encoder.get(), samples.data(), count) !=
                      static_cast<sf_count_t>(count))
                   throw ExportError{XO("Could not write %s.").Format(paths[channel])};
@@ -245,9 +347,8 @@ void ExportStems(AudacityProject &project)
    auto &window = GetProjectFrame(project);
    auto &trackList = TrackList::Get(project);
    std::vector<WaveTrack *> tracks;
-   Frame end{};
-   const auto rate = static_cast<int>(std::llround(ProjectRate::Get(project).GetRate()));
-   unsigned long long passes{};
+   double endTime{};
+   double defaultRate = ProjectRate::Get(project).GetRate();
    bool stereo = false;
    for (auto track : trackList.Any<WaveTrack>()) {
       if (track->GetEndTime() <= 0.0)
@@ -257,11 +358,11 @@ void ExportStems(AudacityProject &project)
          return;
       }
       tracks.push_back(track);
-      end = std::max(end, std::llround(track->GetEndTime() * rate));
+      endTime = std::max(endTime, track->GetEndTime());
+      defaultRate = std::max(defaultRate, track->GetRate());
       stereo |= track->NChannels() == 2;
-      passes += track->NChannels() == 2 ? 2 : 1;
    }
-   if (tracks.empty() || end <= 0)
+   if (tracks.empty())
       return;
 
    std::vector<const LabelTrack *> labelTracks;
@@ -271,34 +372,48 @@ void ExportStems(AudacityProject &project)
          labelTracks.push_back(track);
          labelNames.Add(track->GetName());
       }
-   if (labelTracks.empty()) {
-      AudacityMessageBox(XO("Add point labels for the stem export cuts. The first label starts a kept set."));
+
+   const auto &fileIO = ProjectFileIO::Get(project);
+   const wxFileName projectFile{fileIO.GetFileName()};
+   auto directory = fileIO.IsTemporary()
+      ? gPrefs->Read(wxT("/Directories/LastLinkedWavImport"), wxEmptyString)
+      : projectFile.GetPath();
+   if (!wxDirExists(directory))
+      directory = FileNames::FindDefaultPath(FileNames::Operation::Export);
+
+   int labelIndex = wxNOT_FOUND;
+   const auto options = GetStemOptions(window, static_cast<int>(std::llround(defaultRate)),
+      directory, labelNames, labelIndex, stereo);
+   if (!options.rate)
       return;
-   }
-   int labelIndex = 0;
-   if (labelTracks.size() > 1) {
-      wxSingleChoiceDialog choose{&window, XO("Choose the label track containing cut points.").Translation(),
-         XO("Export Stems").Translation(), labelNames};
-      if (choose.ShowModal() != wxID_OK)
-         return;
-      labelIndex = choose.GetSelection();
+   directory = options.directory;
+   if (!wxDirExists(directory)) {
+      AudacityMessageBox(XO("Choose an existing export folder."));
+      return;
    }
 
-   std::vector<Frame> cuts;
-   for (const auto &label : labelTracks[labelIndex]->GetLabels()) {
-      const auto frame = std::llround(label.getT0() * rate);
-      if (label.getT0() != label.getT1() || frame < 0 || frame > end) {
-         AudacityMessageBox(XO("Use point labels within the project audio for stem export cuts."));
+   const auto rate = options.rate;
+   const auto end = std::llround(endTime * rate);
+   std::vector<Span> spans{{0, end}};
+   if (options.cut) {
+      if (labelIndex == wxNOT_FOUND)
+         return;
+      std::vector<Frame> cuts;
+      for (const auto &label : labelTracks[labelIndex]->GetLabels()) {
+         const auto frame = std::llround(label.getT0() * rate);
+         if (label.getT0() != label.getT1() || frame < 0 || frame > end) {
+            AudacityMessageBox(XO("Use point labels within the project audio for stem export cuts."));
+            return;
+         }
+         cuts.push_back(frame);
+      }
+      std::sort(cuts.begin(), cuts.end());
+      if (std::adjacent_find(cuts.begin(), cuts.end()) != cuts.end()) {
+         AudacityMessageBox(XO("Two cut labels land on the same sample."));
          return;
       }
-      cuts.push_back(frame);
+      spans = KeptSpans(cuts, end);
    }
-   std::sort(cuts.begin(), cuts.end());
-   if (std::adjacent_find(cuts.begin(), cuts.end()) != cuts.end()) {
-      AudacityMessageBox(XO("Two cut labels land on the same sample."));
-      return;
-   }
-   const auto spans = KeptSpans(cuts, end);
    Frame outputFrames{};
    for (const auto span : spans)
       outputFrames += span.end - span.begin;
@@ -307,41 +422,21 @@ void ExportStems(AudacityProject &project)
       return;
    }
 
-   double targetLufs = -23.0;
-   if (stereo) {
-      wxTextEntryDialog target{&window,
-         XO("Target loudness (LUFS), measured after the set fades:").Translation(),
-         XO("Export Stems").Translation(), "-23"};
-      if (target.ShowModal() != wxID_OK)
-         return;
-      if (!target.GetValue().ToDouble(&targetLufs) ||
-          !std::isfinite(targetLufs) || targetLufs < -70.0 || targetLufs > 0.0) {
-         AudacityMessageBox(XO("Enter a loudness target from -70 to 0 LUFS."));
-         return;
-      }
-   }
-
-   const auto &fileIO = ProjectFileIO::Get(project);
-   const wxFileName projectFile{fileIO.GetFileName()};
-   wxDirDialog folder{&window, XO("Choose the stem export folder").Translation(),
-      fileIO.IsTemporary() ? FileNames::FindDefaultPath(FileNames::Operation::Export)
-         : projectFile.GetPath(), wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST};
-   if (folder.ShowModal() != wxID_OK)
-      return;
-
    std::vector<std::vector<wxString>> paths;
-   size_t number = 1;
-   const auto directory = folder.GetPath();
+   std::set<wxString> plannedPaths;
    const auto syncPath = wxFileName(directory, "sync.txt").GetFullPath();
    const auto exists = [](const wxString &path) { return wxFileExists(path) || wxDirExists(path); };
    try {
-      if (exists(syncPath))
+      if (options.cut && exists(syncPath))
          throw ExportError{XO("%s already exists. Choose a different export folder.").Format(syncPath)};
       for (auto track : tracks) {
          auto &group = paths.emplace_back();
          for (size_t channel = 0; channel < track->NChannels(); ++channel) {
-            const auto path = wxFileName(directory, StemName(track->GetName(), number++,
+            const auto path = wxFileName(directory, StemName(track->GetName(),
                channel, track->NChannels())).GetFullPath();
+            if (!plannedPaths.insert(path).second)
+               throw ExportError{XO("More than one stem would be named %s. Rename the tracks before exporting.")
+                  .Format(wxFileName(path).GetFullName())};
             if (exists(path))
                throw ExportError{XO("%s already exists. Choose a different export folder.").Format(path)};
             group.push_back(path);
@@ -352,19 +447,22 @@ void ExportStems(AudacityProject &project)
       auto progress = BasicUI::MakeProgress(XO("Exporting stems"), {},
          BasicUI::ProgressShowCancel);
       unsigned long long done{};
-      const auto total = static_cast<unsigned long long>(end) * tracks.size()
-         + static_cast<unsigned long long>(outputFrames) * passes;
+      const auto total = static_cast<unsigned long long>(outputFrames) * tracks.size() *
+         (options.normalize ? 2 : 1);
       for (size_t index = 0; index < tracks.size(); ++index) {
          if (progress)
             progress->SetMessage(Verbatim(tracks[index]->GetName()));
-         ExportTrack(*tracks[index], end, spans, outputFrames, rate, targetLufs,
+         ExportTrack(*tracks[index], spans, outputFrames, options,
             paths[index], outputs, progress.get(), done, total);
       }
-      wxFile sync;
-      outputs.Create(sync, syncPath);
-      if (!sync.Write(SyncText(spans), wxConvUTF8) || !sync.Close())
-         throw ExportError{XO("Could not write %s.").Format(syncPath)};
+      if (options.cut) {
+         wxFile sync;
+         outputs.Create(sync, syncPath);
+         if (!sync.Write(SyncText(spans), wxConvUTF8) || !sync.Close())
+            throw ExportError{XO("Could not write %s.").Format(syncPath)};
+      }
       outputs.Commit();
+      FileNames::UpdateDefaultPath(FileNames::Operation::Export, directory);
    }
    catch (const Cancelled &) {}
    catch (const ExportError &error) {

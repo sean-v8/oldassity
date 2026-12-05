@@ -502,7 +502,7 @@ void DrawIndividualSamples(TrackPanelDrawingContext &context,
 
       // Calculate sample as it would be rendered, so quantize time
       double value = envelope.GetValue(time, 1.0 / clip.GetRate());
-      const double tt = buffer[s] * value;
+      const double tt = buffer[s] * value * clip.GetClipGain();
 
       if (clipped && bShowClipping && ((tt <= -MAX_AUDIO) || (tt >= MAX_AUDIO)))
          clipped[clipcnt++] = xx;
@@ -841,6 +841,10 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
 
                env2, rectPortion.width, leftOffset, zoomInfo);
 
+            const auto clipGain = clip.GetClipGain();
+            for (auto &value : vEnv2)
+               value *= clipGain;
+
             DrawMinMaxRMS(context, rectPortion, env2,
                zoomMin, zoomMax,
                dB, dBRange,
@@ -873,7 +877,7 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
          if (blend > 0.0) {
             // Fade using the theme's background, with a distinct accent at overview zoom.
             const wxColour accent{60, 190, 195};
-            const auto mix = [blend](int from, int to) { return int(from + blend * (to - from)); };
+            const auto mix = [blend](int from, int to) { return static_cast<wxColour::ChannelType>(from + blend * (to - from)); };
             dc.SetPen(wxPen{wxColour{mix(background.Red(), accent.Red()),
                mix(background.Green(), accent.Green()), mix(background.Blue(), accent.Blue())}});
             for (int x = mid.x; x < mid.x + mid.width; ++x) {

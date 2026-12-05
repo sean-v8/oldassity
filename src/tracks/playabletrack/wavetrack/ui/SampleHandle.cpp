@@ -151,6 +151,8 @@ UIHandlePtr SampleHandle::HitTest
    if (env)
       // Calculate sample as it would be rendered
       envValue = env->GetValue(tt);
+   if (const auto *clip = wavetrack->GetClipAtTime(tt))
+      envValue *= clip->GetClipGain();
 
    auto &settings = WaveformSettings::Get(*wavetrack);
    const bool dB = !settings.isLinear();
@@ -478,6 +480,8 @@ float SampleHandle::FindSampleEditingLevel
    {
       // Calculate sample as it would be rendered
       double envValue = env->GetValue(t0);
+      if (const auto *clip = mClickedTrack->GetClipAtTime(t0))
+         envValue *= clip->GetClipGain();
       if (envValue > 0)
          newLevel /= envValue;
       else
