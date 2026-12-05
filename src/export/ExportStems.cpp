@@ -14,6 +14,7 @@
 #include "Prefs.h"
 #include "StretchingSequence.h"
 #include "WaveTrack.h"
+#include "WaveClip.h"
 
 #include <wx/file.h>
 #include <wx/filename.h>
@@ -31,6 +32,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -188,9 +190,11 @@ std::vector<Span> KeptSpans(const std::vector<Frame> &cuts, Frame end)
    return spans;
 }
 
-wxString SyncText(const std::vector<Span> &spans)
+wxString SyncText(const std::vector<Span> &spans, const wxString &alignments)
 {
-   wxString text;
+   wxString text = alignments;
+   if (!text.empty() && !spans.empty())
+      text += "\n~~~~~~~~~~\n\n";
    for (size_t index = 0; index < spans.size(); ++index)
       text += wxString::Format("s%llu cuts %lld - %lld\n",
          static_cast<unsigned long long>(index + 1), spans[index].begin, spans[index].end);
@@ -218,6 +222,29 @@ double Fade(Frame frame, Frame spanLength, Frame fadeLength)
       return spanLength <= 1 ? 0.0 : 1.0;
    return std::min({1.0, static_cast<double>(frame) / length,
       static_cast<double>(spanLength - 1 - frame) / length});
+}
+
+wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
+{
+   const auto anchor = [rate](const WaveTrack &track) -> std::optional<Frame> {
+      const auto *clip = track.GetLeftmostClip();
+      if (!clip)
+         return {};
+      // The sequence origin retains a leading trim, including audio hidden
+      // before zero. The visible start would count the trim as a track move.
+      return std::llround(clip->GetSequenceStartTime() * rate);
+   };
+   const auto reference = anchor(*tracks.front());
+   if (!reference)
+      return {};
+
+   wxString text;
+   for (size_t index = 1; index < tracks.size(); ++index) {
+      const auto &track = *tracks[index];
+      if (const auto origin = anchor(track); origin && *origin != *reference)
+         text += track.GetName() + wxString::Format("  %+lld\n", *origin - *reference);
+   }
+   return text;
 }
 
 // Render at the common project rate, with clip gain and envelopes. Track
@@ -355,16 +382,18 @@ void ExportStems(AudacityProject &project)
    auto &trackList = TrackList::Get(project);
    std::vector<WaveTrack *> tracks;
    double endTime{};
+   double startTime{};
    double defaultRate = ProjectRate::Get(project).GetRate();
    bool stereo = false;
    for (auto track : trackList.Any<WaveTrack>()) {
-      if (track->GetEndTime() <= 0.0)
+      if (track->GetEndTime() <= track->GetStartTime())
          continue;
       if (track->NChannels() < 1 || track->NChannels() > 2) {
          AudacityMessageBox(XO("Stem export supports mono and stereo tracks."));
          return;
       }
       tracks.push_back(track);
+      startTime = std::min(startTime, track->GetStartTime());
       endTime = std::max(endTime, track->GetEndTime());
       defaultRate = std::max(defaultRate, track->GetRate());
       stereo |= track->NChannels() == 2;
@@ -400,15 +429,16 @@ void ExportStems(AudacityProject &project)
    }
 
    const auto rate = options.rate;
+   const auto begin = std::llround(startTime * rate);
    const auto end = std::llround(endTime * rate);
-   std::vector<Span> spans{{0, end}};
+   std::vector<Span> spans{{begin, end}};
    if (options.cut) {
       if (labelIndex == wxNOT_FOUND)
          return;
       std::vector<Frame> cuts;
       for (const auto &label : labelTracks[labelIndex]->GetLabels()) {
          const auto frame = std::llround(label.getT0() * rate);
-         if (label.getT0() != label.getT1() || frame < 0 || frame > end) {
+         if (label.getT0() != label.getT1() || frame < begin || frame > end) {
             AudacityMessageBox(XO("Use point labels within the project audio for stem export cuts."));
             return;
          }
@@ -432,9 +462,11 @@ void ExportStems(AudacityProject &project)
    std::vector<std::vector<wxString>> paths;
    std::set<wxString> plannedPaths;
    const auto syncPath = wxFileName(directory, "sync.txt").GetFullPath();
+   const auto syncText = SyncText(options.cut ? spans : std::vector<Span>{},
+      AlignmentText(tracks, rate));
    const auto exists = [](const wxString &path) { return wxFileExists(path) || wxDirExists(path); };
    try {
-      if (options.cut && exists(syncPath))
+      if (!syncText.empty() && exists(syncPath))
          throw ExportError{XO("%s already exists. Choose a different export folder.").Format(syncPath)};
       for (auto track : tracks) {
          auto &group = paths.emplace_back();
@@ -462,10 +494,10 @@ void ExportStems(AudacityProject &project)
          ExportTrack(*tracks[index], spans, outputFrames, options,
             paths[index], outputs, progress.get(), done, total);
       }
-      if (options.cut) {
+      if (!syncText.empty()) {
          wxFile sync;
          outputs.Create(sync, syncPath);
-         if (!sync.Write(SyncText(spans), wxConvUTF8) || !sync.Close())
+         if (!sync.Write(syncText, wxConvUTF8) || !sync.Close())
             throw ExportError{XO("Could not write %s.").Format(syncPath)};
       }
       outputs.Commit();
