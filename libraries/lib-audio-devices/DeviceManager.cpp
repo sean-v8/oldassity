@@ -10,6 +10,7 @@
 #include "DeviceManager.h"
 
 #include <wx/log.h>
+#include <wx/stopwatch.h>
 #include <thread>
 
 
@@ -158,6 +159,7 @@ static void AddSourcesFromStream(int deviceIndex, const PaDeviceInfo *info, std:
 #endif
 }
 
+#ifdef USE_PORTMIXER
 static bool IsInputDeviceAMapperDevice(const PaDeviceInfo *info)
 {
    // For Windows only, portaudio returns the default mapper object
@@ -176,6 +178,8 @@ static bool IsInputDeviceAMapperDevice(const PaDeviceInfo *info)
 
    return false;
 }
+
+#endif
 
 static void AddSources(int deviceIndex, int rate, std::vector<DeviceSourceMap> *maps, int isInput)
 {
@@ -202,7 +206,18 @@ static void AddSources(int deviceIndex, int rate, std::vector<DeviceSourceMap> *
    // Vista/Win7 separate these into two devices with the same names (but different
    // portaudio indices)
    // Also, for mapper devices we don't want to keep any sources, so check for it here
-   if (isInput && !IsInputDeviceAMapperDevice(info)) {
+   bool probeSources = false;
+#ifdef USE_PORTMIXER
+   probeSources = isInput && !IsInputDeviceAMapperDevice(info);
+#ifdef __linux__
+   // The bundled PortMixer only supports ALSA and OSS on Linux.
+   // Opening a capture stream on another host cannot reveal mixer sources.
+   const auto host = Pa_GetHostApiInfo(info->hostApi);
+   probeSources = probeSources && host && (host->type == paALSA || host->type == paOSS);
+#endif
+#endif
+   wxStopWatch probeTime;
+   if (probeSources) {
       if (info)
          parameters.suggestedLatency = info->defaultLowInputLatency;
       else
@@ -224,6 +239,15 @@ static void AddSources(int deviceIndex, int rate, std::vector<DeviceSourceMap> *
       map.totalSources = 0;
       FillHostDeviceInfo(&map, info, deviceIndex, isInput);
       maps->push_back(map);
+   }
+
+   if (probeSources) {
+      const auto elapsed = probeTime.Time();
+      if (elapsed >= 50) {
+         FillHostDeviceInfo(&map, info, deviceIndex, isInput);
+         wxLogMessage("Audio device scan: %s / %s input-source probe took %ld ms",
+                      map.hostString, map.deviceString, elapsed);
+      }
    }
 
    if(error) {
