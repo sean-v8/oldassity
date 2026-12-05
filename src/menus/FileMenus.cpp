@@ -300,6 +300,11 @@ void OnExportOgg(const CommandContext &context)
    DoExport(project, "OGG");
 }
 
+void OnEditStemSyncNotes(const CommandContext &context)
+{
+   EditStemSyncNotes(context.project);
+}
+
 void OnExportStems(const CommandContext &context)
 {
    ExportStems(context.project);
@@ -656,6 +661,8 @@ BaseItemSharedPtr FileMenu()
          Command( wxT("Export"), XXO("&Export Audio..."), OnExportAudio,
             AudioIONotBusyFlag() | WaveTracksExistFlag(), wxT("Ctrl+Shift+E") ),
               
+         Command(wxT("EditStemSyncNotes"), XXO("Stem Sync Notes..."),
+            OnEditStemSyncNotes, AudioIONotBusyFlag()),
          Command(wxT("ExportStems"), XXO("Export Stems..."),
             OnExportStems,
             AudioIONotBusyFlag() | WaveTracksExistFlag()),
