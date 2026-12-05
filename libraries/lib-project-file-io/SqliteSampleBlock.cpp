@@ -1046,9 +1046,10 @@ void SqliteSampleBlock::Commit(Sizes sizes)
    int samplesResult;
    if (mWav) {
       const auto &ref = *mWav;
-      const auto description = (wxString::Format("%lld %lld %lld %u %llu\n",
+      const wxString descriptor = wxString::Format("%lld %lld %lld %u %llu\n",
          ref.bytes, ref.modified, ref.start, ref.channel,
-         static_cast<unsigned long long>(mSampleCount)) + ref.path).utf8_str();
+         static_cast<unsigned long long>(mSampleCount)) + ref.path;
+      const auto description = descriptor.utf8_str();
       samplesResult = sqlite3_bind_text(stmt, 7, description.data(),
          description.length(), SQLITE_TRANSIENT);
    }
