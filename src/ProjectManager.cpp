@@ -51,6 +51,8 @@ Paul Licameli split from AudacityProject.cpp
 #include "WindowAccessible.h"
 
 #include <wx/app.h>
+#include <wx/log.h>
+#include <wx/stopwatch.h>
 #include <wx/scrolbar.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
@@ -172,6 +174,7 @@ void InitProjectWindow( ProjectWindow &window )
    if (!pProject)
       return;
    auto &project = *pProject;
+   wxStopWatch layoutStage;
 
 #ifdef EXPERIMENTAL_DA2
    SetBackgroundColour(theTheme.Colour( clrMedium ));
@@ -206,7 +209,11 @@ void InitProjectWindow( ProjectWindow &window )
    // Create the ToolDock
    //
    ToolManager::Get( project ).CreateWindows();
+   wxLogMessage("New project: status bar and toolbar creation took %ld ms", layoutStage.Time());
+   layoutStage.Start();
    ToolManager::Get( project ).LayoutToolBars();
+   wxLogMessage("New project: toolbar layout took %ld ms", layoutStage.Time());
+   layoutStage.Start();
 
    //
    // Create the TrackPanel and the scrollbars
@@ -233,6 +240,8 @@ void InitProjectWindow( ProjectWindow &window )
    bs->Layout();
 
    auto &trackPanel = TrackPanel::Get( project );
+   wxLogMessage("New project: main layout and track panel took %ld ms", layoutStage.Time());
+   layoutStage.Start();
 
    // LLL: When Audacity starts or becomes active after returning from
    //      another application, the first window that can accept focus
@@ -315,6 +324,7 @@ void InitProjectWindow( ProjectWindow &window )
    }
 #endif
 
+   wxLogMessage("New project: ruler, scrollbars and window icon took %ld ms", layoutStage.Time());
    window.UpdateStatusWidths();
    auto msg = XO("Welcome to Audacity version %s")
       .Format( AUDACITY_VERSION_STRING );
@@ -327,10 +337,16 @@ void InitProjectWindow( ProjectWindow &window )
 
 AudacityProject *ProjectManager::New()
 {
+   wxStopWatch stage;
+   const auto logStage = [&](const wxChar *name) {
+      wxLogMessage("New project: %s took %ld ms", name, stage.Time());
+      stage.Start();
+   };
    wxRect wndRect;
    bool bMaximized = false;
    bool bIconized = false;
    GetNextWindowPlacement(&wndRect, &bMaximized, &bIconized);
+   logStage(wxT("window placement"));
    
    // Create and show a NEW project
    // Use a non-default deleter in the smart pointer!
@@ -341,23 +357,28 @@ AudacityProject *ProjectManager::New()
    auto &projectHistory = ProjectHistory::Get( project );
    auto &projectManager = Get( project );
    auto &window = ProjectWindow::Get( *p );
+   logStage(wxT("project and frame construction"));
 
    // Issue #2569
    // There is a dependency on the order of initialisation.
    // The menus must be created, and registered, before
    // InitProjectWindows can UpdateMenus.
    MenuManager::Get(project).CreateMenusAndCommands(project);
+   logStage(wxT("menu and command construction"));
 
    InitProjectWindow( window );
+   logStage(wxT("window initialization total"));
 
    // wxGTK3 seems to need to require creating the window using default position
    // and then manually positioning it.
    window.SetPosition(wndRect.GetPosition());
+   logStage(wxT("setting window position"));
 
    auto &projectFileManager = ProjectFileManager::Get( *p );
 
    // This may report an error.
    projectFileManager.OpenNewProject();
+   logStage(wxT("temporary project database"));
 
    projectHistory.InitialState();
    projectManager.RestartTimer();
@@ -387,10 +408,13 @@ AudacityProject *ProjectManager::New()
    // Okay, GetActiveProject() is ready. Now we can get its CommandManager,
    // and add the shortcut keys to the tooltips.
    ToolManager::Get( *p ).RegenerateTooltips();
+   logStage(wxT("history, listeners and tooltips"));
    
    ModuleManager::Get().Dispatch(ProjectInitialized);
+   logStage(wxT("module notifications"));
    
    window.Show(true);
+   logStage(wxT("showing the window"));
    
    return p;
 }
