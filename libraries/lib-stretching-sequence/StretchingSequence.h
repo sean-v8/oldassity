@@ -40,6 +40,7 @@ public:
    // WideSampleSequence
    size_t NChannels() const override;
    float GetChannelGain(int channel) const override;
+   bool GetStereoMixGains(std::array<float, 4> &gains) const override;
    double GetStartTime() const override;
    double GetEndTime() const override;
    double GetRate() const override;

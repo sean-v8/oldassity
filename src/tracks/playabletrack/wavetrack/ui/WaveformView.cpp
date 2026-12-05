@@ -865,9 +865,8 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
       leftOffset += rectPortion.width + skippedRight;
    }
 
-   const auto gain = clip.GetClipGain();
    const auto spp = preview ? preview->rate / averagePixelsPerSecond : 0.0;
-   if (preview || gain != 1.0) {
+   if (preview) {
       wxDCClipper clipper(dc, mid);
       const auto foreground = artist->samplePen.GetColour();
       const auto background = artist->blankBrush.GetColour();
@@ -899,9 +898,6 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
          if (width + 8 < mid.width)
             dc.DrawText(label, mid.GetRight() - width - 4, mid.y + 2);
       }
-      if (gain != 1.0)
-         dc.DrawText(XO("%+.2f dB clip gain").Format(20.0 * std::log10(gain)).Translation(),
-            mid.x + 4, mid.y + 2);
    }
 
    const auto drawEnvelope = artist->drawEnvelope;

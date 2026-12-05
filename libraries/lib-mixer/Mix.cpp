@@ -233,6 +233,9 @@ Mixer::NeedsDither(bool needsDither, double rate) const
          // Also leads to MixVariableRates(), needs nontrivial resampling
          needsDither = true;
       if (mApplyTrackGains) {
+         std::array<float, 4> stereo{};
+         if (sequence.GetStereoMixGains(stereo))
+            needsDither = true;
          /// TODO: more-than-two-channels
          for (auto c : {0, 1}) {
             const auto gain = sequence.GetChannelGain(c);
@@ -352,6 +355,16 @@ std::optional<size_t> Mixer::MixInputs(const size_t maxToProcess)
       for (size_t j = 0; j < limit; ++j) {
          const auto pFloat = (const float *)mFloatBuffers.GetReadPosition(j);
          auto &sequence = upstream.GetSequence();
+         std::array<float, 4> stereo{};
+         if (mApplyTrackGains && mNumChannels == 2 && j < 2 &&
+             !upstream.MixerSpec(j) && sequence.GetStereoMixGains(stereo)) {
+            for (size_t c = 0; c < 2; ++c) {
+               gains[c] = stereo[c * 2 + j];
+               channelFlags[c] = gains[c] != 0.0f;
+            }
+            MixBuffers(2, channelFlags, gains, *pFloat, mTemp, result);
+            continue;
+         }
          if (mApplyTrackGains) {
             for (size_t c = 0; c < mNumChannels; ++c) {
                if (mNumChannels > 1)

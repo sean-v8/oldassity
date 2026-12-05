@@ -325,6 +325,13 @@ public:
    // -1.0 (left) -> 1.0 (right)
    float GetPan() const;
    void SetPan(float newPan);
+   struct StereoPan {
+      float width{1.0f};
+      float left{-1.0f}, right{1.0f}; // relative to the center pan
+   };
+   std::optional<StereoPan> GetStereoPan() const;
+   void SetStereoPan(std::optional<StereoPan> pan);
+   bool GetStereoMixGains(std::array<float, 4> &gains) const override;
 
    //! Takes gain and pan into account
    float GetChannelGain(int channel) const override;

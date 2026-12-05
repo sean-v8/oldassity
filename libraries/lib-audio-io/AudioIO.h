@@ -260,7 +260,7 @@ public:
    std::vector<std::vector<float>> mProcessingBuffers;
    //!These buffers are used to mix and process the result of processed source channels.
    //!Number of buffers equals to number of output channels.
-   std::vector<std::array<float, 2>> mMasterInputGains;
+   std::vector<std::array<float, 4>> mMasterInputGains;
    std::vector<std::vector<float>> mMasterBuffers;
    /*! Read by worker threads but unchanging during playback */
    RingBuffers mPlaybackBuffers;

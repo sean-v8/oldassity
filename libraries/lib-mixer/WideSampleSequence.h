@@ -10,6 +10,7 @@ Paul Licameli split from SampleFrame.h
 #ifndef __AUDACITY_WIDE_SAMPLE_SEQUENCE_
 #define __AUDACITY_WIDE_SAMPLE_SEQUENCE_
 
+#include <array>
 #include "AudioGraphChannel.h"
 #include "SampleCount.h"
 #include "SampleFormat.h"
@@ -34,6 +35,8 @@ public:
    //! Extra gain factor to apply to a channel when mixing,
    //! may change asynchronously
    virtual float GetChannelGain(int channel) const = 0;
+   // Optional stereo matrix, row-major by destination channel.
+   virtual bool GetStereoMixGains(std::array<float, 4> &) const { return false; }
 
    //! Retrieve samples from a sequence in floating-point format, regardless of
    //! the storage format

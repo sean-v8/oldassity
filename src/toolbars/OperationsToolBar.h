@@ -28,7 +28,7 @@ public:
    bool IsRunning() const { return mRender || mEffectProgress || !mRenderQueue.empty(); }
    std::unique_ptr<BasicUI::ProgressDialog> StartEffectProgress(
       const TranslatableString &title, const TranslatableString &message,
-      unsigned flags);
+      unsigned flags, bool allowEdits = false);
    void Cancel();
 
    bool ShownByDefault() const override { return false; }

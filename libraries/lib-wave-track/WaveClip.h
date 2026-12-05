@@ -14,6 +14,7 @@
 
 
 
+#include <atomic>
 #include "ClientData.h"
 #include "SampleFormat.h"
 #include "ClipInterface.h"
@@ -179,8 +180,9 @@ public:
    void Resample(int rate, BasicUI::ProgressDialog *progress = nullptr);
 
    void SetColourIndex(int index) { mColourIndex = index; }
-   double GetClipGain() const { return mClipGain; }
-   void SetClipGain(double gain);
+   double GetClipGain() const { return mClipGain.load(std::memory_order_relaxed); }
+   void SetClipGain(double gain, std::optional<double> target = {}, bool loudness = false);
+   wxString GetClipGainLabel() const;
    unsigned GetAudioRevision() const { return mAudioRevision; }
 
    int GetColourIndex() const { return mColourIndex; }
@@ -631,7 +633,9 @@ private:
    std::vector<std::unique_ptr<Sequence>> mSequences;
    //! Envelope is unique, not per-sequence
    std::unique_ptr<Envelope> mEnvelope;
-   double mClipGain{1.0};
+   std::atomic<double> mClipGain{1.0};
+   std::optional<double> mClipGainTarget;
+   bool mClipGainLoudness{};
    unsigned mAudioRevision{};
 
    //! Cut Lines are nothing more than ordinary wave clips, with the

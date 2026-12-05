@@ -75,7 +75,9 @@ WaveClip::WaveClip(
          std::make_unique<Sequence>(*pSequence, factory));
 
    mEnvelope = std::make_unique<Envelope>(*orig.mEnvelope);
-   mClipGain = orig.mClipGain;
+   mClipGain = orig.GetClipGain();
+   mClipGainTarget = orig.mClipGainTarget;
+   mClipGainLoudness = orig.mClipGainLoudness;
 
    mName = orig.mName;
 
@@ -128,7 +130,9 @@ WaveClip::WaveClip(
          std::make_unique<Sequence>(*pSequence, factory));
 
    mEnvelope = std::make_unique<Envelope>(*orig.mEnvelope);
-   mClipGain = orig.mClipGain;
+   mClipGain = orig.GetClipGain();
+   mClipGainTarget = orig.mClipGainTarget;
+   mClipGainLoudness = orig.mClipGainLoudness;
 
    if (copyCutlines)
       for (const auto &cutline : orig.mCutLines)
@@ -393,12 +397,27 @@ constSamplePtr WaveClip::GetAppendBuffer(size_t ii) const
    return mSequences[ii]->GetAppendBuffer();
 }
 
-void WaveClip::SetClipGain(double gain)
+void WaveClip::SetClipGain(double gain, std::optional<double> target, bool loudness)
 {
-   if (std::isfinite(gain) && gain > 0.0 && gain != mClipGain) {
+   if (std::isfinite(gain) && gain > 0.0 &&
+       (gain != GetClipGain() || target != mClipGainTarget || loudness != mClipGainLoudness)) {
       mClipGain = gain;
+      mClipGainTarget = target;
+      mClipGainLoudness = loudness;
       MarkChanged();
    }
+}
+
+wxString WaveClip::GetClipGainLabel() const
+{
+   const auto db = 20.0 * std::log10(GetClipGain());
+   if (mClipGainTarget) {
+      const auto target = wxString::Format("%.2f", *mClipGainTarget);
+      const auto compact = target.EndsWith("00") ? wxString::Format("%.0f", *mClipGainTarget) : target;
+      return (mClipGainLoudness ? XO("%+.2f dB to %s LUFS")
+         : XO("%+.2f dB to %s dB peak")).Format(db, compact).Translation();
+   }
+   return GetClipGain() == 1.0 ? wxString{} : XO("%+.2f dB").Format(db).Translation();
 }
 
 void WaveClip::MarkChanged() // NOFAIL-GUARANTEE
@@ -568,6 +587,19 @@ bool WaveClip::HandleXMLTag(const std::string_view& tag, const AttributesList &a
                return false;
             mClipGain = dblValue;
          }
+         else if (attr == "clipGainTarget")
+         {
+            if (!value.TryGet(dblValue) || !std::isfinite(dblValue))
+               return false;
+            mClipGainTarget = dblValue;
+         }
+         else if (attr == "clipGainLoudness")
+         {
+            long flag{};
+            if (!value.TryGet(flag))
+               return false;
+            mClipGainLoudness = flag != 0;
+         }
          else if (attr == "trimLeft")
          {
             if (!value.TryGet(dblValue))
@@ -667,8 +699,12 @@ void WaveClip::WriteXML(XMLWriter &xmlFile) const
    xmlFile.StartTag(wxT("waveclip"));
    xmlFile.WriteAttr(wxT("offset"), mSequenceOffset, 8);
    xmlFile.WriteAttr(wxT("trimLeft"), mTrimLeft, 8);
-   if (mClipGain != 1.0)
-      xmlFile.WriteAttr(wxT("clipGain"), mClipGain, 17);
+   if (GetClipGain() != 1.0)
+      xmlFile.WriteAttr(wxT("clipGain"), GetClipGain(), 17);
+   if (mClipGainTarget) {
+      xmlFile.WriteAttr(wxT("clipGainTarget"), *mClipGainTarget, 8);
+      xmlFile.WriteAttr(wxT("clipGainLoudness"), static_cast<long>(mClipGainLoudness));
+   }
    xmlFile.WriteAttr(wxT("trimRight"), mTrimRight, 8);
    xmlFile.WriteAttr(wxT("rawAudioTempo"), mRawAudioTempo.value_or(0.), 8);
    xmlFile.WriteAttr(wxT("clipStretchRatio"), mClipStretchRatio, 8);
@@ -780,8 +816,11 @@ bool WaveClip::Paste(double t0, const WaveClip& other)
    transaction.Commit();
 
    // Assume No-fail-guarantee in the remaining
-   if (destinationWasEmpty)
-      mClipGain = other.mClipGain;
+   if (destinationWasEmpty) {
+      mClipGain = other.GetClipGain();
+      mClipGainTarget = other.mClipGainTarget;
+      mClipGainLoudness = other.mClipGainLoudness;
+   }
    MarkChanged();
    const auto sampleTime = 1.0 / GetRate();
    const auto timeOffsetInEnvelope =
