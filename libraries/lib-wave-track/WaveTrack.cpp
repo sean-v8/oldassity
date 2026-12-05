@@ -92,6 +92,11 @@ WaveChannelInterval::GetSampleView(double t0, double t1, bool mayThrow) const
    return GetNarrowClip().GetSampleView(iChannel, t0, t1, mayThrow);
 }
 
+double WaveChannelInterval::GetClipGain() const
+{
+   return GetNarrowClip().GetClipGain();
+}
+
 const Envelope &WaveChannelInterval::GetEnvelope() const
 {
    // Always the left clip's envelope
@@ -3560,13 +3565,43 @@ sampleFormat WaveTrack::WidestEffectiveFormat() const
 
 bool WaveTrack::HasTrivialEnvelope() const
 {
-   auto pTrack = this;
-   if (GetOwner())
-      // Substitute the leader track
-      pTrack = *TrackList::Channels(this).begin();
-   auto &clips = pTrack->GetClips();
-   return std::all_of(clips.begin(), clips.end(),
-      [](const auto &pClip){ return pClip->GetEnvelope()->IsTrivial(); });
+   const auto trivial = [](const WaveTrack &track) {
+      const auto &clips = track.GetClips();
+      return std::all_of(clips.begin(), clips.end(), [](const auto &clip) {
+         return clip->GetClipGain() == 1.0 && clip->GetEnvelope()->IsTrivial();
+      });
+   };
+   if (!GetOwner())
+      return trivial(*this);
+   for (const auto channel : TrackList::Channels(this))
+      if (!trivial(*channel))
+         return false;
+   return true;
+}
+
+void WaveTrack::ApplyClipGains(size_t channel, float *samples,
+   sampleCount start, size_t length, bool backwards) const
+{
+   const auto waveChannel = GetChannel(channel);
+   if (!waveChannel)
+      return;
+
+   const auto &track = waveChannel->GetTrack();
+   const auto first = backwards ? start - length : start;
+   const auto last = first + length;
+   for (const auto &clip : track.mClips) {
+      const auto gain = clip->GetClipGain();
+      if (gain == 1.0)
+         continue;
+      const auto begin = std::max(first, TimeToLongSamples(clip->GetPlayStartTime()));
+      const auto end = std::min(last, TimeToLongSamples(clip->GetPlayEndTime()));
+      if (begin >= end)
+         continue;
+      const auto offset = (backwards ? last - end : begin - first).as_size_t();
+      const auto count = (end - begin).as_size_t();
+      for (size_t index = 0; index < count; ++index)
+         samples[offset + index] *= gain;
+   }
 }
 
 void WaveTrack::GetEnvelopeValues(

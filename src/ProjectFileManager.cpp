@@ -484,6 +484,9 @@ For an audio file that will open in other apps, use 'Export'.\n");
       return false;
    }
 
+   if (!filename.GetName().empty() && filename.GetExt().empty())
+      filename.SetExt(wxT("olp"));
+
    bool bPrompt = (project.mBatchMode == 0) || (projectFileIO.GetFileName().empty());
    FilePath fName;
    bool bOwnsNewName;
@@ -496,7 +499,7 @@ For an audio file that will open in other apps, use 'Export'.\n");
             title,
             filename.GetPath(),
             filename.GetFullName(),
-            filename.GetExt().IsSameAs(wxT("olp"), false) ? wxT("olp") : wxT("aup3"),
+            filename.GetExt().IsSameAs(wxT("aup3"), false) ? wxT("aup3") : wxT("olp"),
             { FileNames::AudacityProjects },
             wxFD_SAVE | wxRESIZE_BORDER,
             &window);
@@ -507,8 +510,8 @@ For an audio file that will open in other apps, use 'Export'.\n");
          filename = fName;
       };
 
-      if (!filename.GetExt().IsSameAs(wxT("olp"), false))
-         filename.SetExt(wxT("aup3"));
+      if (!filename.GetExt().IsSameAs(wxT("aup3"), false))
+         filename.SetExt(wxT("olp"));
 
       if ((!bPrompt || !allowOverwrite) && filename.FileExists()) {
          // Saving a copy of the project should never overwrite an existing project.
@@ -621,6 +624,9 @@ bool ProjectFileManager::SaveCopy(const FilePath &fileName /* = wxT("") */)
       XO("%sSave Copy of Project \"%s\" As...")
          .Format(Restorer.sProjNumber, Restorer.sProjName);
 
+   if (!filename.GetName().empty() && filename.GetExt().empty())
+      filename.SetExt(wxT("olp"));
+
    bool bPrompt = (project.mBatchMode == 0) || (projectFileIO.GetFileName().empty());
    FilePath fName;
 
@@ -637,7 +643,7 @@ bool ProjectFileManager::SaveCopy(const FilePath &fileName /* = wxT("") */)
                                        title,
                                        filename.GetPath(),
                                        filename.GetFullName(),
-                                       filename.GetExt().IsSameAs(wxT("olp"), false) ? wxT("olp") : wxT("aup3"),
+                                       filename.GetExt().IsSameAs(wxT("aup3"), false) ? wxT("aup3") : wxT("olp"),
                                        { FileNames::AudacityProjects },
                                        wxFD_SAVE | wxRESIZE_BORDER,
                                        &window);
@@ -650,8 +656,8 @@ bool ProjectFileManager::SaveCopy(const FilePath &fileName /* = wxT("") */)
          filename = fName;
       };
 
-      if (!filename.GetExt().IsSameAs(wxT("olp"), false))
-         filename.SetExt(wxT("aup3"));
+      if (!filename.GetExt().IsSameAs(wxT("aup3"), false))
+         filename.SetExt(wxT("olp"));
 
       if (TempDirectory::FATFilesystemDenied(filename.GetFullPath(), XO("Projects cannot be saved to FAT drives.")))
       {

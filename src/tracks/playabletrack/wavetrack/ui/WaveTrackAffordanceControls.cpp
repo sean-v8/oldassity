@@ -12,6 +12,13 @@
 
 #include <wx/dc.h>
 #include <wx/frame.h>
+#include <wx/checkbox.h>
+#include <wx/spinctrl.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
+#include "../../../../CommonCommandFlags.h"
+#include "../../../../effects/EBUR128.h"
+#include "AudacityMessageBox.h"
 
 #include "AllThemeResources.h"
 #include "../../../../commands/CommandContext.h"
@@ -701,6 +708,123 @@ void OnRenderClipStretching(const CommandContext& context)
    }
 }
 
+void NormalizeClipGain(const CommandContext &context, bool loudness)
+{
+   auto &project = context.project;
+   auto [track, interval] = SelectedIntervalOfFocusedTrack(project);
+   if (!track)
+      return;
+
+   std::vector<std::shared_ptr<WaveClip>> clips;
+   for (size_t index = 0; index < track->NChannels(); ++index)
+      clips.push_back((*interval)->GetClip(index));
+   const auto count = clips.size();
+
+   wxDialog dialog{&GetProjectFrame(project), wxID_ANY,
+      (loudness ? XO("Normalize Clip Loudness") : XO("Normalize Clip Peak")).Translation()};
+   auto *layout = new wxBoxSizer(wxVERTICAL);
+   layout->Add(new wxStaticText(&dialog, wxID_ANY,
+      (loudness ? XO("Target loudness (LUFS)") : XO("Target peak (dBFS)")).Translation()),
+      0, wxALL, 8);
+   auto *target = new wxSpinCtrlDouble(&dialog, wxID_ANY);
+   target->SetRange(-145.0, 0.0);
+   target->SetDigits(2);
+   target->SetValue(loudness ? -23.0 : -1.0);
+   layout->Add(target, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
+   auto *independent = new wxCheckBox(&dialog, wxID_ANY,
+      XO("Normalize stereo channels independently").Translation());
+   independent->Enable(count > 1);
+   layout->Add(independent, 0, wxALL, 8);
+   auto *dualMono = new wxCheckBox(&dialog, wxID_ANY,
+      XO("Treat mono as dual mono").Translation());
+   dualMono->SetValue(true);
+   if (loudness && count == 1)
+      layout->Add(dualMono, 0, wxALL, 8);
+   else
+      dualMono->Hide();
+   layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
+   dialog.SetSizerAndFit(layout);
+   target->SetFocus();
+   if (dialog.ShowModal() != wxID_OK)
+      return;
+
+   const bool perChannel = independent->GetValue();
+   const size_t groups = perChannel ? count : 1;
+   std::vector<std::unique_ptr<EBUR128>> meters;
+   std::vector<double> peak(groups), gains(groups);
+   const auto rate = clips.front()->GetRate();
+   const auto length = clips.front()->GetVisibleSampleCount();
+   if (length <= 0)
+      return;
+   for (const auto &clip : clips)
+      if (clip->GetRate() != rate || clip->GetVisibleSampleCount() != length) {
+         AudacityMessageBox(XO("Stereo clip channels must have matching lengths and sample rates."));
+         return;
+      }
+
+   if (loudness)
+      for (size_t group = 0; group < groups; ++group)
+         meters.push_back(std::make_unique<EBUR128>(rate, perChannel ? 1 : count));
+
+   constexpr size_t blockSize = 65536;
+   std::vector<std::vector<float>> buffer(count, std::vector<float>(blockSize));
+   {
+      auto progress = BasicUI::MakeProgress(XO("Analyzing clip"), {},
+         BasicUI::ProgressShowCancel);
+      for (sampleCount start = 0; start < length;) {
+         const auto size = limitSampleBufferSize(blockSize, length - start);
+         for (size_t channel = 0; channel < count; ++channel)
+            if (!clips[channel]->GetSamples(0, reinterpret_cast<samplePtr>(buffer[channel].data()),
+                  floatSample, start, size))
+               return;
+         for (size_t sample = 0; sample < size; ++sample) {
+            for (size_t channel = 0; channel < count; ++channel) {
+               const auto group = perChannel ? channel : 0;
+               if (loudness)
+                  meters[group]->ProcessSampleFromChannel(buffer[channel][sample],
+                     perChannel ? 0 : channel);
+               else
+                  peak[group] = std::max(peak[group], std::abs(double(buffer[channel][sample])));
+            }
+            if (loudness)
+               for (auto &meter : meters)
+                  meter->NextSample();
+         }
+         start += size;
+         if (progress && progress->Poll(start.as_long_long(), length.as_long_long()) !=
+               BasicUI::ProgressResult::Success)
+            return;
+      }
+   }
+
+   bool changed = false;
+   for (size_t group = 0; group < groups; ++group) {
+      if (loudness) {
+         const auto extent = meters[group]->IntegrativeLoudness();
+         const auto monoWeight = perChannel || (count == 1 && dualMono->GetValue()) ? 2.0 : 1.0;
+         if (extent > 0.0)
+            gains[group] = std::sqrt(std::pow(10.0, target->GetValue() / 10.0) /
+               (extent * monoWeight));
+      }
+      else if (peak[group] > 0.0)
+         gains[group] = std::pow(10.0, target->GetValue() / 20.0) / peak[group];
+   }
+   for (size_t channel = 0; channel < count; ++channel) {
+      const auto gain = gains[perChannel ? channel : 0];
+      if (std::isfinite(gain) && gain > 0.0 && gain != clips[channel]->GetClipGain()) {
+         clips[channel]->SetClipGain(gain);
+         changed = true;
+      }
+   }
+   if (changed) {
+      ProjectHistory::Get(project).PushState(XO("Normalized clip gain"), XO("Clip Gain"));
+      TrackPanel::Get(project).RefreshTrack(track);
+   }
+}
+
+void OnNormalizeClipPeak(const CommandContext &context) { NormalizeClipGain(context, false); }
+void OnNormalizeClipLoudness(const CommandContext &context) { NormalizeClipGain(context, true); }
+
 using namespace MenuTable;
 
 // Register menu items
@@ -719,4 +843,12 @@ AttachedItem sAttachment3{ wxT("Edit/Other/Clip"),
    Command( L"RenderClipStretching", XXO("Render Clip S&tretching"),
       OnRenderClipStretching, StretchedClipIsSelectedFlag())
 };
+AttachedItem sNormalizeClipPeak{ wxT("Edit/Other/Clip"),
+   Command(L"NormalizeClipPeak", XXO("Normalize Clip Peak..."),
+      OnNormalizeClipPeak, SomeClipIsSelectedFlag() | AudioIONotBusyFlag()) };
+
+AttachedItem sNormalizeClipLoudness{ wxT("Edit/Other/Clip"),
+   Command(L"NormalizeClipLoudness", XXO("Normalize Clip Loudness..."),
+      OnNormalizeClipLoudness, SomeClipIsSelectedFlag() | AudioIONotBusyFlag()) };
+
 }

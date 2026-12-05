@@ -45,6 +45,8 @@ public:
    double GetRate() const override;
    sampleFormat WidestEffectiveFormat() const override;
    bool HasTrivialEnvelope() const override;
+   void ApplyClipGains(size_t channel, float *samples, sampleCount start,
+      size_t length, bool backwards) const override;
    void GetEnvelopeValues(
       double* buffer, size_t bufferLen, double t0,
       bool backwards) const override;

@@ -116,6 +116,9 @@ public:
    //! @return widest effective SampleFormat in any part of the track
    virtual sampleFormat WidestEffectiveFormat() const = 0;
 
+   // Apply per-channel clip gain to playback samples, leaving raw clip reads intact.
+   virtual void ApplyClipGains(size_t, float *, sampleCount, size_t, bool) const {}
+
    //! @return whether envelope values are all unit
    virtual bool HasTrivialEnvelope() const = 0;
 

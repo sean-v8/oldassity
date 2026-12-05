@@ -143,6 +143,12 @@ bool StretchingSequence::HasTrivialEnvelope() const
    return mSequence.HasTrivialEnvelope();
 }
 
+void StretchingSequence::ApplyClipGains(size_t channel, float *samples,
+   sampleCount start, size_t length, bool backwards) const
+{
+   mSequence.ApplyClipGains(channel, samples, start, length, backwards);
+}
+
 void StretchingSequence::GetEnvelopeValues(
    double* buffer, size_t bufferLen, double t0, bool backwards) const
 {
