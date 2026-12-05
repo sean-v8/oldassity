@@ -200,6 +200,10 @@ public:
    MinMaxRMS DoGetMinMaxRMS() const override;
 
    size_t GetSpaceUsage() const override;
+   wxString GetExternalAudioPath() const override
+   {
+      return mWav ? mWav->path : wxString{};
+   }
    void SaveXML(XMLWriter &xmlFile) override;
 
 private:
@@ -369,12 +373,6 @@ SampleBlockPtr SqliteSampleBlockFactory::CreateLinked(
 TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    std::optional<double> peakTargetDb, const std::function<bool(double)> &progress)
 {
-   auto &fileIO = ProjectFileIO::Get(project);
-   if (!fileIO.EnableLinkedAudio())
-      throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
-         XO("Save the project with the .olp extension before importing a linked WAV."),
-         XO("Linked WAV")};
-
    wxFileName name{path};
    if (!name.MakeAbsolute() || !name.FileExists())
       LinkedWavError(path);
@@ -433,6 +431,12 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
 
    if (!SourceMatches(reference))
       LinkedWavError(reference.path);
+
+   auto &fileIO = ProjectFileIO::Get(project);
+   if (!fileIO.EnableLinkedAudio())
+      throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+         XO("Unable to enable linked audio for this project."),
+         XO("Linked WAV")};
 
    // One value for the file keeps the original L/R balance. The block
    // extrema were already calculated during import for waveform drawing.

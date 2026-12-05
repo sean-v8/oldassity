@@ -87,6 +87,8 @@ public:
 
    virtual size_t GetSpaceUsage() const = 0;
 
+   virtual wxString GetExternalAudioPath() const { return {}; }
+
    virtual void SaveXML(XMLWriter &xmlFile) = 0;
 
 protected:

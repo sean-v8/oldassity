@@ -17,6 +17,7 @@
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include "../../../../CommonCommandFlags.h"
+#include "../../../../Menus.h"
 #include "../../../../effects/EBUR128.h"
 #include "AudacityMessageBox.h"
 
@@ -44,6 +45,7 @@
 #include "WaveTrackAffordanceHandle.h"
 
 #include "ProjectHistory.h"
+#include "Prefs.h"
 #include "../../../../ProjectSettings.h"
 #include "SelectionState.h"
 #include "../../../../RefreshCode.h"
@@ -283,8 +285,8 @@ void WaveTrackAffordanceControls::Draw(TrackPanelDrawingContext& context, const 
                 const auto rightGain = rightClip ? rightClip->GetClipGainLabel() : leftGain;
                 if (leftGain != rightGain)
                    displayName += wxString::Format(" (L %s / R %s)",
-                      leftGain.empty() ? wxString{"0 dB"} : leftGain,
-                      rightGain.empty() ? wxString{"0 dB"} : rightGain);
+                      leftGain.empty() ? wxString{"0.00dB"} : leftGain,
+                      rightGain.empty() ? wxString{"0.00dB"} : rightGain);
                 else if (!leftGain.empty())
                    displayName += " (" + leftGain + ")";
                 if (mTextEditHelper && mEditedInterval == it)
@@ -719,160 +721,331 @@ void OnRenderClipStretching(const CommandContext& context)
    }
 }
 
-void NormalizeClipGain(const CommandContext &context, bool loudness)
+struct ClipGainJob
 {
-   auto &project = context.project;
-   auto [track, interval] = SelectedIntervalOfFocusedTrack(project);
-   if (!track)
-      return;
-
+   std::shared_ptr<WaveTrack> track;
    std::vector<std::shared_ptr<WaveClip>> clips;
-   for (size_t index = 0; index < track->NChannels(); ++index)
-      clips.push_back((*interval)->GetClip(index));
-   const auto count = clips.size();
-
-   wxDialog dialog{&GetProjectFrame(project), wxID_ANY,
-      (loudness ? XO("Normalize Clip Loudness") : XO("Normalize Clip Peak")).Translation()};
-   auto *layout = new wxBoxSizer(wxVERTICAL);
-   layout->Add(new wxStaticText(&dialog, wxID_ANY,
-      (loudness ? XO("Target loudness (LUFS)") : XO("Target peak (dBFS)")).Translation()),
-      0, wxALL, 8);
-   auto *target = new wxSpinCtrlDouble(&dialog, wxID_ANY);
-   target->SetRange(-145.0, 0.0);
-   target->SetDigits(2);
-   target->SetValue(loudness ? -23.0 : -1.0);
-   layout->Add(target, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
-   auto *independent = new wxCheckBox(&dialog, wxID_ANY,
-      XO("Normalize stereo channels independently").Translation());
-   independent->Enable(count > 1);
-   layout->Add(independent, 0, wxALL, 8);
-   auto *dualMono = new wxCheckBox(&dialog, wxID_ANY,
-      XO("Treat mono as dual mono").Translation());
-   dualMono->SetValue(true);
-   if (loudness && count == 1)
-      layout->Add(dualMono, 0, wxALL, 8);
-   else
-      dualMono->Hide();
-   layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
-   dialog.SetSizerAndFit(layout);
-   target->SetFocus();
-   if (dialog.ShowModal() != wxID_OK)
-      return;
-
-   const bool perChannel = independent->GetValue();
-   const auto targetDb = target->GetValue();
-   const bool useDualMono = dualMono->GetValue();
-   const auto trackLifetime = track->SharedPointer<WaveTrack>();
    std::vector<unsigned> revisions;
    std::vector<std::pair<double, double>> timing;
-   for (const auto &clip : clips) {
-      revisions.push_back(clip->GetAudioRevision());
-      timing.emplace_back(clip->GetPlayStartTime(), clip->GetPlayEndTime());
-   }
-   const auto stillCurrent = [&] {
-      if (trackLifetime->GetOwner().get() != &TrackList::Get(project))
+   std::vector<double> result;
+
+   bool IsCurrent(const AudacityProject &project) const
+   {
+      if (track->GetOwner().get() != &TrackList::Get(project))
          return false;
       for (size_t channel = 0; channel < clips.size(); ++channel) {
-         const auto source = trackLifetime->GetChannel(channel);
-         if (!source || clips[channel]->GetAudioRevision() != revisions[channel] ||
-             timing[channel] != std::make_pair(clips[channel]->GetPlayStartTime(),
-                clips[channel]->GetPlayEndTime()))
+         const auto source = track->GetChannel(channel);
+         const auto &clip = clips[channel];
+         if (!source || clip->GetAudioRevision() != revisions[channel] ||
+             timing[channel] != std::make_pair(clip->GetPlayStartTime(), clip->GetPlayEndTime()))
             return false;
          const auto &current = source->GetTrack().GetClips();
-         if (std::none_of(current.begin(), current.end(), [&](const auto &clip) {
-               return clip.get() == clips[channel].get();
-            }))
+         if (std::find(current.begin(), current.end(), clip) == current.end())
             return false;
       }
       return true;
-   };
-   const size_t groups = perChannel ? count : 1;
-   std::vector<std::unique_ptr<EBUR128>> meters;
-   std::vector<double> peak(groups), gains(groups);
-   const auto rate = clips.front()->GetRate();
-   const auto length = clips.front()->GetVisibleSampleCount();
-   if (length <= 0)
-      return;
-   for (const auto &clip : clips)
-      if (clip->GetRate() != rate || clip->GetVisibleSampleCount() != length) {
-         AudacityMessageBox(XO("Stereo clip channels must have matching lengths and sample rates."));
-         return;
-      }
+   }
+};
 
-   if (loudness)
-      for (size_t group = 0; group < groups; ++group)
-         meters.push_back(std::make_unique<EBUR128>(rate, perChannel ? 1 : count));
+std::vector<ClipGainJob> ClipGainSelection(AudacityProject &project)
+{
+   std::vector<ClipGainJob> jobs;
+   const auto append = [&](WaveTrack &track, WaveTrack::Interval &interval) {
+      ClipGainJob job;
+      job.track = track.SharedPointer<WaveTrack>();
+      for (size_t channel = 0; channel < track.NChannels(); ++channel) {
+         auto clip = interval.GetClip(channel);
+         if (!clip)
+            return;
+         job.revisions.push_back(clip->GetAudioRevision());
+         job.timing.emplace_back(clip->GetPlayStartTime(), clip->GetPlayEndTime());
+         job.clips.push_back(std::move(clip));
+      }
+      jobs.push_back(std::move(job));
+   };
+
+   const auto [focused, exact] = SelectedIntervalOfFocusedTrack(project);
+   if (focused)
+      append(*focused, **exact);
+
+   const auto &selection = ViewInfo::Get(project).selectedRegion;
+   for (auto track : TrackList::Get(project).Selected<WaveTrack>())
+      for (const auto &interval : track->Intervals()) {
+         if (focused == track && !jobs.empty() && interval->GetClip(0) == jobs.front().clips.front())
+            continue;
+         const auto start = selection.t0(), end = selection.t1();
+         if ((start == end ? interval->Start() <= start : interval->Start() < end) &&
+             interval->End() > start)
+            append(*track, *interval);
+      }
+   return jobs;
+}
+
+const ReservedCommandFlag &ClipGainSelectionFlag()
+{
+   static ReservedCommandFlag flag{[](const AudacityProject &project) {
+      return !ClipGainSelection(const_cast<AudacityProject &>(project)).empty();
+   }};
+   return flag;
+}
+
+void RegisterClipGainRepeat(AudacityProject &project,
+   void (*action)(const CommandContext &), const TranslatableString &label)
+{
+   auto &menu = MenuManager::Get(project);
+   menu.mRepeatClipGain = action;
+   menu.mRepeatClipGainLabel = label;
+   CommandManager::Get(project).Modify(wxT("RepeatLastEffect"), label);
+}
+
+bool ApplyFixedClipGain(AudacityProject &project, const std::vector<ClipGainJob> &jobs,
+   double gain, const TranslatableString &description)
+{
+   bool changed = false;
+   for (const auto &job : jobs)
+      for (size_t channel = 0; channel < job.clips.size(); ++channel) {
+         auto &clip = *job.clips[channel];
+         clip.SetClipGain(gain);
+         changed |= clip.GetAudioRevision() != job.revisions[channel];
+      }
+   if (changed) {
+      ProjectHistory::Get(project).PushState(description, XO("Clip Gain"));
+      TrackPanel::Get(project).Refresh(false);
+   }
+   return changed;
+}
+
+void OnClearClipGain(const CommandContext &context)
+{
+   auto &project = context.project;
+   if (ApplyFixedClipGain(project, ClipGainSelection(project), 1.0, XO("Cleared clip gain")))
+      RegisterClipGainRepeat(project, OnClearClipGain, XO("Repeat Clear Clip Gain"));
+}
+
+void SetFixedClipGain(const CommandContext &context, bool repeat)
+{
+   auto &project = context.project;
+   const auto jobs = ClipGainSelection(project);
+   if (jobs.empty())
+      return;
+   constexpr auto key = wxT("/ClipGain/ManualDb");
+   auto db = gPrefs->ReadDouble(key, 0.0);
+   if (!repeat) {
+      wxDialog dialog{&GetProjectFrame(project), wxID_ANY, XO("Set Clip Gain").Translation()};
+      auto *layout = new wxBoxSizer(wxVERTICAL);
+      auto *gain = new wxSpinCtrlDouble(&dialog, wxID_ANY, {}, wxDefaultPosition,
+         wxDefaultSize, wxSP_ARROW_KEYS, -145.0, 60.0, db, 0.01);
+      gain->SetDigits(2);
+      gain->SetName(XO("Gain (dB)").Translation());
+      layout->Add(new wxStaticText(&dialog, wxID_ANY, XO("Gain (dB)").Translation()), 0, wxALL, 8);
+      layout->Add(gain, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
+      layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
+      dialog.SetSizerAndFit(layout);
+      gain->SetFocus();
+      if (dialog.ShowModal() != wxID_OK)
+         return;
+      db = gain->GetValue();
+      gPrefs->Write(key, db);
+      gPrefs->Flush();
+   }
+   ApplyFixedClipGain(project, jobs, std::pow(10.0, db / 20.0), XO("Set clip gain"));
+   RegisterClipGainRepeat(project,
+      [](const CommandContext &next) { SetFixedClipGain(next, true); },
+      XO("Repeat Set Clip Gain"));
+}
+
+void OnSetClipGain(const CommandContext &context) { SetFixedClipGain(context, false); }
+
+void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat = false)
+{
+   auto &project = context.project;
+   auto jobs = ClipGainSelection(project);
+   if (jobs.empty())
+      return;
+   const bool hasStereo = std::any_of(jobs.begin(), jobs.end(),
+      [](const ClipGainJob &job) { return job.clips.size() > 1; });
+   const bool hasMono = std::any_of(jobs.begin(), jobs.end(),
+      [](const ClipGainJob &job) { return job.clips.size() == 1; });
+   const auto key = loudness ? wxT("/ClipGain/Loudness") : wxT("/ClipGain/Peak");
+   const wxString independentKey = wxString(key) + "Independent";
+   const auto dualMonoKey = wxT("/ClipGain/DualMono");
+
+   auto targetDb = gPrefs->ReadDouble(key, loudness ? -22.0 : -0.02);
+   auto independentChannels = gPrefs->ReadBool(independentKey, false);
+   auto useDualMono = gPrefs->ReadBool(dualMonoKey, true);
+
+   if (!repeat) {
+      wxDialog dialog{&GetProjectFrame(project), wxID_ANY,
+         (loudness ? XO("Normalize Clip Loudness") : XO("Normalize Clip Peak")).Translation()};
+      auto *layout = new wxBoxSizer(wxVERTICAL);
+      layout->Add(new wxStaticText(&dialog, wxID_ANY,
+         (loudness ? XO("Target loudness (LUFS)") : XO("Target peak (dBFS)")).Translation()),
+         0, wxALL, 8);
+      auto *target = new wxSpinCtrlDouble(&dialog, wxID_ANY);
+      target->SetRange(-145.0, 0.0);
+      target->SetDigits(2);
+      target->SetValue(targetDb);
+      layout->Add(target, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
+      auto *independent = new wxCheckBox(&dialog, wxID_ANY,
+         XO("Normalize stereo channels independently").Translation());
+      independent->Enable(hasStereo);
+      independent->SetValue(independentChannels);
+      layout->Add(independent, 0, wxALL, 8);
+      auto *dualMono = new wxCheckBox(&dialog, wxID_ANY,
+         XO("Treat mono as dual mono").Translation());
+      dualMono->SetValue(useDualMono);
+      if (loudness && hasMono)
+         layout->Add(dualMono, 0, wxALL, 8);
+      else
+         dualMono->Hide();
+      layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
+      dialog.SetSizerAndFit(layout);
+      target->SetFocus();
+      if (dialog.ShowModal() != wxID_OK)
+         return;
+
+      independentChannels = independent->GetValue();
+      targetDb = target->GetValue();
+      useDualMono = dualMono->GetValue();
+      gPrefs->Write(key, targetDb);
+      if (hasStereo)
+         gPrefs->Write(independentKey, independentChannels);
+      if (loudness && hasMono)
+         gPrefs->Write(dualMonoKey, useDualMono);
+      gPrefs->Flush();
+   }
+
+   unsigned long long total{};
+   for (const auto &job : jobs) {
+      const auto length = job.clips.front()->GetVisibleSampleCount();
+      const auto rate = job.clips.front()->GetRate();
+      if (!job.IsCurrent(project) || length <= 0)
+         return;
+      for (const auto &clip : job.clips)
+         if (clip->GetVisibleSampleCount() != length || clip->GetRate() != rate) {
+            AudacityMessageBox(XO("Stereo clip channels must have matching lengths and sample rates."));
+            return;
+         }
+      total += length.as_long_long();
+   }
+
+   auto *toolbar = OperationsToolBar::Get(project);
+   auto progress = toolbar ? toolbar->StartEffectProgress(XO("Analyzing clips"), {},
+      BasicUI::ProgressShowCancel, true) : nullptr;
+   if (!progress) {
+      AudacityMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
+      return;
+   }
+   const auto abortChanged = [&] {
+      progress.reset();
+      AudacityMessageBox(XO("A selected clip changed during analysis. No gain was applied."));
+   };
 
    constexpr size_t blockSize = 65536;
-   std::vector<std::vector<float>> buffer(count, std::vector<float>(blockSize));
-   {
-      auto *toolbar = OperationsToolBar::Get(project);
-      auto progress = toolbar ? toolbar->StartEffectProgress(XO("Analyzing clip"), {},
-         BasicUI::ProgressShowCancel, true) : nullptr;
-      if (!progress) {
-         AudacityMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
-         return;
-      }
+   unsigned long long done{};
+   for (auto &job : jobs) {
+      const auto &clips = job.clips;
+      const auto channels = clips.size();
+      const bool perChannel = independentChannels && channels > 1;
+      const size_t groups = perChannel ? channels : 1;
+      const auto rate = clips.front()->GetRate();
+      const auto length = clips.front()->GetVisibleSampleCount();
+      std::vector<std::unique_ptr<EBUR128>> meters;
+      std::vector<double> peaks(groups), multipliers(groups);
+      std::vector<std::vector<float>> buffer(channels, std::vector<float>(blockSize));
+      std::vector<double> existing;
+      for (const auto &clip : clips)
+         existing.push_back(clip->GetClipGain());
+      if (loudness)
+         for (size_t group = 0; group < groups; ++group)
+            meters.push_back(std::make_unique<EBUR128>(rate, perChannel ? 1 : channels));
+
       for (sampleCount start = 0; start < length;) {
+         if (!job.IsCurrent(project)) {
+            abortChanged();
+            return;
+         }
          const auto size = limitSampleBufferSize(blockSize, length - start);
-         for (size_t channel = 0; channel < count; ++channel)
+         for (size_t channel = 0; channel < channels; ++channel)
             if (!clips[channel]->GetSamples(0, reinterpret_cast<samplePtr>(buffer[channel].data()),
                   floatSample, start, size))
                return;
          for (size_t sample = 0; sample < size; ++sample) {
-            for (size_t channel = 0; channel < count; ++channel) {
+            for (size_t channel = 0; channel < channels; ++channel) {
                const auto group = perChannel ? channel : 0;
+               const auto value = buffer[channel][sample] * existing[channel];
                if (loudness)
-                  meters[group]->ProcessSampleFromChannel(buffer[channel][sample],
-                     perChannel ? 0 : channel);
+                  meters[group]->ProcessSampleFromChannel(value, perChannel ? 0 : channel);
                else
-                  peak[group] = std::max(peak[group], std::abs(double(buffer[channel][sample])));
+                  peaks[group] = std::max(peaks[group], std::abs(value));
             }
             if (loudness)
                for (auto &meter : meters)
                   meter->NextSample();
          }
          start += size;
-         if (progress->Poll(start.as_long_long(), length.as_long_long()) !=
-               BasicUI::ProgressResult::Success)
+         done += size;
+         if (progress->Poll(done, total) != BasicUI::ProgressResult::Success)
             return;
-         if (!stillCurrent()) {
-            progress.reset();
-            AudacityMessageBox(XO("The clip changed during analysis. No gain was applied."));
-            return;
-         }
       }
+
+      for (size_t group = 0; group < groups; ++group) {
+         if (loudness) {
+            const auto extent = meters[group]->IntegrativeLoudness();
+            const auto monoWeight = perChannel || (channels == 1 && useDualMono) ? 2.0 : 1.0;
+            if (extent > 0.0)
+               multipliers[group] = std::sqrt(std::pow(10.0, targetDb / 10.0) /
+                  (extent * monoWeight));
+         }
+         else if (peaks[group] > 0.0)
+            multipliers[group] = std::pow(10.0, targetDb / 20.0) / peaks[group];
+      }
+      for (size_t channel = 0; channel < channels; ++channel)
+         job.result.push_back(existing[channel] * multipliers[perChannel ? channel : 0]);
    }
 
+   if (std::any_of(jobs.begin(), jobs.end(),
+         [&](const auto &job) { return !job.IsCurrent(project); })) {
+      abortChanged();
+      return;
+   }
+   progress.reset();
    bool changed = false;
-   for (size_t group = 0; group < groups; ++group) {
-      if (loudness) {
-         const auto extent = meters[group]->IntegrativeLoudness();
-         const auto monoWeight = perChannel || (count == 1 && useDualMono) ? 2.0 : 1.0;
-         if (extent > 0.0)
-            gains[group] = std::sqrt(std::pow(10.0, targetDb / 10.0) /
-               (extent * monoWeight));
+   for (const auto &job : jobs)
+      for (size_t channel = 0; channel < job.clips.size(); ++channel) {
+         const auto gain = job.result[channel];
+         auto &clip = *job.clips[channel];
+         if (std::isfinite(gain) && gain > 0.0) {
+            clip.SetClipGain(gain, targetDb, loudness);
+            changed |= clip.GetAudioRevision() != job.revisions[channel];
+         }
       }
-      else if (peak[group] > 0.0)
-         gains[group] = std::pow(10.0, targetDb / 20.0) / peak[group];
-   }
-   for (size_t channel = 0; channel < count; ++channel) {
-      const auto gain = gains[perChannel ? channel : 0];
-      if (std::isfinite(gain) && gain > 0.0) {
-         clips[channel]->SetClipGain(gain, targetDb, loudness);
-         changed |= clips[channel]->GetAudioRevision() != revisions[channel];
-      }
-   }
    if (changed) {
       ProjectHistory::Get(project).PushState(XO("Normalized clip gain"), XO("Clip Gain"));
-      TrackPanel::Get(project).RefreshTrack(track);
+      TrackPanel::Get(project).Refresh(false);
    }
+   if (loudness)
+      RegisterClipGainRepeat(project,
+         [](const CommandContext &next) { NormalizeClipGain(next, true, true); },
+         XO("Repeat Normalize Clip Loudness"));
+   else
+      RegisterClipGainRepeat(project,
+         [](const CommandContext &next) { NormalizeClipGain(next, false, true); },
+         XO("Repeat Normalize Clip Peak"));
 }
 
 void OnNormalizeClipPeak(const CommandContext &context) { NormalizeClipGain(context, false); }
 void OnNormalizeClipLoudness(const CommandContext &context) { NormalizeClipGain(context, true); }
 
 using namespace MenuTable;
+
+AttachedItem sSetClipGain{ wxT("Edit/Other/Clip"),
+   Command(L"SetClipGain", XXO("Set Clip Gain..."),
+      OnSetClipGain, ClipGainSelectionFlag() | AudioIONotBusyFlag()) };
+
+AttachedItem sClearClipGain{ wxT("Edit/Other/Clip"),
+   Command(L"ClearClipGain", XXO("Clear Clip Gain"),
+      OnClearClipGain, ClipGainSelectionFlag() | AudioIONotBusyFlag()) };
 
 // Register menu items
 
@@ -892,10 +1065,10 @@ AttachedItem sAttachment3{ wxT("Edit/Other/Clip"),
 };
 AttachedItem sNormalizeClipPeak{ wxT("Edit/Other/Clip"),
    Command(L"NormalizeClipPeak", XXO("Normalize Clip Peak..."),
-      OnNormalizeClipPeak, SomeClipIsSelectedFlag() | AudioIONotBusyFlag()) };
+      OnNormalizeClipPeak, ClipGainSelectionFlag() | AudioIONotBusyFlag()) };
 
 AttachedItem sNormalizeClipLoudness{ wxT("Edit/Other/Clip"),
    Command(L"NormalizeClipLoudness", XXO("Normalize Clip Loudness..."),
-      OnNormalizeClipLoudness, SomeClipIsSelectedFlag() | AudioIONotBusyFlag()) };
+      OnNormalizeClipLoudness, ClipGainSelectionFlag() | AudioIONotBusyFlag()) };
 
 }

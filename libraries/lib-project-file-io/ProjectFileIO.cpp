@@ -835,8 +835,6 @@ bool ProjectFileIO::CheckVersion()
 
 bool ProjectFileIO::EnableLinkedAudio()
 {
-   if (IsTemporary() || !IsLinkedProjectName(mFileName))
-      return false;
    return Query(wxString::Format("PRAGMA application_id = %d",
       LinkedProjectFileID).c_str(), [](auto...) { return 0; });
 }
@@ -2229,7 +2227,11 @@ bool ProjectFileIO::UpdateSaved(const TrackList *tracks)
 bool ProjectFileIO::SaveProject(
    const FilePath &fileName, const TrackList *lastSaved)
 {
-   if (IsLinkedProjectName(mFileName) && !IsLinkedProjectName(fileName)) {
+   int64_t projectId{};
+   if (!IsLinkedProjectName(fileName) &&
+       (IsLinkedProjectName(mFileName) ||
+        (IsTemporary() && GetValue("PRAGMA main.application_id;", projectId) &&
+         projectId == LinkedProjectFileID))) {
       ShowError({}, XO("Error Saving Project"),
          XO("Save this Oldassity project with the .olp extension."), {});
       return false;
@@ -2442,7 +2444,11 @@ bool ProjectFileIO::SaveProject(
 
 bool ProjectFileIO::SaveCopy(const FilePath& fileName)
 {
-   if (IsLinkedProjectName(mFileName) && !IsLinkedProjectName(fileName)) {
+   int64_t projectId{};
+   if (!IsLinkedProjectName(fileName) &&
+       (IsLinkedProjectName(mFileName) ||
+        (IsTemporary() && GetValue("PRAGMA main.application_id;", projectId) &&
+         projectId == LinkedProjectFileID))) {
       ShowError({}, XO("Error Saving Project"),
          XO("Save the project copy with the .olp extension."), {});
       return false;

@@ -82,8 +82,8 @@ public:
       const bool right = state.GetY() >= bounds.y + bounds.height / 2;
       const int x = StereoPanX(bounds, center + (right ? stereo.right : stereo.left));
       const int centerX = StereoPanX(bounds, center);
-      const int edgeY = right ? bounds.GetBottom() - 2 : bounds.y + 2;
-      if (std::abs(state.GetX() - x) <= 6 && std::abs(state.GetY() - edgeY) <= 4 &&
+      const int edgeY = right ? bounds.GetBottom() - 4 : bounds.y + 4;
+      if (std::abs(state.GetX() - x) <= 7 && std::abs(state.GetY() - edgeY) <= 4 &&
           (std::abs(x - centerX) > 6 ||
            std::abs(state.GetY() - (bounds.y + bounds.height / 2)) > 3))
          return std::make_shared<StereoPanHandle>(track, bounds, right);
@@ -114,14 +114,16 @@ public:
       const auto center = track->GetPan();
       const auto position = std::clamp(2.0f * (event.event.GetX() - mBounds.x - 10) /
          std::max(1, mBounds.width - 20) - 1.0f, -1.0f, 1.0f);
+      const auto snapped = std::round(position * 20.0f) / 20.0f;
       if (event.event.ControlDown()) {
          const auto paired = mRight ? pan.width : -pan.width;
          const auto nearTick = std::abs(event.event.GetX() -
             StereoPanX(mBounds, center + paired)) <= 4;
-         (mRight ? pan.right : pan.left) = nearTick ? paired : position - center;
+         (mRight ? pan.right : pan.left) = nearTick ? paired : snapped - center;
       }
       else {
-         pan.width = std::min(std::abs(position - center), 1.0f - std::abs(center));
+         pan.width = std::min(std::round(std::abs(position - center) * 20.0f) / 20.0f,
+            1.0f - std::abs(center));
          pan.left = -pan.width;
          pan.right = pan.width;
       }
@@ -129,10 +131,25 @@ public:
       return RefreshCode::RefreshCell;
    }
 
-   HitTestPreview Preview(const TrackPanelMouseState &, AudacityProject *) override
+   HitTestPreview Preview(const TrackPanelMouseState &state, AudacityProject *) override
    {
+      const auto track = mTrack.lock();
+      if (!track)
+         return {};
+      const auto pan = track->GetStereoPan().value_or(WaveTrack::StereoPan{});
+      TranslatableString value;
+      if (state.state.ControlDown()) {
+         const auto position = track->GetPan() + (mRight ? pan.right : pan.left);
+         value = (mRight ? XO("Right: %ld%%") : XO("Left: %ld%%"))
+            .Format(std::lround(100 * position));
+         if (position > 0)
+            value = (mRight ? XO("Right: +%ld%%") : XO("Left: +%ld%%"))
+               .Format(std::lround(100 * position));
+      }
+      else
+         value = XO("Width: %ld%%").Format(std::lround(100 * pan.width));
       return {XO("Drag for stereo width. Ctrl+drag to pan one channel. Double-click to reset."),
-         nullptr};
+         nullptr, value};
    }
 
    Result Release(const TrackPanelMouseEvent &, AudacityProject *project, wxWindow *) override
@@ -909,9 +926,17 @@ void WaveTrackMenuTable::OnMergeStereo(wxCommandEvent &)
       return true;
    };
 
-   if(RealtimeEffectList::Get(*left).GetStatesCount() != 0 ||
-      RealtimeEffectList::Get(*right).GetStatesCount() != 0 ||
-      !checkAligned(*left, *right))
+   const bool canLink =
+      left->GetRate() == right->GetRate() &&
+      left->GetSampleFormat() == right->GetSampleFormat() &&
+      left->GetGain() == right->GetGain() &&
+      left->GetMute() == right->GetMute() &&
+      left->GetSolo() == right->GetSolo() &&
+      RealtimeEffectList::Get(*left).GetStatesCount() == 0 &&
+      RealtimeEffectList::Get(*right).GetStatesCount() == 0 &&
+      checkAligned(*left, *right) && checkAligned(*right, *left);
+
+   if (!canLink)
    {
       const auto answer = BasicUI::ShowMessageBox(
          XO(
@@ -937,28 +962,37 @@ void WaveTrackMenuTable::OnMergeStereo(wxCommandEvent &)
       (WaveChannelView::Get(*left).GetHeight() +
       WaveChannelView::Get(*right).GetHeight()) / 2;
 
-   left->SetPan(-1.0f);
-   right->SetPan(1.0f);
-   auto mix = MixAndRender(
-      TrackIterRange {
-         tracks.Any<const WaveTrack>().find(left),
-         ++tracks.Any<const WaveTrack>().find(right)
-      },
-      Mixer::WarpOptions{ tracks.GetOwner() },
-      (*first)->GetName(),
-      &WaveTrackFactory::Get(*project),
-      //use highest sample rate
-      std::max(left->GetRate(), right->GetRate()),
-      //use widest sample format
-      std::max(left->GetSampleFormat(), right->GetSampleFormat()),
-      0.0, 0.0);
+   Track *newTrack = left;
+   if (canLink) {
+      if (!tracks.MakeMultiChannelTrack(*left, 2))
+         return;
+      left->SetPan(0.0f);
+      left->SetStereoPan({});
+   }
+   else {
+      left->SetPan(-1.0f);
+      right->SetPan(1.0f);
+      auto mix = MixAndRender(
+         TrackIterRange {
+            tracks.Any<const WaveTrack>().find(left),
+            ++tracks.Any<const WaveTrack>().find(right)
+         },
+         Mixer::WarpOptions{ tracks.GetOwner() },
+         (*first)->GetName(),
+         &WaveTrackFactory::Get(*project),
+         //use highest sample rate
+         std::max(left->GetRate(), right->GetRate()),
+         //use widest sample format
+         std::max(left->GetSampleFormat(), right->GetSampleFormat()),
+         0.0, 0.0);
 
-   const auto newTrack = *mix->begin();
+      newTrack = *mix->begin();
 
-   tracks.Insert(*first, std::move(*mix));
-   tracks.Remove(*left);
-   tracks.Remove(*right);
-   
+      tracks.Insert(*first, std::move(*mix));
+      tracks.Remove(*left);
+      tracks.Remove(*right);
+   }
+
    for(const auto& channel : newTrack->Channels())
    {
       // Set NEW track heights and minimized state
@@ -1135,12 +1169,17 @@ void PanSliderDrawFunction
       const auto center = track.GetPan();
       dc->SetPen(wxPen(theTheme.Colour(clrTrackPanelText)));
       for (bool right : {false, true}) {
-         const int y = right ? bounds.GetBottom() - 2 : bounds.y + 2;
+         const int y = right ? bounds.GetBottom() - 4 : bounds.y + 4;
          const auto tick = StereoPanX(bounds, center + (right ? stereo.width : -stereo.width));
          const auto handle = StereoPanX(bounds, center + (right ? stereo.right : stereo.left));
-         dc->DrawLine(tick, y, tick, y + (right ? -5 : 5));
-         dc->DrawLine(handle - 3, y, handle + 4, y);
-         dc->DrawLine(handle - 2, y + (right ? -1 : 1), handle + 3, y + (right ? -1 : 1));
+         const int direction = right ? -1 : 1;
+         const int base = y - 3 * direction;
+         const wxPoint marker[]{{tick - 3, base}, {tick + 3, base},
+            {tick, base + 5 * direction}};
+         dc->SetBrush(wxBrush(theTheme.Colour(clrTrackPanelText)));
+         dc->DrawPolygon(3, marker);
+         dc->SetBrush(wxBrush(wxColour(135, 135, 135)));
+         dc->DrawRoundedRectangle(handle - 6, y - 3, 13, 7, 2);
       }
    }
 }
@@ -1276,26 +1315,16 @@ int NextTrackHeight(int current)
 void ApplyTrackHeight(WaveTrack &track, int height)
 {
    const auto channels = track.Channels();
-   int minimum = 0;
-   int extra = 0;
-   for (const auto &channel : channels) {
-      const auto &view = ChannelView::Get(*channel);
-      minimum += view.GetMinimizedHeight();
-      extra += std::max(0, view.GetHeight() - view.GetMinimizedHeight());
-   }
-
-   const int available = std::max(0, height - minimum);
-   const int divisor = extra ? extra : static_cast<int>(channels.size());
-   int weight = 0;
-   int allocated = 0;
+   int remainingHeight = height;
+   int remainingChannels = static_cast<int>(channels.size());
    for (const auto &channel : channels) {
       auto &view = ChannelView::Get(*channel);
-      const int channelMinimum = view.GetMinimizedHeight();
-      weight += extra ? std::max(0, view.GetHeight() - channelMinimum) : 1;
-      const int next = static_cast<long long>(available) * weight / divisor;
-      view.SetExpandedHeight(channelMinimum + next - allocated);
+      const int channelHeight = std::max(view.GetMinimizedHeight(),
+         remainingHeight / remainingChannels);
+      view.SetExpandedHeight(channelHeight);
       view.SetMinimized(false);
-      allocated = next;
+      remainingHeight -= channelHeight;
+      --remainingChannels;
    }
 }
 }

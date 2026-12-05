@@ -2,9 +2,11 @@
 
 #include "../LabelTrack.h"
 #include "../ProjectWindows.h"
+#include "../toolbars/OperationsToolBar.h"
 #include "../effects/EBUR128.h"
 #include "AudacityException.h"
 #include "AudacityMessageBox.h"
+#include "AudioIOBase.h"
 #include "BasicUI.h"
 #include "FileFormats.h"
 #include "FileNames.h"
@@ -15,6 +17,8 @@
 #include "StretchingSequence.h"
 #include "WaveTrack.h"
 #include "WaveClip.h"
+#include "SampleBlock.h"
+#include "Sequence.h"
 
 #include <wx/file.h>
 #include <wx/filename.h>
@@ -58,9 +62,9 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    auto *layout = new wxBoxSizer(wxVERTICAL);
    auto *grid = new wxFlexGridSizer(2, 8, 10);
    grid->AddGrowableCol(1);
-   const auto checkbox = [&](const TranslatableString &label) {
+   const auto checkbox = [&](const TranslatableString &label, const wxString &key) {
       auto *control = new wxCheckBox(&dialog, wxID_ANY, label.Translation());
-      control->SetValue(true);
+      control->SetValue(gPrefs->ReadBool("/StemExport/" + key, true));
       grid->Add(control, 0, wxALIGN_CENTER_VERTICAL);
       return control;
    };
@@ -78,19 +82,22 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
       return control;
    };
 
-   auto *cut = checkbox(XO("Cut at label boundaries"));
+   auto *cut = checkbox(XO("Cut at label boundaries"), "Cut");
    auto *labels = new wxChoice(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, labelNames);
    labels->SetName(XO("Label track").Translation());
    if (!labelNames.empty())
       labels->SetSelection(0);
-   cut->SetValue(!labelNames.empty());
+   if (labelNames.empty())
+      cut->SetValue(false);
    cut->Enable(!labelNames.empty());
    grid->Add(labels, 0, wxEXPAND);
-   auto *fades = checkbox(XO("Apply fades (seconds)"));
-   auto *seconds = decimal(XO("Fade duration (seconds)"), 0.0, 3600.0, 3.0);
-   auto *normalize = checkbox(XO("Normalize peaks (dBFS)"));
-   auto *peak = decimal(XO("Peak target (dBFS)"), -145.0, 0.0, -0.02);
-   auto *balance = checkbox(XO("Balance stereo pairs"));
+   auto *fades = checkbox(XO("Apply fades (seconds)"), "Fades");
+   auto *seconds = decimal(XO("Fade duration (seconds)"), 0.0, 3600.0,
+      gPrefs->ReadDouble("/StemExport/FadeSeconds", 3.0));
+   auto *normalize = checkbox(XO("Normalize peaks (dBFS)"), "Normalize");
+   auto *peak = decimal(XO("Peak target (dBFS)"), -145.0, 0.0,
+      gPrefs->ReadDouble("/StemExport/PeakDb", -0.02));
+   auto *balance = checkbox(XO("Balance stereo pairs"), "Balance");
    grid->AddSpacer(1);
    label(XO("Export location"));
    auto *location = new wxDirPickerCtrl(&dialog, wxID_ANY, directory,
@@ -99,15 +106,22 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    location->SetName(XO("Export location").Translation());
    grid->Add(location, 0, wxEXPAND);
    label(XO("Sample rate (Hz)"));
-   auto *rate = new wxSpinCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition,
-      wxDefaultSize, wxSP_ARROW_KEYS, 8000, 768000, defaultRate);
+   std::vector<int> rates(AudioIOBase::StandardRates,
+      AudioIOBase::StandardRates + AudioIOBase::NumStandardRates);
+   if (!std::binary_search(rates.begin(), rates.end(), defaultRate))
+      rates.insert(std::lower_bound(rates.begin(), rates.end(), defaultRate), defaultRate);
+   wxArrayString rateChoices;
+   for (auto value : rates)
+      rateChoices.Add(wxString::Format("%d", value));
+   auto *rate = new wxChoice(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, rateChoices);
+   rate->SetSelection(std::lower_bound(rates.begin(), rates.end(), defaultRate) - rates.begin());
    rate->SetName(XO("Sample rate (Hz)").Translation());
    grid->Add(rate, 0, wxEXPAND);
    label(XO("Sample encoding"));
    const wxString encodings[]{XO("24-bit PCM").Translation(), XO("32-bit float").Translation()};
    auto *encoding = new wxChoice(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, 2, encodings);
    encoding->SetName(XO("Sample encoding").Translation());
-   encoding->SetSelection(0);
+   encoding->SetSelection(gPrefs->ReadBool("/StemExport/Float", false) ? 1 : 0);
    grid->Add(encoding, 0, wxEXPAND);
    layout->Add(grid, 1, wxEXPAND | wxALL, 12);
    layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 12);
@@ -124,7 +138,17 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    if (dialog.ShowModal() != wxID_OK)
       return {};
    labelIndex = labels->GetSelection();
-   const auto outputRate = rate->GetValue();
+   const auto outputRate = rates[rate->GetSelection()];
+   if (!labelNames.empty())
+      gPrefs->Write("/StemExport/Cut", cut->GetValue());
+   gPrefs->Write("/StemExport/Fades", fades->GetValue());
+   gPrefs->Write("/StemExport/FadeSeconds", seconds->GetValue());
+   gPrefs->Write("/StemExport/Normalize", normalize->GetValue());
+   gPrefs->Write("/StemExport/PeakDb", peak->GetValue());
+   if (hasStereo && normalize->GetValue())
+      gPrefs->Write("/StemExport/Balance", balance->GetValue());
+   gPrefs->Write("/StemExport/Float", encoding->GetSelection() == 1);
+   gPrefs->Flush();
    return {cut->GetValue(), normalize->GetValue(),
       normalize->GetValue() && hasStereo && balance->GetValue(), peak->GetValue(),
       fades->GetValue() ? std::llround(seconds->GetValue() * outputRate) : 0,
@@ -195,9 +219,12 @@ wxString SyncText(const std::vector<Span> &spans, const wxString &alignments)
    wxString text = alignments;
    if (!text.empty() && !spans.empty())
       text += "\n~~~~~~~~~~\n\n";
-   for (size_t index = 0; index < spans.size(); ++index)
-      text += wxString::Format("s%llu cuts %lld - %lld\n",
-         static_cast<unsigned long long>(index + 1), spans[index].begin, spans[index].end);
+   if (spans.size() == 1)
+      text += wxString::Format("cuts %lld - %lld\n", spans.front().begin, spans.front().end);
+   else
+      for (size_t index = 0; index < spans.size(); ++index)
+         text += wxString::Format("s%llu cuts  %lld - %lld\n",
+            static_cast<unsigned long long>(index + 1), spans[index].begin, spans[index].end);
 
    if (spans.size() > 1) {
       text += "\nsetbreaks @ ";
@@ -238,12 +265,42 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
    if (!reference)
       return {};
 
-   wxString text;
-   for (size_t index = 1; index < tracks.size(); ++index) {
-      const auto &track = *tracks[index];
-      if (const auto origin = anchor(track); origin && *origin != *reference)
-         text += track.GetName() + wxString::Format("  %+lld\n", *origin - *reference);
+   std::vector<std::pair<wxString, Frame>> rows;
+   size_t nameWidth{};
+   int offsetWidth{};
+   for (const auto *track : tracks) {
+      if (const auto origin = anchor(*track)) {
+         wxString sources;
+         std::set<wxString> seen;
+         for (const auto &interval : track->Intervals())
+            for (size_t channel = 0; channel < track->NChannels(); ++channel)
+               if (const auto clip = interval->GetClip(channel))
+                  for (const auto &block : clip->GetSequence(0)->GetBlockArray()) {
+                     const auto path = block.sb->GetExternalAudioPath();
+                     if (!path.empty() && seen.insert(path).second) {
+                        if (!sources.empty())
+                           sources += " / ";
+                        sources += wxFileName(path).GetFullName();
+                     }
+                  }
+         if (sources.empty() && *origin == *reference)
+            continue;
+         auto name = track->GetName();
+         if (!sources.empty())
+            name = sources + "  ->  " + name;
+         name.Replace("\n", " ");
+         name.Replace("\r", " ");
+         const auto offset = *origin - *reference;
+         nameWidth = std::max(nameWidth, name.length());
+         offsetWidth = std::max(offsetWidth,
+            static_cast<int>(wxString::Format("%lld", std::abs(offset)).length()));
+         rows.emplace_back(std::move(name), offset);
+      }
    }
+   wxString text;
+   for (const auto &[name, offset] : rows)
+      text += name + wxString(' ', nameWidth - name.length() + 4) +
+         (offset < 0 ? "-" : "+") + wxString::Format("%*lld\n", offsetWidth, std::abs(offset));
    return text;
 }
 
@@ -482,9 +539,21 @@ void ExportStems(AudacityProject &project)
          }
       }
 
+      // Freeze the export inputs while the live project remains editable.
+      // Duplicates retain the same sample blocks.
+      auto sources = TrackList::Create(nullptr);
+      for (const auto *track : tracks)
+         sources->Append(std::move(*track->Duplicate()));
+      tracks.clear();
+      for (auto *track : sources->Any<WaveTrack>())
+         tracks.push_back(track);
+
       OutputFiles outputs;
-      auto progress = BasicUI::MakeProgress(XO("Exporting stems"), {},
-         BasicUI::ProgressShowCancel);
+      auto *toolbar = OperationsToolBar::Get(project);
+      auto progress = toolbar ? toolbar->StartEffectProgress(XO("Exporting stems"), {},
+         BasicUI::ProgressShowCancel, true) : nullptr;
+      if (!progress)
+         throw ExportError{XO("The Operations toolbar is busy. Try again when the current operation finishes.")};
       unsigned long long done{};
       const auto total = static_cast<unsigned long long>(outputFrames) * tracks.size() *
          (options.normalize ? 2 : 1);
