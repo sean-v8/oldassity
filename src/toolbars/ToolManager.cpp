@@ -40,6 +40,8 @@
 #include <wx/region.h>
 #include <wx/settings.h>
 #include <wx/sizer.h>
+#include <wx/log.h>
+#include <wx/stopwatch.h>
 #include <wx/sysopt.h>
 #include <wx/utils.h>
 #include <wx/window.h>
@@ -419,6 +421,7 @@ ToolManager::ToolManager( AudacityProject *parent )
 
 void ToolManager::CreateWindows()
 {
+   wxStopWatch stage;
    auto parent = mParent;
    auto &window = GetProjectFrame( *parent );
 
@@ -440,6 +443,7 @@ void ToolManager::CreateWindows()
    // Create the top and bottom docks
    mTopDock = safenew ToolDock( this, topDockParent, TopDockID );
    mBotDock = safenew ToolDock( this, &window, BotDockID );
+   wxLogMessage("Toolbar startup: dock setup took %ld ms", stage.Time());
 
    // Create all of the toolbars
    // All have the project as parent window
@@ -447,8 +451,11 @@ void ToolManager::CreateWindows()
 
    for (const auto &factory : RegisteredToolbarFactory::GetFactories()) {
       if (factory) {
+         stage.Start();
          auto bar = factory( *parent );
          if (bar) {
+            wxLogMessage("Toolbar startup: %s factory took %ld ms",
+               bar->GetSection().GET(), stage.Time());
             auto &slot = mBars[bar->GetSection()];
             if (slot) {
                // Oh no, name collision of registered toolbars
@@ -470,7 +477,9 @@ void ToolManager::CreateWindows()
    mTimer.SetOwner( this );
 
    // Process the toolbar config settings
+   stage.Start();
    ReadConfig();
+   wxLogMessage("Toolbar startup: configuration total took %ld ms", stage.Time());
 
    wxEvtHandler::AddFilter(this);
 
@@ -744,6 +753,7 @@ void ToolManager::ReadConfig()
 
    // Load and apply settings for each bar
    ForEach([&](ToolBar *bar){
+      wxStopWatch toolbarStage;
       //wxPoint Center = mParent->GetPosition() + (mParent->GetSize() * 0.33);
       //wxPoint Center(
       //   wxSystemSettings::GetMetric( wxSYS_SCREEN_X ) /2 ,
@@ -869,6 +879,8 @@ void ToolManager::ReadConfig()
          // Show or hide it
          Expose( bar->GetSection(), show[ ndx ] );
       }
+      wxLogMessage("Toolbar startup: %s creation and configuration took %ld ms",
+         ndx.GET(), toolbarStage.Time());
    });
 
    mTopDock->GetConfiguration().PostRead(topLegacy);
