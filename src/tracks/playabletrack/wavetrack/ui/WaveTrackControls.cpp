@@ -156,7 +156,16 @@ public:
       : mTrack(std::move(track)), mBounds(bounds), mRight(right)
    {}
 
-   static UIHandlePtr HitTest(const wxMouseState &state, const wxRect &cell,
+   void Enter(bool, AudacityProject *project) override
+   {
+      if (const auto track = mTrack.lock(); project && track)
+         ShowTip(*project, *track);
+   }
+
+   ~StereoPanHandle() override { mTip.Hide(); }
+
+   static UIHandlePtr HitTest(std::weak_ptr<UIHandle> &holder,
+      const wxMouseState &state, const wxRect &cell,
       const std::shared_ptr<Track> &source)
    {
       const auto track = std::dynamic_pointer_cast<WaveTrack>(source);
@@ -175,8 +184,15 @@ public:
       const int edgeY = right ? bounds.GetBottom() - 4 : bounds.y + 4;
       if (std::abs(state.GetX() - x) <= 7 && std::abs(state.GetY() - edgeY) <= 4 &&
           (std::abs(x - centerX) > 6 ||
-           std::abs(state.GetY() - (bounds.y + bounds.height / 2)) > 3))
-         return std::make_shared<StereoPanHandle>(track, bounds, right);
+           std::abs(state.GetY() - (bounds.y + bounds.height / 2)) > 3)) {
+         if (auto handle = std::static_pointer_cast<StereoPanHandle>(holder.lock());
+             handle && handle->mTrack.lock() == track &&
+             handle->mBounds == bounds && handle->mRight == right)
+            return handle;
+         auto handle = std::make_shared<StereoPanHandle>(track, bounds, right);
+         holder = handle;
+         return handle;
+      }
       return {};
    }
 
@@ -189,7 +205,7 @@ public:
       mPress = event.event.GetPosition();
       mIndependent = event.event.ControlDown() ||
          !StereoIsBalanced(mBefore.value_or(WaveTrack::StereoPan{}));
-      ShowDragTip(*project, *track);
+      ShowTip(*project, *track);
       return RefreshCode::RefreshCell;
    }
 
@@ -219,7 +235,7 @@ public:
          pan.right = pan.width;
       }
       track->SetStereoPan(pan);
-      ShowDragTip(*project, *track);
+      ShowTip(*project, *track);
       return RefreshCode::RefreshCell;
    }
 
@@ -228,7 +244,7 @@ public:
       const auto track = mTrack.lock();
       if (!track || mDragged)
          return {};
-      return {{}, nullptr, StereoPanValue(*track, mRight)};
+      return {StereoPanValue(*track, mRight), nullptr};
    }
 
    Result Release(const TrackPanelMouseEvent &, AudacityProject *project, wxWindow *) override
@@ -261,7 +277,7 @@ public:
    bool StopsOnKeystroke() override { return true; }
 
 private:
-   void ShowDragTip(AudacityProject &project, const WaveTrack &track)
+   void ShowTip(AudacityProject &project, const WaveTrack &track)
    {
       static const TranslatableStrings labels{
          XO("Width: %ld%%").Format(100L), XO("Left: %+ld%%").Format(-100L),
@@ -290,7 +306,7 @@ std::vector<UIHandlePtr> WaveTrackControls::HitTest
    const wxRect &rect = st.rect;
    auto track = FindTrack();
    if (!state.RightIsDown() && !state.MiddleIsDown())
-      if (auto width = StereoPanHandle::HitTest(state, rect, track))
+      if (auto width = StereoPanHandle::HitTest(mStereoPanHandle, state, rect, track))
          return {std::move(width)};
    if (state.ButtonIsDown(wxMOUSE_BTN_LEFT)) {
       std::vector<UIHandlePtr> results;
