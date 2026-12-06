@@ -18,6 +18,8 @@
 
 #include "../CommonCommandFlags.h"
 #include "../ProjectWindow.h"
+#include "../ProjectWindows.h"
+#include <wx/scrolbar.h>
 
 #include <algorithm>
 #include <chrono>
@@ -197,14 +199,16 @@ struct OperationsToolBar::EffectProgress final
    : BasicUI::ProgressDialog, wxEventFilter
 {
    EffectProgress(OperationsToolBar &toolbar, const TranslatableString &title,
-      const TranslatableString &message, unsigned flags, bool allowEdits)
-      : toolbar{toolbar}, title{title}, message{message}, flags{flags}, allowEdits{allowEdits}
+      const TranslatableString &message, unsigned flags, bool allowEdits,
+      bool allowScrolling)
+      : toolbar{toolbar}, title{title}, message{message}, flags{flags},
+        allowEdits{allowEdits}, allowScrolling{allowScrolling}
    {
       projectWindow = &ProjectWindow::Get(toolbar.mProject);
       toolbarWindow = wxGetTopLevelParent(&toolbar);
       // Keep Cancel reachable in the docked toolbar or its floating frame.
       // wxWidgets 3.1 can exempt only one top-level window.
-      if (!allowEdits)
+      if (!allowEdits && !allowScrolling)
          disabler = std::make_unique<wxWindowDisabler>(toolbarWindow);
       if (toolbar.mQueueDialog)
          toolbar.mQueueDialog->Enable();
@@ -238,6 +242,18 @@ struct OperationsToolBar::EffectProgress final
          return Event_Skip;
       if (window == toolbar.mCancel || window == toolbar.mStop || window == toolbar.mQueue)
          return Event_Skip;
+      if (allowScrolling) {
+         auto &project = toolbar.mProject;
+         if (type == wxEVT_MOUSEWHEEL && window == &GetProjectPanel(project))
+            return Event_Skip;
+         if (window == &ProjectWindow::Get(project).GetVerticalScrollBar() &&
+             (dynamic_cast<wxScrollEvent *>(&event) || dynamic_cast<wxMouseEvent *>(&event)))
+            return Event_Skip;
+         if (type == wxEVT_CLOSE_WINDOW && window == projectWindow) {
+            result = BasicUI::ProgressResult::Cancelled;
+            return Event_Ignore;
+         }
+      }
       if (type == wxEVT_CLOSE_WINDOW || type == wxEVT_CONTEXT_MENU ||
           event.GetEventCategory() == wxEVT_CATEGORY_USER_INPUT ||
           event.IsCommandEvent())
@@ -277,6 +293,7 @@ struct OperationsToolBar::EffectProgress final
    TranslatableString message;
    unsigned flags;
    const bool allowEdits;
+   const bool allowScrolling;
    Clock::time_point started{Clock::now()};
    Clock::time_point lastPaint{};
    double fraction{};
@@ -503,14 +520,15 @@ void OperationsToolBar::CancelQueuedRender(std::uint64_t id)
 }
 
 std::unique_ptr<BasicUI::ProgressDialog> OperationsToolBar::StartEffectProgress(
-   const TranslatableString &title, const TranslatableString &message, unsigned flags, bool allowEdits)
+   const TranslatableString &title, const TranslatableString &message, unsigned flags,
+   bool allowEdits, bool allowScrolling)
 {
-   if (mEffectProgress || !CanServiceRender() || !mStatus ||
+   if (mEffectProgress || !CanServiceRender(allowScrolling) || !mStatus ||
        (flags & BasicUI::ProgressConfirmStopOrCancel))
       return {};
 
    ToolManager::Get(mProject).Expose(ID(), true);
-   auto progress = std::make_unique<EffectProgress>(*this, title, message, flags, allowEdits);
+   auto progress = std::make_unique<EffectProgress>(*this, title, message, flags, allowEdits, allowScrolling);
    mEffectProgress = progress.get();
    UpdateDisplay();
    return progress;
@@ -595,11 +613,11 @@ void OperationsToolBar::Cancel()
    AdvanceRenderQueue();
 }
 
-bool OperationsToolBar::CanServiceRender() const
+bool OperationsToolBar::CanServiceRender(bool allowImport) const
 {
    const auto &window = ProjectWindow::Get(mProject);
    return !mEffectProgress && !window.IsBeingDeleted() && window.IsEnabled() &&
-      !mProject.mbBusyImporting;
+      (allowImport || !mProject.mbBusyImporting);
 }
 
 void OperationsToolBar::ValidateRenderSources(const Render &render)

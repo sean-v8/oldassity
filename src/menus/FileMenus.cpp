@@ -466,14 +466,23 @@ void OnImport(const CommandContext &context)
    auto resetType = finally([] { Importer::SetLastOpenType({}); });
    NewImportingSession.Write(false);
    auto &window = ProjectWindow::Get(project);
+   const auto updateImportView = [&] {
+      const auto &view = ViewInfo::Get(project);
+      const auto fit = window.GetZoomOfToFit();
+      if (fit > 0 && fit < view.GetZoom())
+         window.DoZoomFit();
+      else
+         window.FixScrollbars();
+      window.HandleResize();
+   };
    paths.Sort(FileNames::CompareNoCase);
    for (const auto &path : paths) {
       const wxFileName source(path);
       const auto extension = source.GetExt().Lower();
       FileNames::UpdateDefaultPath(FileNames::Operation::Import, source.GetPath());
       if (!reference || (extension != "wav" && extension != "rf64" && extension != "w64")) {
-         ProjectFileManager::Get(project).Import(path);
-         window.FixScrollbars();
+         if (ProjectFileManager::Get(project).Import(path))
+            updateImportView();
          continue;
       }
 
@@ -504,15 +513,11 @@ void OnImport(const CommandContext &context)
          track->OnProjectTempoChange(tempo);
 
       ProjectFileManager::Get(project).AddImportedTracks(path, {std::move(tracks)});
-      window.FixScrollbars();
+      updateImportView();
       const auto directory = wxFileName(path).GetPath();
       FileNames::UpdateDefaultPath(FileNames::Operation::Import, directory);
       gPrefs->Write(wxT("/Directories/LastLinkedWavImport"), directory);
       gPrefs->Flush();
-   }
-   if (!paths.empty()) {
-      window.DoZoomFit();
-      window.HandleResize();
    }
 }
 

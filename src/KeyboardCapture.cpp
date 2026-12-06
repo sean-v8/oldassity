@@ -210,9 +210,9 @@ public:
          // Give the capture handler first dibs at the event.
          wxWindow *handler = KeyboardCapture::GetHandler();
          auto *focus = wxWindow::FindFocus();
-         // The panel can keep native focus after keyboard capture is reset.
-         if ((!handler || wxGetTopLevelParent(handler) != wxGetTopLevelParent(focus)) &&
-             dynamic_cast<TrackPanel *>(focus))
+         // A control can leave stale capture behind in the same project.
+         // The focused track panel owns timeline and inline-edit keys.
+         if (dynamic_cast<TrackPanel *>(focus))
             handler = focus;
 
          if (handler && HandleCapture(handler, key))
