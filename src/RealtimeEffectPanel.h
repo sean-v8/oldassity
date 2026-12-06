@@ -52,6 +52,7 @@ class RealtimeEffectPanel : public wxPanel
    wxStaticText *mPreviewDetails{};
    WaveTrack *PreviewTrack() const;
    void UpdatePreviewStage();
+   void InsertPreviewPeakGain();
    std::vector<std::pair<size_t, int>> PreviewStops() const;
    void SelectPreviewAt(int y);
    size_t mPreviewResolution{256};

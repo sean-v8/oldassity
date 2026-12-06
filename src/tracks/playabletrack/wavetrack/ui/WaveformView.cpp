@@ -643,7 +643,7 @@ void DrawEnvelope(TrackPanelDrawingContext &context,
 void DrawClipWaveform(TrackPanelDrawingContext &context,
    const WaveTrack &track, const WaveChannelInterval &clip,
    const wxRect &rect, bool dB, bool muted, bool selected,
-   const TrackWaveformPreview *preview, const wxColour &accent)
+   const TrackWaveformPreview *preview)
 {
    const Envelope &envelope = clip.GetEnvelope();
    auto &dc = context.dc;
@@ -728,166 +728,160 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
          !track.GetSelected(), highlightEnvelope);
    }
 
-   WaveDisplay display(hiddenMid.width);
-
-   // For each portion separately, we will decide to draw
-   // it as min/max/rms or as individual samples.
-   std::vector<WavePortion> portions;
-   FindWavePortions(portions, rect, zoomInfo, params);
-   const unsigned nPortions = portions.size();
-
-   // Require at least 1/2 pixel per sample for drawing individual samples.
-   const double threshold1 = 0.5 * sampleRate / stretchRatio;
-   // Require at least 3 pixels per sample for drawing the draggable points.
-   const double threshold2 = 3 * sampleRate / stretchRatio;
-
-   auto &clipCache = WaveClipWaveformCache::Get(clip.GetClip());
-
-   {
-      bool showIndividualSamples = false;
-      for (unsigned ii = 0; !showIndividualSamples && ii < nPortions; ++ii) {
-         const WavePortion &portion = portions[ii];
-         showIndividualSamples =
-            !portion.inFisheye && portion.averageZoom > threshold1;
-      }
-
-      if (!showIndividualSamples) {
-         // The WaveClip class handles the details of computing the shape
-         // of the waveform.  The only way GetWaveDisplay will fail is if
-         // there's a serious error, like some of the waveform data can't
-         // be loaded.  So if the function returns false, we can just exit.
-
-         // Note that we compute the full width display even if there is a
-         // fisheye hiding part of it, because of the caching.  If the
-         // fisheye moves over the background, there is then less to do when
-         // redrawing.
-
-         if (!clipCache.GetWaveDisplay(clip,
-            display, t0, averagePixelsPerSecond))
-            return;
-      }
-   }
-
-   // TODO Add a comment to say what this loop does.
-   // Possibly make it into a subroutine.
-   for (unsigned ii = 0; ii < nPortions; ++ii) {
-      WavePortion &portion = portions[ii];
-      const bool showIndividualSamples = portion.averageZoom > threshold1;
-      const bool showPoints = portion.averageZoom > threshold2;
-      wxRect& rectPortion = portion.rect;
-      rectPortion.Intersect(mid);
-      wxASSERT(rectPortion.width >= 0);
-
-      float *useMin = 0, *useMax = 0, *useRms = 0;
-      WaveDisplay fisheyeDisplay(rectPortion.width);
-      int skipped = 0, skippedLeft = 0, skippedRight = 0;
-      if (portion.inFisheye) {
-         if (!showIndividualSamples) {
-            fisheyeDisplay.Allocate();
-            const auto numSamples = clip.GetVisibleSampleCount();
-            // Get wave display data for different magnification
-            int jj = 0;
-            for (; jj < rectPortion.width; ++jj) {
-               const double time =
-                  zoomInfo.PositionToTime(jj, -leftOffset) - playStartTime;
-               const auto sample = clip.TimeToSamples(time);
-               if (sample < 0) {
-                  ++rectPortion.x;
-                  ++skippedLeft;
-                  continue;
-               }
-               if (sample >= numSamples)
-                  break;
-               fisheyeDisplay.where[jj - skippedLeft] = sample;
-            }
-
-            skippedRight = rectPortion.width - jj;
-            skipped = skippedRight + skippedLeft;
-            rectPortion.width -= skipped;
-
-            // where needs a sentinel
-            if (jj > 0)
-               fisheyeDisplay.where[jj - skippedLeft] =
-               1 + fisheyeDisplay.where[jj - skippedLeft - 1];
-            fisheyeDisplay.width -= skipped;
-            // Get a wave display for the fisheye, uncached.
-            if (rectPortion.width > 0)
-               if (!clipCache.GetWaveDisplay(clip,
-                     fisheyeDisplay, t0, -1.0)) // ignored
-                  continue; // serious error.  just don't draw??
-            useMin = fisheyeDisplay.min;
-            useMax = fisheyeDisplay.max;
-            useRms = fisheyeDisplay.rms;
-         }
-      }
-      else {
-         const int pos = leftOffset - params.hiddenLeftOffset;
-         useMin = display.min + pos;
-         useMax = display.max + pos;
-         useRms = display.rms + pos;
-      }
-
-      leftOffset += skippedLeft;
-
-      if (rectPortion.width > 0) {
-         if (!showIndividualSamples) {
-            std::vector<double> vEnv2(rectPortion.width);
-            double *const env2 = &vEnv2[0];
-            CommonChannelView::GetEnvelopeValues(envelope, playStartTime,
-
-               // PRL: change back to make envelope evaluate only at sample
-               // times and then interpolate the display
-               0, // 1.0 / sampleRate,
-
-               env2, rectPortion.width, leftOffset, zoomInfo);
-
-            const auto clipGain = clip.GetClipGain();
-            for (auto &value : vEnv2)
-               value *= clipGain;
-
-            DrawMinMaxRMS(context, rectPortion, env2,
-               zoomMin, zoomMax,
-               dB, dBRange,
-               useMin, useMax, useRms, muted);
-         }
-         else {
-            bool highlight = false;
-#ifdef EXPERIMENTAL_TRACK_PANEL_HIGHLIGHTING
-            auto target = dynamic_cast<SampleHandle*>(context.target.get());
-            highlight = target && target->GetTrack().get() == track;
-#endif
-            DrawIndividualSamples(
-               context, leftOffset, rectPortion, zoomMin, zoomMax,
-               dB, dBRange, clip, showPoints, muted, highlight);
-         }
-      }
-
-      leftOffset += rectPortion.width + skippedRight;
-   }
-
-   const auto spp = preview ? preview->rate / averagePixelsPerSecond : 0.0;
    if (preview) {
       wxDCClipper clipper(dc, mid);
-      const auto background = artist->blankBrush.GetColour();
-      const double blend = std::clamp(spp / preview->resolution - 1.0, 0.0, 1.0);
-      if (blend > 0.0) {
-         // Fade using the theme's background, with a distinct accent at overview zoom.
-         const auto mix = [blend](int from, int to) { return static_cast<wxColour::ChannelType>(from + blend * (to - from)); };
-         dc.SetPen(wxPen{wxColour{mix(background.Red(), accent.Red()),
-            mix(background.Green(), accent.Green()), mix(background.Blue(), accent.Blue())}});
-         for (int x = mid.x; x < mid.x + mid.width; ++x) {
-            const auto first = zoomInfo.PositionToTime(x, rect.x);
-            const auto last = zoomInfo.PositionToTime(x + 1, rect.x);
-            if (last <= preview->start || first >= preview->end)
-               continue;
-            const auto [minimum, maximum] = preview->Range(clip.GetChannelIndex(), first, last);
-            const auto top = GetWaveYPos(maximum, zoomMin, zoomMax,
-               mid.height, dB, true, dBRange, true);
-            const auto bottom = GetWaveYPos(minimum, zoomMin, zoomMax,
-               mid.height, dB, true, dBRange, true);
-            dc.DrawLine(x, mid.y + top, x, mid.y + bottom + 1);
+      std::vector<float> minimum(mid.width), maximum(mid.width), rms(mid.width);
+      const std::vector<double> unity(mid.width, 1.0);
+      for (int i = 0; i < mid.width; ++i) {
+         const auto x = mid.x + i;
+         const auto range = preview->Range(clip.GetChannelIndex(),
+            zoomInfo.PositionToTime(x, rect.x), zoomInfo.PositionToTime(x + 1, rect.x));
+         minimum[i] = range.minimum;
+         maximum[i] = range.maximum;
+         rms[i] = range.Rms();
+      }
+      // The rendered summaries already contain clip gain and envelope.
+      DrawMinMaxRMS(context, mid, unity.data(), zoomMin, zoomMax, dB, dBRange,
+         minimum.data(), maximum.data(), rms.data(), muted);
+   }
+   else {
+      WaveDisplay display(hiddenMid.width);
+
+      // For each portion separately, we will decide to draw
+      // it as min/max/rms or as individual samples.
+      std::vector<WavePortion> portions;
+      FindWavePortions(portions, rect, zoomInfo, params);
+      const unsigned nPortions = portions.size();
+
+      // Require at least 1/2 pixel per sample for drawing individual samples.
+      const double threshold1 = 0.5 * sampleRate / stretchRatio;
+      // Require at least 3 pixels per sample for drawing the draggable points.
+      const double threshold2 = 3 * sampleRate / stretchRatio;
+
+      auto &clipCache = WaveClipWaveformCache::Get(clip.GetClip());
+
+      {
+         bool showIndividualSamples = false;
+         for (unsigned ii = 0; !showIndividualSamples && ii < nPortions; ++ii) {
+            const WavePortion &portion = portions[ii];
+            showIndividualSamples =
+               !portion.inFisheye && portion.averageZoom > threshold1;
+         }
+
+         if (!showIndividualSamples) {
+            // The WaveClip class handles the details of computing the shape
+            // of the waveform.  The only way GetWaveDisplay will fail is if
+            // there's a serious error, like some of the waveform data can't
+            // be loaded.  So if the function returns false, we can just exit.
+
+            // Note that we compute the full width display even if there is a
+            // fisheye hiding part of it, because of the caching.  If the
+            // fisheye moves over the background, there is then less to do when
+            // redrawing.
+
+            if (!clipCache.GetWaveDisplay(clip,
+               display, t0, averagePixelsPerSecond))
+               return;
          }
       }
+
+      // TODO Add a comment to say what this loop does.
+      // Possibly make it into a subroutine.
+      for (unsigned ii = 0; ii < nPortions; ++ii) {
+         WavePortion &portion = portions[ii];
+         const bool showIndividualSamples = portion.averageZoom > threshold1;
+         const bool showPoints = portion.averageZoom > threshold2;
+         wxRect& rectPortion = portion.rect;
+         rectPortion.Intersect(mid);
+         wxASSERT(rectPortion.width >= 0);
+
+         float *useMin = 0, *useMax = 0, *useRms = 0;
+         WaveDisplay fisheyeDisplay(rectPortion.width);
+         int skipped = 0, skippedLeft = 0, skippedRight = 0;
+         if (portion.inFisheye) {
+            if (!showIndividualSamples) {
+               fisheyeDisplay.Allocate();
+               const auto numSamples = clip.GetVisibleSampleCount();
+               // Get wave display data for different magnification
+               int jj = 0;
+               for (; jj < rectPortion.width; ++jj) {
+                  const double time =
+                     zoomInfo.PositionToTime(jj, -leftOffset) - playStartTime;
+                  const auto sample = clip.TimeToSamples(time);
+                  if (sample < 0) {
+                     ++rectPortion.x;
+                     ++skippedLeft;
+                     continue;
+                  }
+                  if (sample >= numSamples)
+                     break;
+                  fisheyeDisplay.where[jj - skippedLeft] = sample;
+               }
+
+               skippedRight = rectPortion.width - jj;
+               skipped = skippedRight + skippedLeft;
+               rectPortion.width -= skipped;
+
+               // where needs a sentinel
+               if (jj > 0)
+                  fisheyeDisplay.where[jj - skippedLeft] =
+                  1 + fisheyeDisplay.where[jj - skippedLeft - 1];
+               fisheyeDisplay.width -= skipped;
+               // Get a wave display for the fisheye, uncached.
+               if (rectPortion.width > 0)
+                  if (!clipCache.GetWaveDisplay(clip,
+                        fisheyeDisplay, t0, -1.0)) // ignored
+                     continue; // serious error.  just don't draw??
+               useMin = fisheyeDisplay.min;
+               useMax = fisheyeDisplay.max;
+               useRms = fisheyeDisplay.rms;
+            }
+         }
+         else {
+            const int pos = leftOffset - params.hiddenLeftOffset;
+            useMin = display.min + pos;
+            useMax = display.max + pos;
+            useRms = display.rms + pos;
+         }
+
+         leftOffset += skippedLeft;
+
+         if (rectPortion.width > 0) {
+            if (!showIndividualSamples) {
+               std::vector<double> vEnv2(rectPortion.width);
+               double *const env2 = &vEnv2[0];
+               CommonChannelView::GetEnvelopeValues(envelope, playStartTime,
+
+                  // PRL: change back to make envelope evaluate only at sample
+                  // times and then interpolate the display
+                  0, // 1.0 / sampleRate,
+
+                  env2, rectPortion.width, leftOffset, zoomInfo);
+
+               const auto clipGain = clip.GetClipGain();
+               for (auto &value : vEnv2)
+                  value *= clipGain;
+
+               DrawMinMaxRMS(context, rectPortion, env2,
+                  zoomMin, zoomMax,
+                  dB, dBRange,
+                  useMin, useMax, useRms, muted);
+            }
+            else {
+               bool highlight = false;
+#ifdef EXPERIMENTAL_TRACK_PANEL_HIGHLIGHTING
+               auto target = dynamic_cast<SampleHandle*>(context.target.get());
+               highlight = target && target->GetTrack().get() == track;
+#endif
+               DrawIndividualSamples(
+                  context, leftOffset, rectPortion, zoomMin, zoomMax,
+                  dB, dBRange, clip, showPoints, muted, highlight);
+            }
+         }
+
+         leftOffset += rectPortion.width + skippedRight;
+      }
+
    }
 
    const auto drawEnvelope = artist->drawEnvelope;
@@ -1007,14 +1001,12 @@ void WaveformView::DoDraw(TrackPanelDrawingContext &context, size_t channel,
 
    const auto &leader = *static_cast<const WaveTrack *>(pLeader);
    const auto *preview = TrackWaveformPreview::Find(leader);
-   const auto accent = preview ? TrackWaveformPreview::StageColor(leader,
-      TrackWaveformPreview::SelectedStage(leader)) : wxColour{};
 
    for (const auto pInterval :
       leader.GetChannel(channel)->Intervals()
    ) {
       DrawClipWaveform(context, track, *pInterval, rect,
-         dB, muted, (&pInterval->GetClip() == selectedClip), preview, accent);
+         dB, muted, (&pInterval->GetClip() == selectedClip), preview);
    }
    DrawBoldBoundaries(context, track, rect);
 
