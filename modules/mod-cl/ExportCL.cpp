@@ -13,6 +13,7 @@
 
 #include "ProjectRate.h"
 
+#include <chrono>
 #include <thread>
 
 #include <wx/app.h>
@@ -712,8 +713,7 @@ ExportResult CLExportProcessor::Process(ExportProcessorDelegate& delegate)
 
    // Wait for process to terminate
    while (process.IsActive()) {
-      using namespace std::chrono;
-      std::this_thread::sleep_for(10ms);
+      std::this_thread::sleep_for(std::chrono::milliseconds{10});
       BasicUI::Yield();
    }
 
