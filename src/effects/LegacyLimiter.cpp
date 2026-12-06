@@ -68,7 +68,7 @@ private:
    static constexpr EffectParameter RightGain{
       &LimiterSettings::rightGain, L"Input Gain Right", 0.0, 0.0, 10.0, 1 };
    static constexpr EffectParameter Threshold{
-      &LimiterSettings::threshold, L"Limit to", -3.0, -10.0, 0.0, 1 };
+      &LimiterSettings::threshold, L"Limit to", -3.0, -60.0, 0.0, 1 };
    static constexpr EffectParameter Hold{
       &LimiterSettings::hold, L"Hold", 10.0, 1.0, 50.0, 1 };
    static constexpr EffectParameter Makeup{
