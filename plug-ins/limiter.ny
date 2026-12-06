@@ -31,7 +31,7 @@ mono/Left") real "" 0 0 10
 $control GAIN-R (_ "Input Gain (dB)
 Right channel") real "" 0 0 10
 
-$control THRESH (_ "Limit to (dB)") real "" -3 -10 0
+$control THRESH (_ "Limit to (dB)") real "" -3 -60 0
 $control HOLD (_ "Hold (ms)") real "" 10 1 50
 $control MAKEUP (_ "Apply Make-up Gain") choice ((_ "No") (_ "Yes")) 0
 
