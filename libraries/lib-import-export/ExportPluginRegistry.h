@@ -93,8 +93,6 @@ public:
 
    static ExportPluginRegistry& Get();
 
-   void Initialize();
-
    ConstIterator cbegin() const noexcept { return { mPlugins.begin(), 0 }; }
    ConstIterator cend() const noexcept { return { mPlugins.end(), 0 }; } 
    ConstIterator begin() const noexcept { return cbegin(); }

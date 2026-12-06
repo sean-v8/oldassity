@@ -27,7 +27,6 @@ TranslatableString GetFFmpegVersion();
 //----------------------------------------------------------------------------
 // Attempt to load and enable/disable FFmpeg at startup
 //----------------------------------------------------------------------------
-void FFmpegStartup();
 
 bool LoadFFmpeg(bool showerror);
 
