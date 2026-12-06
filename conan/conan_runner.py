@@ -52,10 +52,7 @@ def get_conan_venv(build_dir):
 
 
 def generate_args_string(args):
-    if args.options is None:
-        return ''
-
-    return ';'.join(args.options) + ';' + get_conanfile_hash() + ';' + str(runner_version)
+    return repr((args.options, args.lib_dir, get_conanfile_hash(), runner_version))
 
 
 def migrate(args):
