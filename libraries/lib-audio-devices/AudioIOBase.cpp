@@ -149,8 +149,8 @@ void AudioIOBase::HandleDeviceChange([[maybe_unused]] bool initializing)
    const auto *recHost = recInfo ? Pa_GetHostApiInfo(recInfo->hostApi) : nullptr;
    if (initializing && playHost && recHost &&
        playHost->type == paALSA && recHost->type == paALSA) {
-      // 44.1 kHz is the existing first choice for a new project.
-      constexpr double defaultRate = 44100;
+      // Try the same rate preferred for new projects.
+      constexpr double defaultRate = 48000;
       auto playback = GetSupportedPlaybackRates(playDeviceNum, defaultRate, true);
       auto capture = GetSupportedCaptureRates(recDeviceNum, defaultRate, true);
       if (!playback.empty() && !capture.empty()) {
@@ -614,18 +614,18 @@ int AudioIOBase::GetOptimalSupportedSampleRate()
 
    auto rates = GetSupportedSampleRates();
 
-   if (make_iterator_range(rates).contains(44100))
-      return 44100;
-
    if (make_iterator_range(rates).contains(48000))
       return 48000;
+
+   if (make_iterator_range(rates).contains(44100))
+      return 44100;
 
    // if there are no supported rates, the next bit crashes. So check first,
    // and give them a "sensible" value if there are no valid values. They
    // will still get an error later, but with any luck may have changed
    // something by then. It's no worse than having an invalid default rate
    // stored in the preferences, which we don't check for
-   if (rates.empty()) return 44100;
+   if (rates.empty()) return 48000;
 
    return rates.back();
 }
