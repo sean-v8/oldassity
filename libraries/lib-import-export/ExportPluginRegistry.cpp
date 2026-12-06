@@ -18,8 +18,6 @@ ExportPluginRegistry::ExportPluginRegistryItem::ExportPluginRegistryItem(
    , mFactory{ std::move(factory) }
 {}
 
-ExportPluginRegistry::ExportPluginRegistry() = default;
-
 ExportPluginRegistry::ConstIterator& ExportPluginRegistry::ConstIterator::operator++()
 {
    ++mFormatIndex;
@@ -50,7 +48,7 @@ ExportPluginRegistry& ExportPluginRegistry::Get()
    return registry;
 }
 
-void ExportPluginRegistry::Initialize()
+ExportPluginRegistry::ExportPluginRegistry()
 {
    using namespace Registry;
    static OrderingPreferenceInitializer init{

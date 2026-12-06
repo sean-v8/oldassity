@@ -166,7 +166,6 @@ It handles initialization and termination by subclassing wxApp.
 
 #include <thread>
 
-#include "ExportPluginRegistry.h"
 #include "SettingsWX.h"
 
 #ifdef HAS_CUSTOM_URL_HANDLING
@@ -1636,7 +1635,6 @@ bool AudacityApp::InitPart2()
 #endif
 
    Importer::Get().Initialize();
-   ExportPluginRegistry::Get().Initialize();
 
    // Bug1561: delay the recovery dialog, to avoid crashes.
    CallAfter( [=] () mutable {

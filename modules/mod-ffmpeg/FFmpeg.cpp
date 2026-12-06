@@ -54,24 +54,6 @@ bool LoadFFmpeg(bool showerror)
    }
 }
 
-/** Called during Audacity start-up to try and load the ffmpeg libraries */
-void FFmpegStartup()
-{
-   bool enabled = FFmpegEnabled.Read();
-   // 'false' means that no errors should be shown whatsoever
-   if (!LoadFFmpeg(false))
-   {
-      if (enabled)
-      {
-         AudacityMessageBox(XO(
-"FFmpeg was configured in Preferences and successfully loaded before, \
-\nbut this time Audacity failed to load it at startup. \
-\n\nYou may want to go back to Preferences > Libraries and re-configure it."),
-            XO("FFmpeg startup failed"));
-      }
-   }
-}
-
 TranslatableString GetFFmpegVersion()
 {
    auto ffmpeg = FFmpegFunctions::Load();
@@ -356,9 +338,7 @@ BoolSetting FFmpegNotFoundDontShow{ L"/FFmpeg/NotFoundDontShow", false };
 
 DEFINE_VERSION_CHECK
 
-extern "C" DLL_API int ModuleDispatch(ModuleDispatchTypes type)
+extern "C" DLL_API int ModuleDispatch(ModuleDispatchTypes)
 {
-   if(type == ModuleInitialize)
-      FFmpegStartup();
    return 1;
 }
