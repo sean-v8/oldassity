@@ -1101,7 +1101,9 @@ bool ProjectFileIO::CopyTo(const FilePath &destpath,
       // Prepare the statement only once
       rc = sqlite3_prepare_v2(db,
                               "INSERT INTO outbound.sampleblocks"
-                              "  SELECT * FROM main.sampleblocks"
+                              "  SELECT blockid, sampleformat, summin, summax, sumrms,"
+                              "  CASE WHEN typeof(samples) = 'text' THEN X'' ELSE summary256 END,"
+                              "  summary64k, samples FROM main.sampleblocks"
                               "  WHERE blockid = ?;",
                               -1,
                               &stmt,

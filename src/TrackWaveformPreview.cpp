@@ -99,6 +99,13 @@ bool TrackWaveformPreview::IsStale(const WaveTrack &track) const
    return Signature(track) != signature;
 }
 
+void TrackWaveformPreview::Clear(WaveTrack &track)
+{
+   const auto [cache, project] = GetCache(track);
+   if (cache && cache->entries.erase(track.GetId()))
+      TrackPanel::Get(*project).RefreshTrack(&track);
+}
+
 void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
 {
    auto [cache, project] = GetCache(track);

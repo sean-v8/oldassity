@@ -9,6 +9,8 @@ Paul Licameli -- split from SampleBlock.cpp and SampleBlock.h
 **********************************************************************/
 
 #include <float.h>
+#include <array>
+#include <cmath>
 #include <sqlite3.h>
 
 #include "BasicUI.h"
@@ -143,7 +145,53 @@ public:
       return length;
    }
 
+   void ReadFineSummary(const WavReference &reference, size_t blockSize,
+      size_t first, size_t count, float *dest)
+   {
+      std::lock_guard lock{mSummaryMutex};
+      if (!SourceMatches(reference))
+         LinkedWavError(reference.path);
+      auto &cached = mFineSummary.at(reference.channel);
+      if (cached.start != reference.start || cached.samples != blockSize) {
+         constexpr size_t bucketSize = 256;
+         std::vector<float> samples(blockSize);
+         Read(reference, blockSize, 0, blockSize,
+            reinterpret_cast<samplePtr>(samples.data()), floatSample);
+         std::vector<std::array<float, 3>> peaks;
+         peaks.reserve((blockSize + bucketSize - 1) / bucketSize);
+         for (size_t start = 0; start < blockSize; start += bucketSize) {
+            const auto end = std::min(start + bucketSize, blockSize);
+            float minimum = samples[start], maximum = samples[start];
+            float squares = minimum * minimum;
+            for (size_t i = start + 1; i < end; ++i) {
+               const float value = samples[i];
+               minimum = std::min(minimum, value);
+               maximum = std::max(maximum, value);
+               squares += value * value;
+            }
+            peaks.push_back({minimum, maximum, std::sqrt(squares / (end - start))});
+         }
+         cached = {reference.start, blockSize, std::move(peaks)};
+      }
+
+      for (size_t i = 0; i < count; ++i) {
+         const auto frame = first + i;
+         const auto peak = frame < cached.peaks.size()
+            ? cached.peaks[frame] : std::array<float, 3>{FLT_MAX, -FLT_MAX, 0.0f};
+         std::copy(peak.begin(), peak.end(), dest + i * peak.size());
+      }
+   }
+
 private:
+   struct FineSummary
+   {
+      long long start{-1};
+      size_t samples{};
+      std::vector<std::array<float, 3>> peaks;
+   };
+   std::mutex mSummaryMutex;
+   std::array<FineSummary, 2> mFineSummary;
+
    std::mutex mMutex;
    std::optional<LinkedWavReader> mReader;
    std::vector<float> mBuffer;
@@ -219,7 +267,8 @@ private:
                   sqlite3_stmt *stmt,
                   sampleFormat srcformat,
                   size_t srcoffset,
-                  size_t srcbytes);
+                  size_t srcbytes,
+                  bool *empty = nullptr);
 
    enum {
       fields = 3, /* min, max, rms */
@@ -718,12 +767,15 @@ bool SqliteSampleBlock::GetSummary(float *dest,
          auto stmt = Conn()->Prepare(id, sql);
          // Note GetBlob returns a size_t, not a bool
          // REVIEW: An error in GetBlob() will throw an exception.
+         bool empty{};
          GetBlob(dest,
                      floatSample,
                      stmt,
                      floatSample,
                      frameoffset * fields * SAMPLE_SIZE(floatSample),
-                     numframes * fields * SAMPLE_SIZE(floatSample));
+                     numframes * fields * SAMPLE_SIZE(floatSample), &empty);
+         if (empty && mWav && id == DBConnection::GetSummary256)
+            mWavSource->ReadFineSummary(*mWav, mSampleCount, frameoffset, numframes, dest);
          return true;
       }
       catch ( const AudacityException & ) {
@@ -819,7 +871,8 @@ size_t SqliteSampleBlock::GetBlob(void *dest,
                                   sqlite3_stmt *stmt,
                                   sampleFormat srcformat,
                                   size_t srcoffset,
-                                  size_t srcbytes)
+                                  size_t srcbytes,
+                                  bool *empty)
 {
    auto db = DB();
 
@@ -873,6 +926,8 @@ size_t SqliteSampleBlock::GetBlob(void *dest,
    // Retrieve returned data
    samplePtr src = (samplePtr) sqlite3_column_blob(stmt, 0);
    size_t blobbytes = (size_t) sqlite3_column_bytes(stmt, 0);
+   if (empty)
+      *empty = blobbytes == 0;
 
    srcoffset = std::min(srcoffset, blobbytes);
    minbytes = std::min(srcbytes, blobbytes - srcoffset);
@@ -918,11 +973,12 @@ size_t SqliteSampleBlock::GetBlob(void *dest,
     */
    wxASSERT(destformat == floatSample || destformat == srcformat);
 
-   CopySamples(src + srcoffset,
-               srcformat,
-               (samplePtr) dest,
-               destformat,
-               minbytes / SAMPLE_SIZE(srcformat));
+   if (minbytes)
+      CopySamples(src + srcoffset,
+                  srcformat,
+                  (samplePtr) dest,
+                  destformat,
+                  minbytes / SAMPLE_SIZE(srcformat));
 
    dest = ((samplePtr) dest) + minbytes;
 
@@ -1060,11 +1116,13 @@ void SqliteSampleBlock::Commit(Sizes sizes)
    else
       samplesResult = sqlite3_bind_blob(stmt, 7, mSamples.get(), mSampleBytes, SQLITE_STATIC);
 
+   const auto fineResult = mWav ? sqlite3_bind_zeroblob(stmt, 5, 0)
+      : sqlite3_bind_blob(stmt, 5, mSummary256.get(), mSummary256Bytes, SQLITE_STATIC);
    if (sqlite3_bind_int(stmt, 1, static_cast<int>(mSampleFormat)) ||
        sqlite3_bind_double(stmt, 2, mSumMin) ||
        sqlite3_bind_double(stmt, 3, mSumMax) ||
        sqlite3_bind_double(stmt, 4, mSumRms) ||
-       sqlite3_bind_blob(stmt, 5, mSummary256.get(), mSummary256Bytes, SQLITE_STATIC) ||
+       fineResult != SQLITE_OK ||
        sqlite3_bind_blob(stmt, 6, mSummary64k.get(), mSummary64kBytes, SQLITE_STATIC) ||
        samplesResult != SQLITE_OK)
    {
