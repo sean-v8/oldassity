@@ -470,11 +470,20 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
    int offsetWidth{};
    for (const auto *track : tracks) {
       if (const auto origin = anchor(*track)) {
+         std::set<wxString> sourceNames;
+         for (const auto &path : LinkedSources(*track))
+            sourceNames.insert(wxFileName(path).GetFullName());
+         for (const auto channel : track->Channels())
+            for (const auto &clip : channel->GetTrack().GetClips()) {
+               const auto &name = clip->GetSequence(0)->GetImportedFileName();
+               if (!name.empty())
+                  sourceNames.insert(name);
+            }
          wxString sources;
-         for (const auto &path : LinkedSources(*track)) {
+         for (const auto &name : sourceNames) {
             if (!sources.empty())
                sources += " / ";
-            sources += wxFileName(path).GetFullName();
+            sources += name;
          }
          if (sources.empty() && *origin == *reference)
             continue;

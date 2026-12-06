@@ -14,6 +14,7 @@
 
 #include <vector>
 #include <functional>
+#include <wx/string.h>
 
 #include "SampleFormat.h"
 #include "XMLTagHandler.h"
@@ -208,6 +209,10 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
    // These return a nonnegative number of samples meant to size a memory buffer
    size_t GetBestBlockSize(sampleCount start) const;
    size_t GetMaxBlockSize() const;
+
+   // Import provenance for reports. This name never resolves an audio file.
+   const wxString &GetImportedFileName() const { return mImportedFileName; }
+   void SetImportedFileName(const wxString &name) { mImportedFileName = name; }
    size_t GetIdealBlockSize() const;
 
    //
@@ -237,6 +242,7 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
 
    BlockArray    mBlock;
    SampleFormats  mSampleFormats;
+   wxString mImportedFileName;
 
    // Not size_t!  May need to be large:
    sampleCount   mNumSamples{ 0 };
