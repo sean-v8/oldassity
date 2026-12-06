@@ -13,6 +13,8 @@ Paul Licameli -- split from ProjectFileIO.cpp
 
 #include "sqlite3.h"
 
+#include <chrono>
+
 #include <wx/string.h>
 
 #include "AudacityLogger.h"
@@ -266,8 +268,7 @@ bool DBConnection::Close()
       // Wait for the checkpoints to end
       while (mCheckpointPending || mCheckpointActive)
       {
-         using namespace std::chrono;
-         std::this_thread::sleep_for(50ms);
+         std::this_thread::sleep_for(std::chrono::milliseconds{50});
          pd->Pulse();
       }
    }
@@ -508,7 +509,6 @@ void DBConnection::CheckpointThread(sqlite3 *db, const FilePath &fileName)
 
       // And kick off the checkpoint. This may not checkpoint ALL frames
       // in the WAL.  They'll be gotten the next time around.
-      using namespace std::chrono;
       do {
          rc = giveUp ? SQLITE_OK :
             sqlite3_wal_checkpoint_v2(
@@ -517,7 +517,7 @@ void DBConnection::CheckpointThread(sqlite3 *db, const FilePath &fileName)
       // Contentions for an exclusive lock on the database are possible,
       // even while the main thread is merely drawing the tracks, which
       // may perform reads
-      while (rc == SQLITE_BUSY && (std::this_thread::sleep_for(1ms), true));
+      while (rc == SQLITE_BUSY && (std::this_thread::sleep_for(std::chrono::milliseconds{1}), true));
 
       // Reset
       mCheckpointActive = false;
