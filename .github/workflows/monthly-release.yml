@@ -1,0 +1,96 @@
+name: Monthly release
+
+on:
+  schedule:
+    - cron: '0 0 1 * *'
+      timezone: America/New_York
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a prerelease instead of only building an artifact
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monthly-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk2.0-dev libasound2-dev libjack-jackd2-dev uuid-dev libmpg123-dev
+          python -m pip install 'conan>=2,<3'
+      - name: Build and package Oldassity
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -Daudacity_has_updates_check=OFF -Daudacity_use_libmpg123=system
+          cmake --build build --parallel 2
+          cpack --config build/CPackConfig.cmake
+          shopt -s nullglob
+          packages=(build/package/*.AppImage)
+          if (( ${#packages[@]} != 1 )); then
+            echo "Expected exactly one AppImage"
+            exit 1
+          fi
+          mkdir release
+          cp "${packages[0]}" release/Oldassity-Linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oldassity-linux-x86_64
+          path: release/Oldassity-Linux-x86_64.AppImage
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.publish)
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: oldassity-linux-x86_64
+      - name: Publish the calendar prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          created=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          tag=$(TZ=America/New_York date -d "$created" +%y.%m)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+
+          # Create the tag against the commit that produced the artifact.
+          # If it already exists, publish only when it points to that commit.
+          existing=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          if [[ -z "$existing" ]]; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          tagged_commit=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+          if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag already points to $tagged_commit."
+            exit 1
+          fi
+          sha256sum Oldassity-Linux-x86_64.AppImage > SHA256SUMS
+          gh release create "$tag" Oldassity-Linux-x86_64.AppImage SHA256SUMS \
+            --verify-tag --title "Oldassity $tag" --generate-notes --prerelease --latest=false
