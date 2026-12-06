@@ -48,7 +48,7 @@ void FileNames::InitializePathList()
    const auto portablePrefix = wxPathOnly(wxPathOnly(programPath));
 
    // Make sure install prefix is set so wxStandardPath resolves paths properly
-   if (wxDirExists(portablePrefix + L"/share/audacity")) {
+   if (wxDirExists(portablePrefix + L"/share/" wxT(AUDACITY_NAME))) {
       // use prefix relative to executable location to make Audacity portable
       standardPaths.SetInstallPrefix(portablePrefix);
    } else {
@@ -91,7 +91,7 @@ void FileNames::InitializePathList()
 
    FileNames::AddUniquePathToPathList(progPath, audacityPathList);
    // Add the path to modules:
-   FileNames::AddUniquePathToPathList(progPath + L"/lib/audacity", audacityPathList);
+   FileNames::AddUniquePathToPathList(progPath + L"/lib/" wxT(AUDACITY_NAME), audacityPathList);
 
 #if !defined(__WXMSW__)
    // On Unix systems, the common directory structure is
@@ -101,7 +101,7 @@ void FileNames::InitializePathList()
 
    if (!progParentPath.IsEmpty())
    {
-      FileNames::AddUniquePathToPathList(progParentPath + L"/lib/audacity", audacityPathList);
+      FileNames::AddUniquePathToPathList(progParentPath + L"/lib/" wxT(AUDACITY_NAME), audacityPathList);
       FileNames::AddUniquePathToPathList(progParentPath + L"/lib", audacityPathList);
    }
 

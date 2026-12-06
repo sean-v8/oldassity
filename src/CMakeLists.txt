@@ -1261,6 +1261,7 @@ else()
    # (Don't use generator expressions since it will leave null/empty
    # entries in the list.)
    set( MIMETYPES
+      application/x-oldassity-project
       application/x-audacity-project
       application/x-audacity-project+sqlite3
       audio/basic
@@ -1469,10 +1470,17 @@ else()
                RUNTIME
                RESOURCE DESTINATION "${_PKGDATA}" )
 
-      install( DIRECTORY "${_DEST}/${_LIBDIR}/"
-               DESTINATION "${_LIBDIR}"
-               USE_SOURCE_PERMISSIONS
-               FILES_MATCHING PATTERN "*.so*" )
+      if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
+         install( DIRECTORY "${_DEST}/${_PKGLIB}/"
+                  DESTINATION "${_PKGLIB}"
+                  USE_SOURCE_PERMISSIONS
+                  FILES_MATCHING PATTERN "*.so*" )
+      else()
+         install( DIRECTORY "${_DEST}/${_LIBDIR}/"
+                  DESTINATION "${_LIBDIR}"
+                  USE_SOURCE_PERMISSIONS
+                  FILES_MATCHING PATTERN "*.so*" )
+      endif()
 
       install( FILES "${_INTDIR}/audacity.desktop"
                DESTINATION "${_DATADIR}/applications"
@@ -1483,8 +1491,13 @@ else()
          install( PROGRAMS "${topdir}/scripts/sync-oldassity-preferences"
                   DESTINATION "${CMAKE_INSTALL_BINDIR}" )
       endif()
-      install( FILES "${_SRCDIR}/audacity.xml"
-               DESTINATION "${_DATADIR}/mime/packages" )
+      if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
+         install( FILES "${_SRCDIR}/oldassity.xml"
+                  DESTINATION "${_DATADIR}/mime/packages" )
+      else()
+         install( FILES "${_SRCDIR}/audacity.xml"
+                  DESTINATION "${_DATADIR}/mime/packages" )
+      endif()
 
       if( ${_OPT}has_crashreports )
          if( ${_OPT}crashreport_backend STREQUAL "crashpad" )
