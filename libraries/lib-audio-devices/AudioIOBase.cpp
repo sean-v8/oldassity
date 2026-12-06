@@ -142,9 +142,16 @@ void AudioIOBase::HandleDeviceChange()
    // cache playback/capture rates
    wxStopWatch rateProbe;
    mCachedPlaybackRates = GetSupportedPlaybackRates(playDeviceNum);
+   const auto playbackTime = rateProbe.Time();
+   rateProbe.Start();
    mCachedCaptureRates = GetSupportedCaptureRates(recDeviceNum);
+   const auto captureTime = rateProbe.Time();
    mCachedSampleRates = CommonSampleRates(mCachedPlaybackRates, mCachedCaptureRates);
-   wxLogMessage("Audio initialization: device sample-rate probes took %ld ms", rateProbe.Time());
+   const auto *playInfo = Pa_GetDeviceInfo(playDeviceNum);
+   const auto *recInfo = Pa_GetDeviceInfo(recDeviceNum);
+   wxLogMessage("Audio initialization: playback rates (%s) took %ld ms, capture rates (%s) took %ld ms",
+                playInfo ? HostName(playInfo) : wxString("no device"), playbackTime,
+                recInfo ? HostName(recInfo) : wxString("no device"), captureTime);
    mCachedPlaybackIndex = playDeviceNum;
    mCachedCaptureIndex = recDeviceNum;
    mCachedBestRateIn = 0.0;
@@ -443,8 +450,9 @@ std::vector<long> AudioIOBase::GetSupportedPlaybackRates(int devIndex, double ra
       if (!(isDirectSound && RatesToTry[i] > 200000)){
          if (Pa_IsFormatSupported(NULL, &pars, RatesToTry[i]) == 0)
             supported.push_back(RatesToTry[i]);
-         Pa_Sleep( 10 );// There are ALSA drivers that don't like being probed
-         // too quickly.
+         // Some ALSA drivers need a pause between format queries.
+         if (hostInfo && hostInfo->type == paALSA)
+            Pa_Sleep(10);
       }
    }
 
@@ -512,8 +520,9 @@ std::vector<long> AudioIOBase::GetSupportedCaptureRates(int devIndex, double rat
       {
          if (Pa_IsFormatSupported(&pars, NULL, RatesToTry[i]) == 0)
             supported.push_back(RatesToTry[i]);
-         Pa_Sleep( 10 );// There are ALSA drivers that don't like being probed
-         // too quickly.
+         // Some ALSA drivers need a pause between format queries.
+         if (hostInfo && hostInfo->type == paALSA)
+            Pa_Sleep(10);
       }
    }
 
