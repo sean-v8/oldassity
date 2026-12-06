@@ -37,6 +37,7 @@
 #include <math.h>
 
 #include <wx/filefn.h>
+#include <wx/filename.h>
 #include <wx/ffile.h>
 #include <wx/log.h>
 
@@ -64,6 +65,7 @@ Sequence::Sequence(
    const Sequence &orig, const SampleBlockFactoryPtr &pFactory)
 :  mpFactory(pFactory),
    mSampleFormats{ orig.mSampleFormats },
+   mImportedFileName(orig.mImportedFileName),
    mMinSamples(orig.mMinSamples),
    mMaxSamples(orig.mMaxSamples)
 {
@@ -391,6 +393,7 @@ std::unique_ptr<Sequence> Sequence::Copy( const SampleBlockFactoryPtr &pFactory,
 {
    // Make a new Sequence object for the specified factory:
    auto dest = std::make_unique<Sequence>(pFactory, mSampleFormats);
+   dest->mImportedFileName = mImportedFileName;
    if (s0 >= s1 || s0 >= mNumSamples || s1 < 0) {
       return dest;
    }
@@ -848,6 +851,12 @@ bool Sequence::HandleXMLTag(const std::string_view& tag, const AttributesList &a
          }
       }
 
+      if (mImportedFileName.empty()) {
+         // Older projects can recover the name while a linked block remains.
+         const auto path = wb.sb->GetExternalAudioPath();
+         if (!path.empty())
+            mImportedFileName = wxFileName(path).GetFullName();
+      }
       mBlock.push_back(wb);
 
       return true;
@@ -885,6 +894,10 @@ bool Sequence::HandleXMLTag(const std::string_view& tag, const AttributesList &a
 
             // nValue is now safe for size_t
             mMaxSamples = nValue;
+         }
+         else if (attr == "importedFilename")
+         {
+            mImportedFileName = value.ToWString();
          }
          else if (attr == "sampleformat")
          {
@@ -998,6 +1011,8 @@ void Sequence::WriteXML(XMLWriter &xmlFile) const
    unsigned int b;
 
    xmlFile.StartTag(wxT("sequence"));
+   if (!mImportedFileName.empty())
+      xmlFile.WriteAttr(wxT("importedFilename"), mImportedFileName);
 
    xmlFile.WriteAttr(wxT("maxsamples"), mMaxSamples);
    xmlFile.WriteAttr(wxT("sampleformat"),

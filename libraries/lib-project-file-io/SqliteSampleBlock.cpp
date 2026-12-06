@@ -452,6 +452,9 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    if (clips.size() != static_cast<size_t>(reader.info.channels))
       THROW_INCONSISTENCY_EXCEPTION;
 
+   for (auto *clip : clips)
+      clip->GetSequence(0)->SetImportedFileName(name.GetFullName());
+
    const auto chunkSize = clips.front()->GetSequence(0)->GetMaxBlockSize();
    std::vector<float> interleaved(chunkSize * clips.size());
    std::vector<float> mono(chunkSize);
