@@ -28,7 +28,7 @@ public:
    bool IsRunning() const { return mRender || mEffectProgress || !mRenderQueue.empty(); }
    std::unique_ptr<BasicUI::ProgressDialog> StartEffectProgress(
       const TranslatableString &title, const TranslatableString &message,
-      unsigned flags, bool allowEdits = false);
+      unsigned flags, bool allowEdits = false, bool allowScrolling = false);
    void Cancel();
 
    bool ShownByDefault() const override { return false; }
@@ -45,7 +45,7 @@ public:
 private:
    void OnTimer(wxTimerEvent &);
    void UpdateDisplay();
-   bool CanServiceRender() const;
+   bool CanServiceRender(bool allowImport = false) const;
    void StartNextRender();
    void AdvanceRenderQueue();
 

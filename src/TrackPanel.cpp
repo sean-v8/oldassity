@@ -732,6 +732,12 @@ void TrackPanel::OnMouseEvent(wxMouseEvent & event)
    if (event.ButtonDown() || event.ButtonDClick()) {
       const auto cell = FindCell(event.m_x, event.m_y).pCell;
       mResizeEdgeClick = dynamic_cast<TrackPanelResizerCell *>(cell.get()) != nullptr;
+
+      // Restore native focus even if the waveform's click handle declines
+      // the click, for example while a render is active.
+      if ((event.LeftDown() || event.LeftDClick()) &&
+          dynamic_cast<ChannelView *>(cell.get()) && !HasFocus())
+         SetFocusIgnoringChildren();
    }
 
    if (event.ButtonUp() && !std::exchange(mResizeEdgeClick, false)) {

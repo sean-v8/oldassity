@@ -1311,7 +1311,12 @@ public:
       {
          wxFileName ff( mImportFileHandle->GetFilename() );
          auto title = XO("Importing %s").Format(  mImportFileHandle->GetFileDescription() );
-         mProgressDialog = BasicUI::MakeProgress(title, Verbatim(ff.GetFullName()));
+         if (AudacityProject *project = mProject)
+            if (auto *toolbar = OperationsToolBar::Get(*project))
+               mProgressDialog = toolbar->StartEffectProgress(title, Verbatim(ff.GetFullName()),
+                  BasicUI::ProgressShowStop | BasicUI::ProgressShowCancel, false, true);
+         if (!mProgressDialog)
+            mProgressDialog = BasicUI::MakeProgress(title, Verbatim(ff.GetFullName()));
       }
       auto result = mProgressDialog->Poll(progress * ProgressSteps, ProgressSteps);
       if(result == BasicUI::ProgressResult::Cancelled)
