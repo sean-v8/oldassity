@@ -9,6 +9,7 @@
 		<dict>
 			<key>CFBundleTypeExtensions</key>
 			<array>
+				<string>olp</string>
 				<string>aup3</string>
 				<string>aup</string>
 			</array>
@@ -16,19 +17,20 @@
 			<string>AudacityProject.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
+				<string>application/x-oldassity-project</string>
 				<string>application/x-audacity-project</string>
 				<string>application/x-audacity-project+sqlite3</string>
 			</array>
 			<key>CFBundleTypeName</key>
-			<string>Audacity Project</string>
+			<string>Oldassity Project</string>
 			<key>CFBundleTypeOSTypes</key>
 			<array>
 				<string>auDp</string>
 			</array>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
-			<key>LSIsAppleDefaultForType</key>
-			<true/>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
 		</dict>
 		<dict>
 			<key>CFBundleTypeExtensions</key>
@@ -207,17 +209,17 @@
 	<key>CFBundleExecutable</key>
 	<string>Wrapper</string>
 	<key>CFBundleGetInfoString</key>
-	<string>Audacity version ${AUDACITY_INFO_VERSION}</string>
+	<string>Oldassity version ${AUDACITY_INFO_VERSION}</string>
 	<key>CFBundleIconFile</key>
 	<string>Audacity.icns</string>
 	<key>CFBundleIdentifier</key>
-	<string>org.audacityteam.audacity</string>
+	<string>io.github.sean-v8.oldassity</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleLongVersionString</key>
 	<string>Version ${AUDACITY_INFO_VERSION}</string>
 	<key>CFBundleName</key>
-	<string>Audacity</string>
+	<string>Oldassity</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -233,19 +235,19 @@
    <key>NSRequiresAquaSystemAppearance</key>
    <true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Audacity version ${AUDACITY_INFO_VERSION}</string>
+	<string>Oldassity version ${AUDACITY_INFO_VERSION}</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Audacity requires access to the microphone only if you intend to record from it.</string>
+	<string>Oldassity requires access to the microphone only if you intend to record from it.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>Audacity</string>
+			<string>Oldassity</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>audacity</string>
+				<string>oldassity</string>
 			</array>
 		</dict>
 	</array>

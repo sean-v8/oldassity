@@ -1725,7 +1725,7 @@ bool AudacityApp::InitPart2()
    bool permsReset = false;
    gPrefs->Read(wxT("/MicrophonePermissionsReset"), &permsReset, false);
    if (!permsReset) {
-      system("tccutil reset Microphone org.audacityteam.audacity");
+      system("tccutil reset Microphone io.github.sean-v8.oldassity");
       gPrefs->Write(wxT("/MicrophonePermissionsReset"), true);
    }
 #endif
@@ -2642,14 +2642,14 @@ void AudacityApp::AssociateFileTypes()
 
       if (!root_key.empty())
       {
-         associateFileTypes = wxT("Audacity.Project"); // Finally set value for the key
+         associateFileTypes = wxT("Oldassity.Project"); // Finally set value for the key
       }
 
       return root_key;
    };
 
    // Check for legacy and UP types
-   if (IsDefined(wxT(".aup3")) && IsDefined(wxT(".aup")) && IsDefined(wxT("Audacity.Project")))
+   if (IsDefined(wxT(".olp")) && IsDefined(wxT("Oldassity.Project")))
    {
       // Already defined, so bail
       return;
@@ -2659,8 +2659,8 @@ void AudacityApp::AssociateFileTypes()
    int wantAssoc =
       AudacityMessageBox(
          XO(
-"Audacity project (.aup3) files are not currently \nassociated with Audacity. \n\nAssociate them, so they open on double-click?"),
-         XO("Audacity Project Files"),
+"Oldassity project (.olp) files are not currently \nassociated with Oldassity. \n\nAssociate them, so they open on double-click?"),
+         XO("Oldassity Project Files"),
          wxYES_NO | wxICON_QUESTION);
 
    if (wantAssoc == wxNO)
@@ -2677,37 +2677,35 @@ void AudacityApp::AssociateFileTypes()
 
    wxString root_key;
 
-   root_key = DefineType(wxT(".aup3"));
+   root_key = DefineType(wxT(".olp"));
    if (root_key.empty())
    {
       //v Warn that we can't set keys. Ask whether to set pref for no retry?
    }
    else
    {
-      DefineType(wxT(".aup"));
-
-      associateFileTypes = wxT("Audacity.Project"); // Finally set value for .AUP key
-      associateFileTypes.SetName(root_key + wxT("Audacity.Project"));
+      associateFileTypes = wxT("Oldassity.Project"); // Finally set value for .AUP key
+      associateFileTypes.SetName(root_key + wxT("Oldassity.Project"));
       if (!associateFileTypes.Exists())
       {
          associateFileTypes.Create(true);
-         associateFileTypes = wxT("Audacity Project File");
+         associateFileTypes = wxT("Oldassity Project File");
       }
 
-      associateFileTypes.SetName(root_key + wxT("Audacity.Project\\shell"));
+      associateFileTypes.SetName(root_key + wxT("Oldassity.Project\\shell"));
       if (!associateFileTypes.Exists())
       {
          associateFileTypes.Create(true);
          associateFileTypes = wxT("");
       }
 
-      associateFileTypes.SetName(root_key + wxT("Audacity.Project\\shell\\open"));
+      associateFileTypes.SetName(root_key + wxT("Oldassity.Project\\shell\\open"));
       if (!associateFileTypes.Exists())
       {
          associateFileTypes.Create(true);
       }
 
-      associateFileTypes.SetName(root_key + wxT("Audacity.Project\\shell\\open\\command"));
+      associateFileTypes.SetName(root_key + wxT("Oldassity.Project\\shell\\open\\command"));
       wxString tmpRegAudPath;
       if(associateFileTypes.Exists())
       {
@@ -2715,10 +2713,10 @@ void AudacityApp::AssociateFileTypes()
       }
 
       if (!associateFileTypes.Exists() ||
-            (tmpRegAudPath.Find(wxT("audacity.exe")) >= 0))
+            (tmpRegAudPath.Find(wxT("oldassity.exe")) >= 0))
       {
          associateFileTypes.Create(true);
-         associateFileTypes = (wxString)argv[0] + (wxString)wxT(" \"%1\"");
+         associateFileTypes = wxString::Format(wxT("\"%s\" \"%%1\""), wxStandardPaths::Get().GetExecutablePath());
       }
 
 #if 0

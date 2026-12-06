@@ -62,11 +62,7 @@ static void FindFilesInPathList(const wxString & pattern,
    }
 }
 
-#ifdef __linux__
 static constexpr auto CatalogName = L"oldassity";
-#else
-static constexpr auto CatalogName = L"audacity";
-#endif
 
 static bool TranslationExists(const FilePaths &pathList, wxString code)
 {
