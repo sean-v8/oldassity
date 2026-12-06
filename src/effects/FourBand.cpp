@@ -13,6 +13,7 @@
 
 #include "AllThemeResources.h"
 #include "EffectEditor.h"
+#include "Internat.h"
 #include "LoadEffects.h"
 #include "ShuttleGui.h"
 #include "Theme.h"
@@ -25,11 +26,13 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <optional>
 #include <vector>
 
 #include <wx/checkbox.h>
 #include <wx/panel.h>
 #include <wx/slider.h>
+#include <wx/textctrl.h>
 #include <wx/weakref.h>
 
 const EffectParameterMethods& EffectFourBand::Parameters() const
@@ -312,7 +315,7 @@ struct EffectFourBand::Editor final : EffectEditor
          UpdatePower(control);
       }
       mLink->SetValue(mSettings.mLink);
-      EnableApply(mParent, mParent->Validate());
+      EnableApply(mParent, true);
       return true;
    }
 
@@ -424,14 +427,16 @@ struct EffectFourBand::Editor final : EffectEditor
       S.EndMultiColumn();
 
       mLink = S.AddCheckBox(XXO("L&ink Volume control to Tone controls"), mSettings.mLink);
-      mLink->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
-         if (!mParent->Validate() || !mParent->TransferDataFromWindow())
+      mLink->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { LinkChanged(); });
+      mParent->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
+         if (event.GetKeyCode() != WXK_SPACE || event.GetModifiers() != wxMOD_NONE ||
+             wxWindow::FindFocus() != mLink)
          {
-            mLink->SetValue(mSettings.mLink);
+            event.Skip();
             return;
          }
-         ResetLinkedReference();
-         Commit();
+         mLink->SetValue(!mLink->GetValue());
+         LinkChanged();
       });
       S.EndStatic();
    }
@@ -440,6 +445,7 @@ private:
    struct Control
    {
       Setting setting{};
+      double minimum{}, maximum{};
       bool EffectFourBandSettings::*enabled{};
       AButton* power{};
       wxTextCtrl* text{};
@@ -452,6 +458,8 @@ private:
    {
       auto& control = mControls[index];
       control.setting = parameter.mem;
+      control.minimum = parameter.min;
+      control.maximum = parameter.max;
       control.enabled = enabled;
       control.power = safenew AButton(S.GetParent(), wxID_ANY,
          wxDefaultPosition, wxDefaultSize, true);
@@ -460,22 +468,13 @@ private:
       control.power->SetImages(off, off, on, on, off);
       S.Name(XO("%s power").Format(name)).AddWindow(control.power);
 
-      control.text = S.Validator<FloatingPointValidator<double>>(
-         1, &(mSettings.*control.setting), NumValidatorStyle::DEFAULT,
-         parameter.min, parameter.max)
-         .AddTextBox(label, L"", 10);
+      control.text = S.AddTextBox(label, Internat::ToDisplayString(mSettings.*control.setting, 1), 10);
       control.slider = S.Name(name).Style(wxSL_HORIZONTAL)
          .Size({ 180, -1 })
          .AddSlider({}, 0, parameter.max, parameter.min);
 
       control.power->Bind(wxEVT_BUTTON, [this, index](wxCommandEvent&) {
          auto& changed = mControls[index];
-         if (!mParent->Validate() || !mParent->TransferDataFromWindow())
-         {
-            UpdatePower(changed);
-            return;
-         }
-
          mSettings.*changed.enabled = changed.power->IsDown();
          if (changed.setting != &EffectFourBandSettings::mGain)
             LinkVolume();
@@ -484,29 +483,44 @@ private:
 
       control.text->Bind(wxEVT_TEXT, [this, index](wxCommandEvent&) {
          auto& changed = mControls[index];
-         if (!EnableApply(mParent, mParent->Validate() &&
-            mParent->TransferDataFromWindow()))
+         const auto value = ReadValue(changed);
+         if (!value || *value == mSettings.*changed.setting)
             return;
 
+         mSettings.*changed.setting = *value;
          UpdateSlider(changed);
          UpdateLinkedVolume(changed);
          Commit();
+      });
+
+      control.text->Bind(wxEVT_KILL_FOCUS, [this, index](wxFocusEvent& event) {
+         const auto& changed = mControls[index];
+         if (!changed.text->GetValue().empty() && !ReadValue(changed))
+            UpdateText(changed);
+         event.Skip();
       });
 
       control.slider->Bind(wxEVT_SLIDER, [this, index](wxCommandEvent& event) {
          auto& changed = mControls[index];
          mSettings.*changed.setting = event.GetInt();
          UpdateText(changed);
-         if (mParent->Validate() && mParent->TransferDataFromWindow())
-            UpdateLinkedVolume(changed);
+         UpdateLinkedVolume(changed);
          Commit();
       });
    }
 
+   static std::optional<double> ReadValue(const Control& control)
+   {
+      double value{};
+      if (!Internat::CompatibleToDouble(control.text->GetValue(), &value) ||
+          !std::isfinite(value) || value < control.minimum || value > control.maximum)
+         return std::nullopt;
+      return value;
+   }
+
    void UpdateText(const Control& control)
    {
-      wxEventBlocker blocker{ control.text, wxEVT_TEXT };
-      control.text->GetValidator()->TransferToWindow();
+      control.text->ChangeValue(Internat::ToDisplayString(mSettings.*control.setting, 1));
    }
 
    void UpdateSlider(const Control& control)
@@ -547,6 +561,12 @@ private:
          Gain.min, Gain.max);
       UpdateText(mControls.back());
       UpdateSlider(mControls.back());
+   }
+
+   void LinkChanged()
+   {
+      ResetLinkedReference();
+      Commit();
    }
 
    void Commit()
