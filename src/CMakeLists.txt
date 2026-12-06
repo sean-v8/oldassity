@@ -333,6 +333,8 @@ list( APPEND SOURCES
       effects/BassTreble.h
       effects/FourBand.cpp
       effects/FourBand.h
+      effects/PreviewPeakGain.cpp
+      effects/PreviewPeakGain.h
       effects/Biquad.cpp
       effects/Biquad.h
       effects/ChangePitch.cpp

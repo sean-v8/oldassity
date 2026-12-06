@@ -13,6 +13,8 @@
 #include <wx/app.h>
 #include <wx/button.h>
 #include "TrackWaveformPreview.h"
+#include "ViewInfo.h"
+#include "effects/PreviewPeakGain.h"
 #include <cmath>
 #include <wx/statline.h>
 #include <wx/dialog.h>
@@ -680,6 +682,20 @@ namespace
          {
             mOptionsButton->SetTranslatableLabel(label);
             mOptionsButton->SetEnabled(pState && GetPlugin(pState->GetID()));
+            RefreshPreviewGainLabel();
+         }
+      }
+
+      void RefreshPreviewGainLabel()
+      {
+         if (!mEffectState || !mSettingsAccess)
+            return;
+         const auto &settings = mSettingsAccess->Get();
+         if (const auto gain = PreviewPeakGain::Read(settings)) {
+            if (mOptionsButton)
+               mOptionsButton->SetTranslatableLabel(XO("Peak Gain %+.2f dB").Format(*gain));
+            if (mEnableButton)
+               settings.extra.GetActive() ? mEnableButton->PushDown() : mEnableButton->PopUp();
          }
       }
 
@@ -1162,6 +1178,13 @@ public:
    }
 
 public:
+   void RefreshPreviewGainLabel(size_t row)
+   {
+      if (auto *item = mEffectListContainer->GetSizer()->GetItem(row))
+         if (auto *control = dynamic_cast<RealtimeEffectControl *>(item->GetWindow()))
+            control->RefreshPreviewGainLabel();
+   }
+
    void ReservePreviewSourceRow()
    {
       GetSizer()->PrependSpacer(22);
@@ -1457,7 +1480,11 @@ RealtimeEffectPanel::RealtimeEffectPanel(
             }
          }, item->GetId());
       }
-      menu.AppendSubMenu(colors, XO("Waveform color").Translation());
+      menu.AppendSubMenu(colors, XO("Stage indicator color").Translation());
+      auto *gain = menu.Append(wxID_ANY, XO("Insert Peak Gain…").Translation());
+      const auto *preview = leader ? TrackWaveformPreview::Find(*leader) : nullptr;
+      gain->Enable(preview && !preview->IsStale(*leader));
+      menu.Bind(wxEVT_MENU, [this](wxCommandEvent &) { InsertPreviewPeakGain(); }, gain->GetId());
       auto *clear = menu.Append(wxID_ANY, XO("Clear Preview").Translation());
       clear->Enable(leader && TrackWaveformPreview::StageCount(*leader));
       menu.Bind(wxEVT_MENU, [this](wxCommandEvent &) {
@@ -1509,11 +1536,14 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          dc.SetPen(wxPen(color));
          dc.SetBrush(wxBrush(color));
          if (stage == selected) {
-            const int w = FromDIP(9), h = FromDIP(5);
+            const auto eye = wxString::FromUTF8("\xF0\x9F\x91\x81");
+            dc.SetFont(mPreviewStage->GetFont());
+            dc.SetTextForeground(color);
+            const auto extent = dc.GetTextExtent(eye);
+            dc.SetPen(*wxTRANSPARENT_PEN);
             dc.SetBrush(wxBrush(GetBackgroundColour()));
-            dc.DrawEllipse(x - w, y - h, 2 * w + 1, 2 * h + 1);
-            dc.SetBrush(wxBrush(color));
-            dc.DrawCircle(x, y, FromDIP(3));
+            dc.DrawRectangle(x - extent.x / 2, y - extent.y / 2, extent.x, extent.y);
+            dc.DrawText(eye, x - extent.x / 2, y - extent.y / 2);
          }
          else
             dc.DrawCircle(x, y, FromDIP(4));
@@ -1810,15 +1840,63 @@ void RealtimeEffectPanel::UpdatePreviewStage()
    const auto *track = PreviewTrack();
    wxString label;
    if (const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr) {
-      const auto peak = preview->AbsolutePeak();
+      const auto &selection = ViewInfo::Get(mProject).selectedRegion;
+      const bool ranged = selection.t0() < selection.t1();
+      const auto peak = ranged ? preview->AbsolutePeak(selection.t0(), selection.t1())
+                               : preview->AbsolutePeak();
       if (peak > 0 && std::isfinite(peak))
-         label = XO("%.2f dBFS peak").Format(20.0 * std::log10(peak)).Translation();
+         label = (ranged ? XO("≈ %.2f dBFS selection peak") : XO("%.2f dBFS peak"))
+            .Format(20.0 * std::log10(peak)).Translation();
       else if (peak == 0)
          label = XO("−∞ dBFS peak").Translation();
    }
    if (mPreviewDetails->GetLabel() != label)
       mPreviewDetails->SetLabel(label);
    mPreviewStage->Refresh(false);
+}
+
+void RealtimeEffectPanel::InsertPreviewPeakGain()
+{
+   auto *track = PreviewTrack();
+   const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr;
+   if (!preview || preview->IsStale(*track))
+      return;
+
+   const auto &selection = ViewInfo::Get(mProject).selectedRegion;
+   const auto peak = selection.t0() < selection.t1()
+      ? preview->AbsolutePeak(selection.t0(), selection.t1())
+      : preview->AbsolutePeak();
+   if (!(peak > 0) || !std::isfinite(peak)) {
+      BasicUI::ShowMessageBox(XO("The preview has no measurable peak in this range."));
+      return;
+   }
+   const auto gain = -0.02 - 20.0 * std::log10(peak);
+   if (std::abs(gain) > 300.0) {
+      BasicUI::ShowMessageBox(XO("The calculated gain is outside the supported range."));
+      return;
+   }
+
+   const auto stage = TrackWaveformPreview::SelectedStage(*track);
+   const auto &rows = TrackWaveformPreview::StageRows(*track);
+   if (stage == 0 || stage > rows.size())
+      return;
+   const auto position = rows[stage - 1] + 1;
+   const auto &id = EffectManager::Get().GetEffectByIdentifier(CommandID{wxT("PreviewPeakGain")});
+   if (id.empty())
+      return;
+   auto &chain = RealtimeEffectList::Get(*track);
+   const auto appended = chain.GetStatesCount();
+   if (auto state = AudioIO::Get()->AddState(mProject, track, id)) {
+      // A gain calculated from a quiet selection can clip louder passages.
+      // Let the user turn it on once they have checked the value.
+      PreviewPeakGain::InitializeBypassed(*state->GetAccess(), gain);
+      if (position < appended)
+         chain.MoveEffect(appended, position);
+      mEffectList->RefreshPreviewGainLabel(position);
+      ProjectHistory::Get(mProject).PushState(
+         XO("Inserted preview peak gain"), XO("Preview Peak Gain"));
+      UpdatePreviewStage();
+   }
 }
 
 std::vector<std::pair<size_t, int>> RealtimeEffectPanel::PreviewStops() const

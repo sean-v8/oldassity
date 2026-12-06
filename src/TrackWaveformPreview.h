@@ -11,7 +11,12 @@ class WaveTrack;
 
 struct TrackWaveformPreview
 {
-   using Peak = std::pair<float, float>;
+   struct Peak {
+      float minimum{}, maximum{};
+      double sumSquares{};
+      size_t samples{};
+      float Rms() const;
+   };
    using Levels = std::vector<std::vector<Peak>>;
 
    static constexpr size_t defaultResolution = 256;
@@ -30,6 +35,7 @@ struct TrackWaveformPreview
 
    bool IsStale(const WaveTrack &track) const;
    float AbsolutePeak() const;
+   float AbsolutePeak(double first, double last) const;
    Peak Range(size_t channel, double first, double last) const;
 
    size_t resolution{defaultResolution};

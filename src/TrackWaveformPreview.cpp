@@ -78,16 +78,18 @@ ProjectPreviewCache GetCache(WaveTrack &track)
 }
 
 using Peak = TrackWaveformPreview::Peak;
-Peak EmptyPeak()
+void Include(Peak &peak, const Peak &other)
 {
-   return {std::numeric_limits<float>::infinity(),
-      -std::numeric_limits<float>::infinity()};
-}
-
-void Include(Peak &peak, Peak other)
-{
-   peak.first = std::min(peak.first, other.first);
-   peak.second = std::max(peak.second, other.second);
+   if (!peak.samples) {
+      peak = other;
+      return;
+   }
+   if (!other.samples)
+      return;
+   peak.minimum = std::min(peak.minimum, other.minimum);
+   peak.maximum = std::max(peak.maximum, other.maximum);
+   peak.sumSquares += other.sumSquares;
+   peak.samples += other.samples;
 }
 }
 
@@ -255,8 +257,9 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
             const auto samples = buffers.Positions()[channel];
             for (size_t frame = 0; frame < count; ++frame) {
                if ((output.frames + frame) % output.resolution == 0)
-                  buckets.push_back(EmptyPeak());
-               Include(buckets.back(), {samples[frame], samples[frame]});
+                  buckets.emplace_back();
+               const double value = samples[frame];
+               Include(buckets.back(), {samples[frame], samples[frame], value * value, 1});
             }
          }
          output.frames += count;
@@ -285,7 +288,7 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
             std::vector<Peak> coarse;
             for (size_t index = 0; index < fine.size(); ++index) {
                if (index % levelRatio == 0)
-                  coarse.push_back(EmptyPeak());
+                  coarse.emplace_back();
                Include(coarse.back(), fine[index]);
             }
             levels.push_back(std::move(coarse));
@@ -307,12 +310,23 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    TrackPanel::Get(*project).RefreshTrack(&track);
 }
 
+float TrackWaveformPreview::Peak::Rms() const
+{
+   return samples ? static_cast<float>(std::sqrt(sumSquares / samples)) : 0.0f;
+}
+
 float TrackWaveformPreview::AbsolutePeak() const
 {
+   return AbsolutePeak(start, start + frames / rate);
+}
+
+float TrackWaveformPreview::AbsolutePeak(double first, double last) const
+{
    float peak{};
-   for (const auto &levels : channels)
-      for (const auto &[minimum, maximum] : levels.back())
-         peak = std::max({peak, std::abs(minimum), std::abs(maximum)});
+   for (size_t channel = 0; channel < channels.size(); ++channel) {
+      const auto range = Range(channel, first, last);
+      peak = std::max({peak, std::abs(range.minimum), std::abs(range.maximum)});
+   }
    return peak;
 }
 
@@ -330,14 +344,20 @@ TrackWaveformPreview::Peak TrackWaveformPreview::Range(
       return {};
 
    const auto &levels = channels[channel];
-   size_t level = 0;
-   size_t stride = resolution;
-   while (level + 1 < levels.size() && stride * levelRatio <= endFrame - begin) {
-      ++level;
-      stride *= levelRatio;
+   // Use larger summaries only when fully covered. Only the fine
+   // buckets at the edges can include samples outside the query.
+   const auto endBucket = (endFrame - 1) / resolution + 1;
+   Peak result;
+   for (auto bucket = begin / resolution; bucket < endBucket;) {
+      size_t level = 0;
+      size_t stride = 1;
+      while (level + 1 < levels.size() && stride <= (endBucket - bucket) / levelRatio &&
+             bucket % (stride * levelRatio) == 0) {
+         ++level;
+         stride *= levelRatio;
+      }
+      Include(result, levels[level][bucket / stride]);
+      bucket += stride;
    }
-   auto result = EmptyPeak();
-   for (auto index = begin / stride; index <= (endFrame - 1) / stride; ++index)
-      Include(result, levels[level][index]);
    return result;
 }
