@@ -73,6 +73,7 @@ private:
    std::weak_ptr<EffectsButtonHandle> mEffectsHandle;
    std::weak_ptr<GainSliderHandle> mGainHandle;
    std::weak_ptr<PanSliderHandle> mPanHandle;
+   std::weak_ptr<UIHandle> mStereoPanHandle;
 };
 
 #include "../../../../widgets/PopupMenuTable.h"
