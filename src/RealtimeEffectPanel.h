@@ -13,6 +13,9 @@
 #include <memory>
 #include <wx/scrolwin.h>
 #include <wx/weakref.h>
+#include <wx/timer.h>
+#include <utility>
+#include <vector>
 
 #include "ThemedWrappers.h"
 #include "Observer.h"
@@ -21,7 +24,6 @@ class SampleTrack;
 class WaveTrack;
 
 class wxButton;
-class wxSlider;
 class wxStaticText;
 class wxBitmapButton;
 
@@ -45,10 +47,13 @@ class RealtimeEffectPanel : public wxPanel
 
    std::weak_ptr<SampleTrack> mCurrentTrack;
    wxButton *mPreviewButton{};
-   wxSlider *mPreviewStage{};
+   wxPanel *mPreviewStage{};
+   wxTimer mPreviewTimer{this};
    wxStaticText *mPreviewDetails{};
    WaveTrack *PreviewTrack() const;
    void UpdatePreviewStage();
+   std::vector<std::pair<size_t, int>> PreviewStops() const;
+   void SelectPreviewAt(int y);
    size_t mPreviewResolution{256};
 
    Observer::Subscription mTrackListChanged;

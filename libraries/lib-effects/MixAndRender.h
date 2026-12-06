@@ -90,7 +90,7 @@ using ChannelNames = const ChannelName *;
 
 EFFECTS_API
 std::vector<MixerOptions::StageSpecification>
-GetEffectStages(const WaveTrack &track);
+GetEffectStages(const WaveTrack &track, std::vector<size_t> *rows = nullptr);
 
 EFFECTS_API std::vector<MixerOptions::StageSpecification>
 GetMasterEffectStages(const AudacityProject &project);

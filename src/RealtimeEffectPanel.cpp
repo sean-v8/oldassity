@@ -14,7 +14,6 @@
 #include <wx/button.h>
 #include "TrackWaveformPreview.h"
 #include <cmath>
-#include <wx/slider.h>
 #include <wx/statline.h>
 #include <wx/dialog.h>
 #include <wx/listbox.h>
@@ -1162,6 +1161,32 @@ public:
          mStack->SetActive(enable);
    }
 
+public:
+   void ReservePreviewSourceRow()
+   {
+      GetSizer()->PrependSpacer(22);
+   }
+
+   int PreviewRowY(wxWindow &rail, size_t stageRow) const
+   {
+      auto *sizer = mEffectListContainer->GetSizer();
+      if (auto *item = sizer->GetItem(stageRow))
+         if (const auto *row = item->GetWindow())
+            return rail.ScreenToClient(row->ClientToScreen(wxPoint{0, row->GetClientSize().y / 2})).y;
+      return -1;
+   }
+
+   int PreviewSourceY(wxWindow &rail) const
+   {
+      return rail.ScreenToClient(ClientToScreen(CalcScrolledPosition(wxPoint{0, 11}))).y;
+   }
+
+   size_t EffectRowCount() const
+   {
+      return mEffectListContainer->GetSizer()->GetItemCount();
+   }
+
+private:
    void ReloadEffectsList()
    {
       wxWindowUpdateLocker freeze(this);
@@ -1412,9 +1437,27 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          }, item->GetId());
       }
       menu.AppendSeparator();
-      const auto track = std::dynamic_pointer_cast<WaveTrack>(mCurrentTrack.lock());
-      const auto owner = track ? track->GetOwner() : nullptr;
-      const auto leader = owner ? static_cast<WaveTrack *>(*owner->Find(track.get())) : nullptr;
+      const auto leader = PreviewTrack();
+      using Color = TrackWaveformPreview::Color;
+      auto *colors = safenew wxMenu;
+      for (const auto &[color, label] : {
+         std::pair{Color::Automatic, XO("Cycle by stage")},
+         std::pair{Color::Rose, XO("Rose")},
+         std::pair{Color::Gold, XO("Gold")},
+         std::pair{Color::Lilac, XO("Lilac")},
+         std::pair{Color::Green, XO("Green")},
+      }) {
+         auto *item = colors->AppendRadioItem(wxID_ANY, label.Translation());
+         if (leader)
+            item->Check(color == TrackWaveformPreview::GetColor(*leader));
+         colors->Bind(wxEVT_MENU, [this, color](wxCommandEvent &) {
+            if (auto *track = PreviewTrack()) {
+               TrackWaveformPreview::SetColor(*track, color);
+               UpdatePreviewStage();
+            }
+         }, item->GetId());
+      }
+      menu.AppendSubMenu(colors, XO("Waveform color").Translation());
       auto *clear = menu.Append(wxID_ANY, XO("Clear Preview").Translation());
       clear->Enable(leader && TrackWaveformPreview::StageCount(*leader));
       menu.Bind(wxEVT_MENU, [this](wxCommandEvent &) {
@@ -1433,25 +1476,85 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    EffectList->SetBackgroundColorIndex(clrMedium);
    mEffectList = EffectList;
    auto *trackStack = safenew wxBoxSizer(wxHORIZONTAL);
-   auto *stageRail = safenew wxBoxSizer(wxVERTICAL);
-   stageRail->Add(safenew wxStaticText(this, wxID_ANY,
-      wxString::FromUTF8("\xF0\x9F\x91\x81")), 0, wxALIGN_CENTER_HORIZONTAL);
-   mPreviewStage = safenew wxSlider(this, wxID_ANY, 0, 0, 1,
-      wxDefaultPosition, wxDefaultSize, wxSL_VERTICAL);
+   mEffectList->ReservePreviewSourceRow();
+   mPreviewStage = safenew wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+      wxTAB_TRAVERSAL | wxWANTS_CHARS);
+   mPreviewStage->SetMinSize(wxSize(FromDIP(24), -1));
+   mPreviewStage->SetBackgroundStyle(wxBG_STYLE_PAINT);
    mPreviewStage->SetName(XO("Preview stage").Translation());
-   stageRail->Add(mPreviewStage, 1, wxALIGN_CENTER_HORIZONTAL);
-   trackStack->Add(stageRail, 0, wxEXPAND | wxLEFT, 4);
+   trackStack->Add(mPreviewStage, 0, wxEXPAND | wxLEFT, 4);
    trackStack->Add(mEffectList, 1, wxEXPAND);
    vSizer->Add(trackStack, 1, wxEXPAND);
 
    mPreviewDetails = safenew wxStaticText(this, wxID_ANY, wxEmptyString,
       wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
    vSizer->Add(mPreviewDetails, 0, wxEXPAND | wxLEFT | wxRIGHT, 6);
-   mPreviewStage->Bind(wxEVT_SLIDER, [this](wxCommandEvent &) {
-      if (auto *leader = PreviewTrack())
-         TrackWaveformPreview::SelectStage(*leader, mPreviewStage->GetValue());
+   mPreviewStage->Bind(wxEVT_PAINT, [this](wxPaintEvent &) {
+      wxAutoBufferedPaintDC dc(mPreviewStage);
+      dc.SetBackground(wxBrush(GetBackgroundColour()));
+      dc.Clear();
+      const auto *track = PreviewTrack();
+      const auto stops = PreviewStops();
+      if (stops.empty())
+         return;
+      const int x = mPreviewStage->GetClientSize().x / 2;
+      const bool ready = TrackWaveformPreview::StageCount(*track)
+         && !TrackWaveformPreview::StagesStale(*track);
+      const auto selected = TrackWaveformPreview::SelectedStage(*track);
+      const wxColour gray{134, 134, 134};
+      dc.SetPen(wxPen(ready ? TrackWaveformPreview::StageColor(*track, selected) : gray));
+      dc.DrawLine(x, stops.front().second, x, stops.back().second);
+      for (const auto &[stage, y] : stops) {
+         const auto color = ready && stage ? TrackWaveformPreview::StageColor(*track, stage) : gray;
+         dc.SetPen(wxPen(color));
+         dc.SetBrush(wxBrush(color));
+         if (stage == selected) {
+            const int w = FromDIP(9), h = FromDIP(5);
+            dc.SetBrush(wxBrush(GetBackgroundColour()));
+            dc.DrawEllipse(x - w, y - h, 2 * w + 1, 2 * h + 1);
+            dc.SetBrush(wxBrush(color));
+            dc.DrawCircle(x, y, FromDIP(3));
+         }
+         else
+            dc.DrawCircle(x, y, FromDIP(4));
+      }
+   });
+   mPreviewStage->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &event) {
+      if (const auto *track = PreviewTrack(); track && TrackWaveformPreview::StageCount(*track)) {
+         mPreviewStage->SetFocus();
+         mPreviewStage->CaptureMouse();
+         SelectPreviewAt(event.GetY());
+      }
+   });
+   mPreviewStage->Bind(wxEVT_MOTION, [this](wxMouseEvent &event) {
+      if (mPreviewStage->HasCapture() && event.Dragging())
+         SelectPreviewAt(event.GetY());
+   });
+   mPreviewStage->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent &) {
+      if (mPreviewStage->HasCapture())
+         mPreviewStage->ReleaseMouse();
+   });
+   mPreviewStage->Bind(wxEVT_MOUSE_CAPTURE_LOST, [](wxMouseCaptureLostEvent &) {});
+   mPreviewStage->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent &event) {
+      auto *track = PreviewTrack();
+      const auto key = event.GetKeyCode();
+      if (!track || (key != WXK_UP && key != WXK_DOWN)) {
+         event.Skip();
+         return;
+      }
+      const auto current = TrackWaveformPreview::SelectedStage(*track);
+      const auto count = TrackWaveformPreview::StageCount(*track);
+      if (key == WXK_UP && current)
+         TrackWaveformPreview::SelectStage(*track, current - 1);
+      else if (key == WXK_DOWN && current < count)
+         TrackWaveformPreview::SelectStage(*track, current + 1);
       UpdatePreviewStage();
    });
+   Bind(wxEVT_TIMER, [this](wxTimerEvent &) {
+      if (IsShownOnScreen())
+         UpdatePreviewStage();
+   }, mPreviewTimer.GetId());
+   mPreviewTimer.Start(250);
    UpdatePreviewStage();
 
    vSizer->Add(safenew wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 6);
@@ -1705,26 +1808,48 @@ WaveTrack *RealtimeEffectPanel::PreviewTrack() const
 void RealtimeEffectPanel::UpdatePreviewStage()
 {
    const auto *track = PreviewTrack();
-   const auto count = track ? TrackWaveformPreview::StageCount(*track) : 0;
-   const auto stage = track ? TrackWaveformPreview::SelectedStage(*track) : 0;
-   mPreviewStage->Enable(count != 0);
-   mPreviewStage->SetRange(0, static_cast<int>(std::max<size_t>(1, count)));
-   mPreviewStage->SetValue(static_cast<int>(stage));
-   auto label = count ? XO("Source waveform").Translation() : wxString{};
+   wxString label;
    if (const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr) {
       const auto peak = preview->AbsolutePeak();
-      label = XO("After active effect %d").Format(static_cast<int>(stage)).Translation();
-      if (preview->IsStale(*track))
-         label += wxT("*");
-      if (peak > 0 && std::isfinite(peak)) {
-         const auto db = 20.0 * std::log10(peak);
-         label += XO(" · %.2f dBFS peak · %+.2f dB to −0.02 dBFS")
-            .Format(db, -0.02 - db).Translation();
-      }
+      if (peak > 0 && std::isfinite(peak))
+         label = XO("%.2f dBFS peak").Format(20.0 * std::log10(peak)).Translation();
+      else if (peak == 0)
+         label = XO("−∞ dBFS peak").Translation();
    }
-   mPreviewDetails->SetLabel(label);
-   mPreviewDetails->SetToolTip(label);
-   mPreviewStage->SetToolTip(label);
+   if (mPreviewDetails->GetLabel() != label)
+      mPreviewDetails->SetLabel(label);
+   mPreviewStage->Refresh(false);
+}
+
+std::vector<std::pair<size_t, int>> RealtimeEffectPanel::PreviewStops() const
+{
+   const auto *track = PreviewTrack();
+   if (!track)
+      return {};
+   std::vector<std::pair<size_t, int>> stops{{0, mEffectList->PreviewSourceY(*mPreviewStage)}};
+   const auto &rows = TrackWaveformPreview::StageRows(*track);
+   if (rows.empty()) {
+      for (size_t row = 0; row < mEffectList->EffectRowCount(); ++row)
+         stops.emplace_back(row + 1, mEffectList->PreviewRowY(*mPreviewStage, row));
+   }
+   else
+      for (size_t index = 0; index < rows.size(); ++index)
+         if (rows[index] < mEffectList->EffectRowCount())
+            stops.emplace_back(index + 1, mEffectList->PreviewRowY(*mPreviewStage, rows[index]));
+   return stops;
+}
+
+void RealtimeEffectPanel::SelectPreviewAt(int y)
+{
+   auto *track = PreviewTrack();
+   if (!track || !TrackWaveformPreview::StageCount(*track))
+      return;
+   const auto stops = PreviewStops();
+   const auto nearest = std::min_element(stops.begin(), stops.end(),
+      [y](const auto &a, const auto &b) { return std::abs(a.second - y) < std::abs(b.second - y); });
+   if (nearest != stops.end())
+      TrackWaveformPreview::SelectStage(*track, nearest->first);
+   UpdatePreviewStage();
 }
 
 void RealtimeEffectPanel::SavePowerSettings()

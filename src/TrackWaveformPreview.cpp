@@ -8,6 +8,7 @@
 #include "RealtimeEffectList.h"
 #include "StretchingSequence.h"
 #include "TrackPanel.h"
+#include "toolbars/OperationsToolBar.h"
 #include "WaveClip.h"
 #include "WaveTrack.h"
 #include "XMLWriter.h"
@@ -23,12 +24,14 @@ constexpr size_t levelRatio = 16;
 struct TrackStages
 {
    std::vector<TrackWaveformPreview> outputs;
+   std::vector<size_t> rows;
    size_t selected{}; // Zero displays the ordinary waveform.
 };
 
 struct PreviewCache : ClientData::Base
 {
    std::map<TrackId, TrackStages> entries;
+   TrackWaveformPreview::Color color{TrackWaveformPreview::Color::Automatic};
 };
 
 const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
@@ -89,11 +92,16 @@ void Include(Peak &peak, Peak other)
 }
 
 namespace {
-const TrackStages *FindStages(const WaveTrack &track)
+const PreviewCache *FindCache(const WaveTrack &track)
 {
    const auto owner = track.GetOwner();
    auto *project = owner ? owner->GetOwner() : nullptr;
-   const auto *cache = project ? project->Find<PreviewCache>(cacheKey) : nullptr;
+   return project ? project->Find<PreviewCache>(cacheKey) : nullptr;
+}
+
+const TrackStages *FindStages(const WaveTrack &track)
+{
+   const auto *cache = FindCache(track);
    if (!cache)
       return nullptr;
    const auto &entries = cache->entries;
@@ -107,6 +115,46 @@ const TrackWaveformPreview *TrackWaveformPreview::Find(const WaveTrack &track)
 {
    const auto *stages = FindStages(track);
    return stages && stages->selected ? &stages->outputs[stages->selected - 1] : nullptr;
+}
+
+TrackWaveformPreview::Color TrackWaveformPreview::GetColor(const WaveTrack &track)
+{
+   const auto *cache = FindCache(track);
+   return cache ? cache->color : Color::Automatic;
+}
+
+void TrackWaveformPreview::SetColor(WaveTrack &track, Color color)
+{
+   const auto [cache, project] = GetCache(track);
+   if (cache) {
+      cache->color = color;
+      TrackPanel::Get(*project).Refresh(false);
+   }
+}
+
+wxColour TrackWaveformPreview::StageColor(const WaveTrack &track, size_t stage)
+{
+   static const wxColour palette[] = {
+      {220, 116, 163}, {233, 190, 90}, {174, 150, 232}, {129, 201, 127},
+   };
+   const auto color = GetColor(track);
+   const auto index = color == Color::Automatic
+      ? (stage == 0 ? 0 : (stage - 1) % 4)
+      : static_cast<size_t>(color) - 1;
+   return palette[index];
+}
+
+const std::vector<size_t> &TrackWaveformPreview::StageRows(const WaveTrack &track)
+{
+   static const std::vector<size_t> empty;
+   const auto *stages = FindStages(track);
+   return stages ? stages->rows : empty;
+}
+
+bool TrackWaveformPreview::StagesStale(const WaveTrack &track)
+{
+   const auto *stages = FindStages(track);
+   return stages && stages->outputs.front().IsStale(track);
 }
 
 size_t TrackWaveformPreview::StageCount(const WaveTrack &track)
@@ -151,7 +199,8 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    if (!cache || track.GetEndTime() <= track.GetStartTime())
       return;
 
-   auto effects = GetEffectStages(track);
+   TrackStages stages;
+   auto effects = GetEffectStages(track, &stages.rows);
    if (effects.empty()) {
       Clear(track);
       return;
@@ -172,7 +221,6 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
           * effects.size() * sizeof(Peak) > fineSummaryBudget)
       result.resolution *= 2;
 
-   TrackStages stages;
    for (auto &levels : result.channels)
       levels.emplace_back();
    stages.outputs.assign(effects.size(), result);
@@ -180,9 +228,24 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
       for (auto &levels : output.channels)
          levels.front().reserve(expected / result.resolution + 1);
 
+   auto *toolbar = OperationsToolBar::Get(*project);
+   const auto stageCount = static_cast<int>(stages.outputs.size());
+   auto progress = toolbar ? toolbar->StartEffectProgress(XO("Generating Previews"),
+      stageCount == 1 ? XO("Stage 1 · %s").Format(track.GetName()) :
+         XO("Stages 1–%d · %s").Format(stageCount, track.GetName()),
+      BasicUI::ProgressShowCancel, true) : nullptr;
+   if (!progress) {
+      BasicUI::ShowMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
+      return;
+   }
+
+   // Polling lets the UI edit the live track list. Render a private snapshot.
+   const auto original = track.SharedPointer<WaveTrack>();
+   const auto snapshot = track.Duplicate();
+   const auto *source = *snapshot->Any<const WaveTrack>().begin();
    {
       Mixer::Inputs inputs;
-      inputs.emplace_back(StretchingSequence::Create(track, track.GetClipInterfaces()),
+      inputs.emplace_back(StretchingSequence::Create(*source, source->GetClipInterfaces()),
          std::move(effects));
       inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
                                      size_t count) {
@@ -201,17 +264,16 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
       Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0}, result.start, result.end,
          static_cast<unsigned>(result.channels.size()), 8192, false,
          result.rate, floatSample, true, nullptr, false};
-      auto progress = BasicUI::MakeProgress(XO("Generating waveform preview"),
-         Verbatim(track.GetName()), BasicUI::ProgressShowCancel);
       while (const auto count = mixer.Process()) {
          result.frames += count;
-         if (progress && progress->Poll(std::min<unsigned long long>(result.frames, expected),
+         if (progress->Poll(std::min<unsigned long long>(result.frames, expected),
                expected) != BasicUI::ProgressResult::Success)
             return;
       }
    }
 
-   if (!result.frames || result.frames + 1 < expected || result.IsStale(track) ||
+   if (*TrackList::Get(*project).Find(original.get()) != original.get() ||
+       !result.frames || result.frames + 1 < expected || result.IsStale(track) ||
        std::any_of(stages.outputs.begin(), stages.outputs.end(),
           [&](const auto &output) { return output.frames != result.frames; }))
       return;
