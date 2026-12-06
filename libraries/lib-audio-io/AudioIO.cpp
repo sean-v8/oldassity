@@ -300,7 +300,7 @@ AudioIO::AudioIO()
    mPortMixer = NULL;
    mPreviousHWPlaythrough = -1.0;
    audioStage.Start();
-   HandleDeviceChange();
+   HandleDeviceChange(true);
    wxLogMessage("Audio initialization: initial device setup took %ld ms", audioStage.Time());
 #else
    mInputMixerWorks = false;
@@ -1748,7 +1748,10 @@ double AudioIO::GetBestRate(bool capturing, bool playing, double sampleRate)
       rates = GetSupportedCaptureRates(-1, sampleRate);
    }
    else if (playing && !capturing) {
-      rates = GetSupportedPlaybackRates(-1, sampleRate);
+      if (!mCachedRateListsComplete)
+         rates = GetSupportedPlaybackRates(-1, sampleRate, true);
+      if (rates.empty())
+         rates = GetSupportedPlaybackRates(-1, sampleRate);
    }
    else {   // we assume capturing and playing - the alternative would be a
             // bit odd

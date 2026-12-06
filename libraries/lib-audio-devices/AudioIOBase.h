@@ -122,7 +122,7 @@ public:
     * \todo: Make this do a sample rate query and store the result in the
     * AudioIO object to avoid doing it later? Would simplify the
     * GetSupported*Rate functions considerably */
-   void HandleDeviceChange();
+   void HandleDeviceChange(bool initializing = false);
 
    /** \brief Get a list of sample rates the output (playback) device
     * supports.
@@ -137,7 +137,7 @@ public:
     * standard rates.
     */
    static std::vector<long> GetSupportedPlaybackRates(int DevIndex = -1,
-                                                double rate = 0.0);
+                                                double rate = 0.0, bool onlyRequested = false);
 
    /** \brief Get a list of sample rates the input (recording) device
     * supports.
@@ -152,7 +152,7 @@ public:
     * standard rates.
     */
    static std::vector<long> GetSupportedCaptureRates(int devIndex = -1,
-                                               double rate = 0.0);
+                                               double rate = 0.0, bool onlyRequested = false);
 
    /** \brief Get a list of sample rates the current input/output device
     * combination supports.
@@ -279,6 +279,7 @@ protected:
    static int mCachedCaptureIndex;
    static std::vector<long> mCachedCaptureRates;
    static std::vector<long> mCachedSampleRates;
+   static bool mCachedRateListsComplete;
    static double mCachedBestRateIn;
 
 protected:
