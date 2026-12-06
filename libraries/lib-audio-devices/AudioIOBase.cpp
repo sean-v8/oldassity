@@ -32,6 +32,7 @@ std::vector<long> AudioIOBase::mCachedPlaybackRates;
 int AudioIOBase::mCachedCaptureIndex = -1;
 std::vector<long> AudioIOBase::mCachedCaptureRates;
 std::vector<long> AudioIOBase::mCachedSampleRates;
+bool AudioIOBase::mCachedRateListsComplete = true;
 double AudioIOBase::mCachedBestRateIn = 0.0;
 
 const int AudioIOBase::StandardRates[] = {
@@ -121,7 +122,7 @@ std::vector<long> CommonSampleRates(const std::vector<long> &playback,
 }
 }
 
-void AudioIOBase::HandleDeviceChange()
+void AudioIOBase::HandleDeviceChange([[maybe_unused]] bool initializing)
 {
    // This should not happen, but it would screw things up if it did.
    // Vaughan, 2010-10-08: But it *did* happen, due to a bug, and nobody
@@ -139,19 +140,40 @@ void AudioIOBase::HandleDeviceChange()
        mCachedCaptureIndex == recDeviceNum)
        return;
 
-   // cache playback/capture rates
    wxStopWatch rateProbe;
-   mCachedPlaybackRates = GetSupportedPlaybackRates(playDeviceNum);
-   const auto playbackTime = rateProbe.Time();
-   rateProbe.Start();
-   mCachedCaptureRates = GetSupportedCaptureRates(recDeviceNum);
-   const auto captureTime = rateProbe.Time();
-   mCachedSampleRates = CommonSampleRates(mCachedPlaybackRates, mCachedCaptureRates);
    const auto *playInfo = Pa_GetDeviceInfo(playDeviceNum);
    const auto *recInfo = Pa_GetDeviceInfo(recDeviceNum);
-   wxLogMessage("Audio initialization: playback rates (%s) took %ld ms, capture rates (%s) took %ld ms",
-                playInfo ? HostName(playInfo) : wxString("no device"), playbackTime,
-                recInfo ? HostName(recInfo) : wxString("no device"), captureTime);
+   bool deferFullSweep = false;
+#ifdef __linux__
+   const auto *playHost = playInfo ? Pa_GetHostApiInfo(playInfo->hostApi) : nullptr;
+   const auto *recHost = recInfo ? Pa_GetHostApiInfo(recInfo->hostApi) : nullptr;
+   if (initializing && playHost && recHost &&
+       playHost->type == paALSA && recHost->type == paALSA) {
+      // 44.1 kHz is the existing first choice for a new project.
+      constexpr double defaultRate = 44100;
+      auto playback = GetSupportedPlaybackRates(playDeviceNum, defaultRate, true);
+      auto capture = GetSupportedCaptureRates(recDeviceNum, defaultRate, true);
+      if (!playback.empty() && !capture.empty()) {
+         mCachedPlaybackRates = std::move(playback);
+         mCachedCaptureRates = std::move(capture);
+         deferFullSweep = true;
+         wxLogMessage("Audio initialization: ALSA default-rate checks took %ld ms; full sweep deferred",
+                      rateProbe.Time());
+      }
+   }
+#endif
+   if (!deferFullSweep) {
+      rateProbe.Start();
+      mCachedPlaybackRates = GetSupportedPlaybackRates(playDeviceNum);
+      const auto playbackTime = rateProbe.Time();
+      rateProbe.Start();
+      mCachedCaptureRates = GetSupportedCaptureRates(recDeviceNum);
+      wxLogMessage("Audio initialization: playback rates (%s) took %ld ms, capture rates (%s) took %ld ms",
+                   playInfo ? HostName(playInfo) : wxString("no device"), playbackTime,
+                   recInfo ? HostName(recInfo) : wxString("no device"), rateProbe.Time());
+   }
+   mCachedRateListsComplete = !deferFullSweep;
+   mCachedSampleRates = CommonSampleRates(mCachedPlaybackRates, mCachedCaptureRates);
    mCachedPlaybackIndex = playDeviceNum;
    mCachedCaptureIndex = recDeviceNum;
    mCachedBestRateIn = 0.0;
@@ -185,8 +207,7 @@ void AudioIOBase::HandleDeviceChange()
    }
 #endif
 
-   // that might have given us no rates whatsoever, so we have to guess an
-   // answer to do the next bit
+   // Use the verified startup rate, or the highest common rate after a full sweep.
    int numrates = mCachedSampleRates.size();
    int highestSampleRate;
    if (numrates > 0)
@@ -202,9 +223,7 @@ void AudioIOBase::HandleDeviceChange()
    }
 
    int error;
-   // This tries to open the device with the samplerate worked out above, which
-   // will be the highest available for play and record on the device, or
-   // 44.1kHz if the info cannot be fetched.
+   // Open a temporary stream at the chosen rate to configure the mixer.
 
    PaStream *stream;
 
@@ -402,7 +421,7 @@ bool AudioIOBase::IsMonitoring() const
    return ( mPortStreamV19 && mStreamToken==0 );
 }
 
-std::vector<long> AudioIOBase::GetSupportedPlaybackRates(int devIndex, double rate)
+std::vector<long> AudioIOBase::GetSupportedPlaybackRates(int devIndex, double rate, bool onlyRequested)
 {
    if (devIndex == -1)
    {  // weren't given a device index, get the prefs / default one
@@ -413,7 +432,10 @@ std::vector<long> AudioIOBase::GetSupportedPlaybackRates(int devIndex, double ra
    if (mCachedPlaybackIndex != -1 && devIndex == mCachedPlaybackIndex
          && (rate == 0.0 || make_iterator_range(mCachedPlaybackRates).contains(rate)))
    {
-      return mCachedPlaybackRates;
+      if (onlyRequested && rate > 0 && make_iterator_range(mCachedPlaybackRates).contains(rate))
+         return {static_cast<long>(rate)};
+      if (mCachedRateListsComplete)
+         return mCachedPlaybackRates;
    }
 
    std::vector<long> supported;
@@ -442,6 +464,13 @@ std::vector<long> AudioIOBase::GetSupportedPlaybackRates(int devIndex, double ra
    pars.suggestedLatency = devInfo->defaultHighOutputLatency;
    pars.hostApiSpecificStreamInfo = NULL;
 
+   if (onlyRequested) {
+      if (irate > 0 && !(isDirectSound && irate > 200000) &&
+          Pa_IsFormatSupported(NULL, &pars, irate) == paFormatIsSupported)
+         supported.push_back(irate);
+      return supported;
+   }
+
    // JKC: PortAudio Errors handled OK here.  No need to report them
    for (i = 0; i < NumRatesToTry; i++)
    {
@@ -468,7 +497,7 @@ std::vector<long> AudioIOBase::GetSupportedPlaybackRates(int devIndex, double ra
    return supported;
 }
 
-std::vector<long> AudioIOBase::GetSupportedCaptureRates(int devIndex, double rate)
+std::vector<long> AudioIOBase::GetSupportedCaptureRates(int devIndex, double rate, bool onlyRequested)
 {
    if (devIndex == -1)
    {  // not given a device, look up in prefs / default
@@ -479,7 +508,10 @@ std::vector<long> AudioIOBase::GetSupportedCaptureRates(int devIndex, double rat
    if (mCachedCaptureIndex != -1 && devIndex == mCachedCaptureIndex
          && (rate == 0.0 || make_iterator_range(mCachedCaptureRates).contains(rate)))
    {
-      return mCachedCaptureRates;
+      if (onlyRequested && rate > 0 && make_iterator_range(mCachedCaptureRates).contains(rate))
+         return {static_cast<long>(rate)};
+      if (mCachedRateListsComplete)
+         return mCachedCaptureRates;
    }
 
    std::vector<long> supported;
@@ -511,6 +543,13 @@ std::vector<long> AudioIOBase::GetSupportedCaptureRates(int devIndex, double rat
    pars.sampleFormat = paFloat32;
    pars.suggestedLatency = latencyDuration / 1000.0;
    pars.hostApiSpecificStreamInfo = NULL;
+
+   if (onlyRequested) {
+      if (irate > 0 && !(isDirectSound && irate > 200000) &&
+          Pa_IsFormatSupported(&pars, NULL, irate) == paFormatIsSupported)
+         supported.push_back(irate);
+      return supported;
+   }
 
    for (i = 0; i < NumRatesToTry; i++)
    {
@@ -550,7 +589,7 @@ std::vector<long> AudioIOBase::GetSupportedSampleRates(
    }
 
    // Check if we can use the cached rates
-   if (mCachedPlaybackIndex != -1 && mCachedCaptureIndex != -1 &&
+   if (mCachedRateListsComplete && mCachedPlaybackIndex != -1 && mCachedCaptureIndex != -1 &&
          playDevice == mCachedPlaybackIndex &&
          recDevice == mCachedCaptureIndex &&
          (rate == 0.0 || make_iterator_range(mCachedSampleRates).contains(rate)))
@@ -569,6 +608,10 @@ std::vector<long> AudioIOBase::GetSupportedSampleRates(
  * the real rates. */
 int AudioIOBase::GetOptimalSupportedSampleRate()
 {
+   if (!mCachedRateListsComplete && getPlayDevIndex() == mCachedPlaybackIndex &&
+       getRecordDevIndex() == mCachedCaptureIndex && !mCachedSampleRates.empty())
+      return mCachedSampleRates.front();
+
    auto rates = GetSupportedSampleRates();
 
    if (make_iterator_range(rates).contains(44100))
