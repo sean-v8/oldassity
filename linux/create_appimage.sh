@@ -93,13 +93,13 @@ ln -sf share/icons/hicolor/scalable/apps/oldassity.svg "${appdir}/.DirIcon"
 
 # HACK: Some wxWidget libraries depend on themselves. Add
 # them to LD_LIBRARY_PATH so that linuxdeploy can find them.
-export LD_LIBRARY_PATH="${appdir}/usr/lib:${appdir}/usr/lib/audacity:${LD_LIBRARY_PATH-}"
+export LD_LIBRARY_PATH="${appdir}/usr/lib:${appdir}/usr/lib/oldassity:${LD_LIBRARY_PATH-}"
 
 # When running on GitHub actions - libararies are sometimes installed into the DEB_HOST_MULTIARCH
 # based location
 if [ -f "/etc/debian_version" ]; then
    archDir=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
-   export LD_LIBRARY_PATH="${appdir}/usr/lib/${archDir}:${appdir}/usr/lib/${archDir}/audacity:${LD_LIBRARY_PATH-}"
+   export LD_LIBRARY_PATH="${appdir}/usr/lib/${archDir}:${appdir}/usr/lib/${archDir}/oldassity:${LD_LIBRARY_PATH-}"
 fi
 
 # Prevent linuxdeploy setting RUNPATH in binaries that shouldn't have it
@@ -111,13 +111,13 @@ echo "###########################################"
 echo "Cleaning up package"
 echo "###########################################"
 
-find "${appdir}/lib/audacity" -maxdepth 1 ! \( -type d \) -exec rm -v {} \;
+find "${appdir}/lib/oldassity" -maxdepth 1 ! \( -type d \) -exec rm -v {} \;
 
 if [ -f "/etc/debian_version" ]; then
    archDir=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 
-   if [[ -d "${appdir}/lib/${archDir}/audacity" ]]; then
-      find "${appdir}/lib/${archDir}/audacity" -maxdepth 1 ! \( -type d \) -exec rm -v {} \;
+   if [[ -d "${appdir}/lib/${archDir}/oldassity" ]]; then
+      find "${appdir}/lib/${archDir}/oldassity" -maxdepth 1 ! \( -type d \) -exec rm -v {} \;
    fi
 fi
 
@@ -129,7 +129,6 @@ chmod +x "${appdir}/AppRun.wrapped"
 # Put the non-RUNPATH binaries back
 mv "${appdir}/../findlib" "${appdir}/bin/findlib"
 
-mv "${appdir}/share/metainfo/audacity.appdata.xml" "${appdir}/share/metainfo/org.audacityteam.Audacity.appdata.xml"
 ##########################################################################
 # BUNDLE REMAINING DEPENDENCIES MANUALLY
 ##########################################################################

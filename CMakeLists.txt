@@ -248,8 +248,8 @@ cmake_dependent_option(
 
 cmake_dependent_option(
    ${_OPT}has_updates_check
-   "Build updates checking features into Audacity"
-   On
+   "Build upstream update-checking support"
+   Off
    "${_OPT}has_networking"
    Off
 )
@@ -435,7 +435,7 @@ set( CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE )
 
 # Adjust them for the Mac
 if( CMAKE_SYSTEM_NAME MATCHES "Darwin" )
-   set( _APPDIR "Audacity.app/Contents" )
+   set( _APPDIR "Oldassity.app/Contents" )
    set( _DEST "${_DESTDIR}/${_APPDIR}" )
    set( _EXEDIR "${_APPDIR}/MacOS" )
    set( _MODDIR "${_APPDIR}/modules" )
@@ -571,7 +571,7 @@ endif()
 
 # Define Audacity's name
 if( CMAKE_SYSTEM_NAME MATCHES "Darwin|Windows" )
-   set( AUDACITY_NAME "Audacity" )
+   set( AUDACITY_NAME "Oldassity" )
 else()
    set( AUDACITY_NAME "oldassity" )
 endif()

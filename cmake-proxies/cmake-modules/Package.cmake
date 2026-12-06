@@ -1,8 +1,8 @@
 set(CPACK_PACKAGE_VERSION_MAJOR "${AUDACITY_VERSION}") # X
 set(CPACK_PACKAGE_VERSION_MINOR "${AUDACITY_RELEASE}") # Y
 set(CPACK_PACKAGE_VERSION_PATCH "${AUDACITY_REVISION}") # Z
-set(CPACK_PACKAGE_VENDOR "Audacity")
-set(CPACK_PACKAGE_HOMEPAGE_URL "https://audacityteam.org")
+set(CPACK_PACKAGE_VENDOR "Oldassity")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/sean-v8/oldassity")
 
 # X.Y.Z-alpha-20210615
 set(CPACK_PACKAGE_VERSION "${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION}${AUDACITY_SUFFIX}")
@@ -26,8 +26,8 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
 endif()
 
 # audacity-linux-X.Y.Z-alpha-20210615
-set(CPACK_PACKAGE_FILE_NAME "audacity-${os}-${CPACK_PACKAGE_VERSION}")
-set(zsync_name "audacity-${os}-*") # '*' is wildcard (here it means any version)
+set(CPACK_PACKAGE_FILE_NAME "oldassity-${os}-${CPACK_PACKAGE_VERSION}")
+set(zsync_name "oldassity-${os}-*") # '*' is wildcard (here it means any version)
 
 if(DEFINED AUDACITY_ARCH_LABEL)
    # audacity-linux-X.Y.Z-alpha-20210615-x86_64
@@ -46,7 +46,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux")
    set(CPACK_EXTERNAL_PACKAGE_SCRIPT "${PROJECT_SOURCE_DIR}/linux/package_appimage.cmake")
    if(AUDACITY_BUILD_LEVEL EQUAL 2)
       # Enable updates. See https://github.com/AppImage/AppImageSpec/blob/master/draft.md#update-information
-      set(CPACK_AUDACITY_APPIMAGE_UPDATE_INFO "gh-releases-zsync|audacity|audacity|latest|${zsync_name}.AppImage.zsync")
+      set(CPACK_AUDACITY_APPIMAGE_UPDATE_INFO "gh-releases-zsync|sean-v8|oldassity|latest|${zsync_name}.AppImage.zsync")
    endif()
    get_property(CPACK_AUDACITY_FINDLIB_LOCATION TARGET findlib PROPERTY RUNTIME_OUTPUT_DIRECTORY)
 elseif( CMAKE_SYSTEM_NAME STREQUAL "Darwin" )
@@ -54,7 +54,6 @@ elseif( CMAKE_SYSTEM_NAME STREQUAL "Darwin" )
 
    set( CPACK_COMMAND_HDIUTIL "${CMAKE_SOURCE_DIR}/scripts/build/macOS/hdiutil_wrapper.sh" )
 
-   set( CPACK_DMG_BACKGROUND_IMAGE "${CMAKE_SOURCE_DIR}/mac/Resources/Audacity-DMG-background.png")
    set( CPACK_DMG_DS_STORE_SETUP_SCRIPT "${CMAKE_SOURCE_DIR}/scripts/build/macOS/DMGSetup.scpt")
 
    if( ${_OPT}perform_codesign )
@@ -74,7 +73,7 @@ endif()
 if( CMAKE_GENERATOR MATCHES "Makefiles|Ninja" )
    set( CPACK_SOURCE_GENERATOR "TGZ" )
 
-   set( CPACK_SOURCE_PACKAGE_FILE_NAME "audacity-sources-${CPACK_PACKAGE_VERSION}" )
+   set( CPACK_SOURCE_PACKAGE_FILE_NAME "oldassity-sources-${CPACK_PACKAGE_VERSION}" )
    list( APPEND CPACK_PRE_BUILD_SCRIPTS "${CMAKE_SOURCE_DIR}/cmake-proxies/cmake-modules/CopySourceVariables.cmake" )
 
    set(CPACK_SOURCE_IGNORE_FILES

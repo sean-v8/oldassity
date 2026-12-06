@@ -52,7 +52,7 @@ foreach( source ${SOURCES} )
       set( mo "${dst}/oldassity.mo" )
       install( FILES "${mo}" DESTINATION "${CMAKE_INSTALL_LOCALEDIR}/${lang}/LC_MESSAGES" )
    else()
-      set( mo "${dst}/audacity.mo" )
+      set( mo "${dst}/oldassity.mo" )
    endif()
 
    add_custom_command(
