@@ -1480,7 +1480,7 @@ bool AudacityApp::InitPart2()
 
    if (parser->Found(wxT("v")))
    {
-      wxPrintf("Audacity v%s\n", AUDACITY_VERSION_STRING);
+      wxPrintf("Oldassity v%s\n", AUDACITY_VERSION_STRING);
       exit(0);
    }
 
@@ -1953,7 +1953,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
 
       if (parser->Found(wxT("v")))
       {
-         wxPrintf("Audacity v%s\n", AUDACITY_VERSION_STRING);
+         wxPrintf("Oldassity v%s\n", AUDACITY_VERSION_STRING);
          return false;
       }
 
@@ -2271,7 +2271,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
    // Display Audacity's version if requested
    if (parser->Found(wxT("v")))
    {
-      wxPrintf("Audacity v%s\n", AUDACITY_VERSION_STRING);
+      wxPrintf("Oldassity v%s\n", AUDACITY_VERSION_STRING);
 
       return false;
    }
@@ -2392,7 +2392,7 @@ std::unique_ptr<wxCmdLineParser> AudacityApp::ParseCommandLine()
    parser->AddSwitch(wxT("t"), wxT("test"), _("run self diagnostics"));
 
    /*i18n-hint: This displays the Audacity version */
-   parser->AddSwitch(wxT("v"), wxT("version"), _("display Audacity version"));
+   parser->AddSwitch(wxT("v"), wxT("version"), _("display Oldassity version"));
 
    /*i18n-hint: This is a list of one or more files that Audacity
     *           should open upon startup */

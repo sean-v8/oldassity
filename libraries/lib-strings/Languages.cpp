@@ -62,14 +62,20 @@ static void FindFilesInPathList(const wxString & pattern,
    }
 }
 
+#ifdef __linux__
+static constexpr auto CatalogName = L"oldassity";
+#else
+static constexpr auto CatalogName = L"audacity";
+#endif
+
 static bool TranslationExists(const FilePaths &pathList, wxString code)
 {
    FilePaths results;
-   FindFilesInPathList(code + L"/audacity.mo", pathList, results);
+   FindFilesInPathList(code + L"/" + wxString(CatalogName) + L".mo", pathList, results);
 #if defined(__WXMAC__)
-   FindFilesInPathList(code + L".lproj/audacity.mo", pathList, results);
+   FindFilesInPathList(code + L".lproj/" + wxString(CatalogName) + L".mo", pathList, results);
 #endif
-   FindFilesInPathList(code + L"/LC_MESSAGES/audacity.mo", pathList, results);
+   FindFilesInPathList(code + L"/LC_MESSAGES/" + wxString(CatalogName) + L".mo", pathList, results);
    return (results.size() > 0);
 }
 
@@ -364,7 +370,7 @@ wxString SetLang( const FilePaths &pathList, const wxString & lang )
    sLocale->AddCatalog(wxT("wxstd"));
 
    // Must match TranslationExists() in Languages.cpp
-   sLocale->AddCatalog("audacity");
+   sLocale->AddCatalog(CatalogName);
 
    // Initialize internationalisation (number formats etc.)
    //

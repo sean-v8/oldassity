@@ -48,7 +48,12 @@ foreach( source ${SOURCES} )
    endif()
 
    set( po "${_SRCDIR}/${source}" )
-   set( mo "${dst}/audacity.mo" )
+   if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
+      set( mo "${dst}/oldassity.mo" )
+      install( FILES "${mo}" DESTINATION "${CMAKE_INSTALL_LOCALEDIR}/${lang}/LC_MESSAGES" )
+   else()
+      set( mo "${dst}/audacity.mo" )
+   endif()
 
    add_custom_command(
       DEPENDS
@@ -79,7 +84,7 @@ endforeach()
 
 add_custom_target( "${TARGET}" ALL DEPENDS ${OUTPUTS} SOURCES "${SOURCES}" )
 
-if( NOT CMAKE_SYSTEM_NAME MATCHES "Darwin" )
+if( NOT CMAKE_SYSTEM_NAME MATCHES "Darwin|Linux" )
    if( NOT "${CMAKE_GENERATOR}" MATCHES "Visual Studio*")
       install( DIRECTORY ${locale}/
                TYPE LOCALE )

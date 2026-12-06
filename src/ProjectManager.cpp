@@ -326,7 +326,7 @@ void InitProjectWindow( ProjectWindow &window )
 
    wxLogMessage("New project: ruler, scrollbars and window icon took %ld ms", layoutStage.Time());
    window.UpdateStatusWidths();
-   auto msg = XO("Welcome to Audacity version %s")
+   auto msg = XO("Welcome to Oldassity version %s")
       .Format( AUDACITY_VERSION_STRING );
    ProjectManager::Get( project ).SetStatusText( msg, mainStatusBarField );
 

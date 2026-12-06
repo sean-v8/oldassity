@@ -20,11 +20,19 @@ if( NOT CMAKE_SYSTEM_NAME MATCHES "Darwin" )
       install( FILES "${_SRCDIR}/audacity.svg"
                DESTINATION "${_DATADIR}/icons/hicolor/scalable/apps"
                RENAME oldassity.svg )
-      install( DIRECTORY "${_SRCDIR}/icons/"
-               DESTINATION "${_DATADIR}/icons/hicolor"
-               FILES_MATCHING PATTERN "*.png" )
-      install( FILES ${PIXMAPS}
-               DESTINATION "${_DATADIR}/pixmaps" )
+      if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
+         foreach( size 16 22 24 32 48 )
+            install( FILES "${_SRCDIR}/icons/${size}x${size}/audacity.png"
+                     DESTINATION "${_DATADIR}/icons/hicolor/${size}x${size}/apps"
+                     RENAME oldassity.png )
+         endforeach()
+      else()
+         install( DIRECTORY "${_SRCDIR}/icons/"
+                  DESTINATION "${_DATADIR}/icons/hicolor"
+                  FILES_MATCHING PATTERN "*.png" )
+         install( FILES ${PIXMAPS}
+                  DESTINATION "${_DATADIR}/pixmaps" )
+      endif()
    endif()
 endif()
 
