@@ -56,9 +56,68 @@ jobs:
           path: release/Oldassity-Linux-x86_64.AppImage
           if-no-files-found: error
 
+  package-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            asset: Oldassity-Windows-x86_64
+            extension: zip
+          - runner: macos-15
+            asset: Oldassity-macOS-arm64
+            extension: dmg
+          - runner: macos-15-intel
+            asset: Oldassity-macOS-x86_64
+            extension: dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Conan
+        run: python -m pip install 'conan>=2,<3'
+      - name: Build and package Oldassity
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+          ASSET: ${{ matrix.asset }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          options=(-Daudacity_has_updates_check=OFF -Daudacity_perform_codesign=OFF)
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            options+=(-G "Visual Studio 17 2022" -A x64)
+          else
+            options+=(-G Xcode "-DMACOS_ARCHITECTURE=$(uname -m)")
+          fi
+          cmake -S . -B build "${options[@]}"
+          cmake --build build --config Release --parallel 2
+
+          # Skip Finder-based disk image styling on unattended macOS runners.
+          cpack --config build/CPackConfig.cmake -C Release -D CPACK_DMG_DS_STORE_SETUP_SCRIPT=
+          shopt -s nullglob
+          packages=(build/package/*."$EXTENSION")
+          if (( ${#packages[@]} != 1 )); then
+            echo "Expected exactly one $EXTENSION package"
+            exit 1
+          fi
+          mkdir release
+          cp "${packages[0]}" "release/$ASSET.$EXTENSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: release/${{ matrix.asset }}.${{ matrix.extension }}
+          if-no-files-found: error
+
   publish:
     if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.publish)
-    needs: package
+    needs: [package, package-native]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -66,7 +125,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: oldassity-linux-x86_64
+          merge-multiple: true
       - name: Publish the calendar prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,6 +150,12 @@ jobs:
             echo "::error::Tag $tag already points to $tagged_commit."
             exit 1
           fi
-          sha256sum Oldassity-Linux-x86_64.AppImage > SHA256SUMS
-          gh release create "$tag" Oldassity-Linux-x86_64.AppImage SHA256SUMS \
+          assets=(
+            Oldassity-Linux-x86_64.AppImage
+            Oldassity-Windows-x86_64.zip
+            Oldassity-macOS-arm64.dmg
+            Oldassity-macOS-x86_64.dmg
+          )
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$tag" "${assets[@]}" SHA256SUMS \
             --verify-tag --title "Oldassity $tag" --generate-notes --prerelease --latest=false
