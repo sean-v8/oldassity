@@ -183,6 +183,10 @@ class Profiles:
             profile['conf']['tools.apple:sdk_path'] = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path']).decode('utf-8').strip()
             # Keep zlib 1.2.13's legacy Mac fallback from redefining SDK fdopen.
             profile['conf']['zlib/1.2.13@audacity/stable:tools.build:cflags'] = '["-Dfdopen=fdopen"]'
+            # libpng's header generator invokes the preprocessor directly.
+            # CPATH reaches both that invocation and the regular compiler.
+            shim = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'compat', 'libpng'))
+            profile['buildenv'] = {'libpng/1.6.39@audacity/stable:CPATH': shim}
             if not is_host_profile:
                 # For build tools - use a higher version of macOS
                 profile['settings']['os.version'] = "10.15" if get_conan_arch(args.build_arch) == 'x86_64' else "11.0"
@@ -192,4 +196,4 @@ class Profiles:
 
         with open(profile_path, 'w') as f:
             f.write('# This file is auto-generated. \n\n')
-            profile.write(f)
+            profile.write(f, space_around_delimiters=False)
