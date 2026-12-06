@@ -22,7 +22,7 @@ struct EffectFourBandSettings
    double mHighMid { 0.0 };
    double mTreble { 0.0 };
    double mGain { 0.0 };
-   bool mLink { false };
+   bool mLink { true };
    bool mBassEnabled { true };
    bool mLowMidEnabled { true };
    bool mHighMidEnabled { true };
