@@ -15,6 +15,7 @@ struct TrackWaveformPreview
 
    static constexpr size_t defaultResolution = 256;
    static const TrackWaveformPreview *Find(const WaveTrack &track);
+   static void Clear(WaveTrack &track);
    static void Generate(WaveTrack &track, size_t resolution);
 
    bool IsStale(const WaveTrack &track) const;

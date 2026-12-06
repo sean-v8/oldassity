@@ -1389,7 +1389,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    };
 
    mTrackTitle = addStackHeader(XO("Track effects power"), {}, mTrackPower, true);
-   mPreviewButton->SetToolTip(XO("Generate a waveform preview. Right-click for resolution.").Translation());
+   mPreviewButton->SetToolTip(XO("Generate a waveform preview. Right-click for options.").Translation());
    mPreviewButton->Disable();
    mPreviewButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
       const auto track = std::dynamic_pointer_cast<WaveTrack>(mCurrentTrack.lock());
@@ -1409,6 +1409,18 @@ RealtimeEffectPanel::RealtimeEffectPanel(
             mPreviewResolution = resolution;
          }, item->GetId());
       }
+      menu.AppendSeparator();
+      const auto track = std::dynamic_pointer_cast<WaveTrack>(mCurrentTrack.lock());
+      const auto owner = track ? track->GetOwner() : nullptr;
+      const auto leader = owner ? static_cast<WaveTrack *>(*owner->Find(track.get())) : nullptr;
+      auto *clear = menu.Append(wxID_ANY, XO("Clear Preview").Translation());
+      clear->Enable(leader && TrackWaveformPreview::Find(*leader));
+      menu.Bind(wxEVT_MENU, [this](wxCommandEvent &) {
+         const auto current = std::dynamic_pointer_cast<WaveTrack>(mCurrentTrack.lock());
+         if (const auto list = current ? current->GetOwner() : nullptr)
+            if (auto *selected = static_cast<WaveTrack *>(*list->Find(current.get())))
+               TrackWaveformPreview::Clear(*selected);
+      }, clear->GetId());
       mPreviewButton->PopupMenu(&menu);
    });
    mTrackTitle->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent &) {
