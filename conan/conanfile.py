@@ -17,14 +17,14 @@ def global_copy_files(conanfile, dependency_info):
     elif conanfile.settings.os == "Macos":
         if len(dependency_info.cpp_info.libdirs) == 0:
             return
-        copied_files = copy(conanfile, "*.dylib*", dependency_info.cpp_info.libdirs[0], f"{conanfile.build_folder}/Audacity.app/Contents/Frameworks")
+        copied_files = copy(conanfile, "*.dylib*", dependency_info.cpp_info.libdirs[0], f"{conanfile.build_folder}/Oldassity.app/Contents/Frameworks")
     elif conanfile.settings.os:
         if len(dependency_info.cpp_info.libdirs) == 0:
             return
         # On Linux we also set the correct rpath for the copied libraries
         patchelf_path = os.path.join(conanfile.dependencies.build["patchelf"].cpp_info.bindirs[0], "patchelf")
 
-        lib_dir = conanfile.options.lib_dir if conanfile.options.lib_dir else "lib/audacity"
+        lib_dir = conanfile.options.lib_dir if conanfile.options.lib_dir else "lib/oldassity"
 
         conanfile.output.info(f"Copying files from {dependency_info.cpp_info.libdirs[0]} to {conanfile.build_folder}/{lib_dir}")
 
@@ -102,7 +102,7 @@ class CrashpadDependency(AudacityDependency):
         if conanfile.settings.os == "Windows":
             dst_path += f"/{conanfile.settings.build_type}"
         elif conanfile.settings.os == "Macos":
-            dst_path += "/Audacity.app/Contents/MacOS"
+            dst_path += "/Oldassity.app/Contents/MacOS"
         else:
             dst_path += "/bin"
 
