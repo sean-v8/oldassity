@@ -182,7 +182,7 @@ class Profiles:
             import subprocess
             profile['conf']['tools.apple:sdk_path'] = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path']).decode('utf-8').strip()
             # Keep zlib 1.2.13's legacy Mac fallback from redefining SDK fdopen.
-            profile['conf']['zlib/1.2.13:tools.build:cflags'] = '["-Dfdopen=fdopen"]'
+            profile['conf']['zlib/1.2.13@audacity/stable:tools.build:cflags'] = '["-Dfdopen=fdopen"]'
             if not is_host_profile:
                 # For build tools - use a higher version of macOS
                 profile['settings']['os.version'] = "10.15" if get_conan_arch(args.build_arch) == 'x86_64' else "11.0"

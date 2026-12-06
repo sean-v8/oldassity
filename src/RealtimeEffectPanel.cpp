@@ -17,7 +17,6 @@
 #include <wx/dialog.h>
 #include <wx/listbox.h>
 #include <wx/listctrl.h>
-#include <wx/generic/listctrl.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
 #include <wx/statbmp.h>
@@ -208,7 +207,7 @@ namespace
       wxDialog dialog(&parent, wxID_ANY,
          master ? _("Manage Master Presets") : _("Manage Track Presets"));
       auto *layout = safenew wxBoxSizer(wxVERTICAL);
-      auto *list = safenew wxGenericListCtrl(&dialog, wxID_ANY, wxDefaultPosition,
+      auto *list = safenew wxListCtrl(&dialog, wxID_ANY, wxDefaultPosition,
          wxSize(400, 210), wxLC_REPORT | wxLC_NO_HEADER | wxLC_EDIT_LABELS);
       list->InsertColumn(0, _("Preset"), wxLIST_FORMAT_LEFT, 365);
       list->SetName(_("Realtime effect presets"));
