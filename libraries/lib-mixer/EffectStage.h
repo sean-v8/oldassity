@@ -19,6 +19,7 @@
 #include "EffectInterface.h"
 #include "SampleCount.h"
 #include <functional>
+#include <utility>
 
 class WideSampleSequence;
 
@@ -27,6 +28,9 @@ class MIXER_API EffectStage final : public AudioGraph::Source {
    // To force usage of Create() instead
    struct CreateToken {};
 public:
+   using OutputObserver = std::function<void(const Buffers &, size_t)>;
+   void SetOutputObserver(OutputObserver observer) { mOutputObserver = std::move(observer); }
+
    using Factory = std::function<std::shared_ptr<EffectInstance>()>;
 
    //! Don't call directly but use Create()
@@ -85,6 +89,7 @@ private:
    [[nodiscard]] std::optional<size_t> FetchProcessAndAdvance(
       Buffers &data, size_t bound, bool doZeros, size_t outBufferOffset = 0);
 
+   OutputObserver mOutputObserver;
    Source &mUpstream;
    //! @invariant mInBuffers.BlockSize() <= mInBuffers.Remaining()
    Buffers &mInBuffers;

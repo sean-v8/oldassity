@@ -13,6 +13,8 @@
 #include <wx/app.h>
 #include <wx/button.h>
 #include "TrackWaveformPreview.h"
+#include <cmath>
+#include <wx/slider.h>
 #include <wx/statline.h>
 #include <wx/dialog.h>
 #include <wx/listbox.h>
@@ -1396,6 +1398,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       if (owner) {
          const auto leader = static_cast<WaveTrack *>(*owner->Find(track.get()));
          TrackWaveformPreview::Generate(*leader, mPreviewResolution);
+         UpdatePreviewStage();
       }
    });
    mPreviewButton->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent &) {
@@ -1413,12 +1416,13 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       const auto owner = track ? track->GetOwner() : nullptr;
       const auto leader = owner ? static_cast<WaveTrack *>(*owner->Find(track.get())) : nullptr;
       auto *clear = menu.Append(wxID_ANY, XO("Clear Preview").Translation());
-      clear->Enable(leader && TrackWaveformPreview::Find(*leader));
+      clear->Enable(leader && TrackWaveformPreview::StageCount(*leader));
       menu.Bind(wxEVT_MENU, [this](wxCommandEvent &) {
          const auto current = std::dynamic_pointer_cast<WaveTrack>(mCurrentTrack.lock());
          if (const auto list = current ? current->GetOwner() : nullptr)
             if (auto *selected = static_cast<WaveTrack *>(*list->Find(current.get())))
                TrackWaveformPreview::Clear(*selected);
+         UpdatePreviewStage();
       }, clear->GetId());
       mPreviewButton->PopupMenu(&menu);
    });
@@ -1428,7 +1432,27 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    auto *EffectList = safenew ThemedWindowWrapper<RealtimeEffectListWindow>(this, wxID_ANY);
    EffectList->SetBackgroundColorIndex(clrMedium);
    mEffectList = EffectList;
-   vSizer->Add(mEffectList, 1, wxEXPAND);
+   auto *trackStack = safenew wxBoxSizer(wxHORIZONTAL);
+   auto *stageRail = safenew wxBoxSizer(wxVERTICAL);
+   stageRail->Add(safenew wxStaticText(this, wxID_ANY,
+      wxString::FromUTF8("\xF0\x9F\x91\x81")), 0, wxALIGN_CENTER_HORIZONTAL);
+   mPreviewStage = safenew wxSlider(this, wxID_ANY, 0, 0, 1,
+      wxDefaultPosition, wxDefaultSize, wxSL_VERTICAL);
+   mPreviewStage->SetName(XO("Preview stage").Translation());
+   stageRail->Add(mPreviewStage, 1, wxALIGN_CENTER_HORIZONTAL);
+   trackStack->Add(stageRail, 0, wxEXPAND | wxLEFT, 4);
+   trackStack->Add(mEffectList, 1, wxEXPAND);
+   vSizer->Add(trackStack, 1, wxEXPAND);
+
+   mPreviewDetails = safenew wxStaticText(this, wxID_ANY, wxEmptyString,
+      wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+   vSizer->Add(mPreviewDetails, 0, wxEXPAND | wxLEFT | wxRIGHT, 6);
+   mPreviewStage->Bind(wxEVT_SLIDER, [this](wxCommandEvent &) {
+      if (auto *leader = PreviewTrack())
+         TrackWaveformPreview::SelectStage(*leader, mPreviewStage->GetValue());
+      UpdatePreviewStage();
+   });
+   UpdatePreviewStage();
 
    vSizer->Add(safenew wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 6);
 
@@ -1650,6 +1674,7 @@ void RealtimeEffectPanel::SetTrack(const std::shared_ptr<SampleTrack>& track)
       mPreviewButton->Enable();
       mEffectList->SetTrack(mProject, track);
       mCurrentTrack = track;
+      UpdatePreviewStage();
       UpdatePowerButtons();
       //i18n-hint: argument - track name
       mHeader->SetName(wxString::Format(_("Realtime effects for %s"), track->GetName()));
@@ -1666,7 +1691,40 @@ void RealtimeEffectPanel::ResetTrack()
    mTrackPower->PopUp();
    mEffectList->ResetTrack();
    mCurrentTrack.reset();
+   UpdatePreviewStage();
    mHeader->SetName(wxEmptyString);
+}
+
+WaveTrack *RealtimeEffectPanel::PreviewTrack() const
+{
+   const auto track = std::dynamic_pointer_cast<WaveTrack>(mCurrentTrack.lock());
+   const auto owner = track ? track->GetOwner() : nullptr;
+   return owner ? static_cast<WaveTrack *>(*owner->Find(track.get())) : nullptr;
+}
+
+void RealtimeEffectPanel::UpdatePreviewStage()
+{
+   const auto *track = PreviewTrack();
+   const auto count = track ? TrackWaveformPreview::StageCount(*track) : 0;
+   const auto stage = track ? TrackWaveformPreview::SelectedStage(*track) : 0;
+   mPreviewStage->Enable(count != 0);
+   mPreviewStage->SetRange(0, static_cast<int>(std::max<size_t>(1, count)));
+   mPreviewStage->SetValue(static_cast<int>(stage));
+   auto label = count ? XO("Source waveform").Translation() : wxString{};
+   if (const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr) {
+      const auto peak = preview->AbsolutePeak();
+      label = XO("After active effect %d").Format(static_cast<int>(stage)).Translation();
+      if (preview->IsStale(*track))
+         label += wxT("*");
+      if (peak > 0 && std::isfinite(peak)) {
+         const auto db = 20.0 * std::log10(peak);
+         label += XO(" · %.2f dBFS peak · %+.2f dB to −0.02 dBFS")
+            .Format(db, -0.02 - db).Translation();
+      }
+   }
+   mPreviewDetails->SetLabel(label);
+   mPreviewDetails->SetToolTip(label);
+   mPreviewStage->SetToolTip(label);
 }
 
 void RealtimeEffectPanel::SavePowerSettings()
