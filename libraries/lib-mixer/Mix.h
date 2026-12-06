@@ -17,6 +17,8 @@
 #include "MixerOptions.h"
 #include "SampleFormat.h"
 
+#include <functional>
+
 class sampleCount;
 class BoundedEnvelope;
 class EffectStage;
@@ -42,6 +44,8 @@ class MIXER_API Mixer : private AudioGraph::Source {
 
       std::shared_ptr<const WideSampleSequence> pSequence;
       Stages stages;
+      // Called with the latency-compensated output of a track effect.
+      std::function<void(size_t, const AudioGraph::Buffers &, size_t)> observeStage;
    };
    using Inputs = std::vector<Input>;
 

@@ -15,10 +15,14 @@ struct TrackWaveformPreview
 
    static constexpr size_t defaultResolution = 256;
    static const TrackWaveformPreview *Find(const WaveTrack &track);
+   static size_t StageCount(const WaveTrack &track);
+   static size_t SelectedStage(const WaveTrack &track);
+   static void SelectStage(WaveTrack &track, size_t stage);
    static void Clear(WaveTrack &track);
    static void Generate(WaveTrack &track, size_t resolution);
 
    bool IsStale(const WaveTrack &track) const;
+   float AbsolutePeak() const;
    Peak Range(size_t channel, double first, double last) const;
 
    size_t resolution{defaultResolution};

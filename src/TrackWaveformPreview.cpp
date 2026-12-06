@@ -20,9 +20,15 @@
 namespace {
 constexpr size_t levelRatio = 16;
 
+struct TrackStages
+{
+   std::vector<TrackWaveformPreview> outputs;
+   size_t selected{}; // Zero displays the ordinary waveform.
+};
+
 struct PreviewCache : ClientData::Base
 {
-   std::map<TrackId, TrackWaveformPreview> entries;
+   std::map<TrackId, TrackStages> entries;
 };
 
 const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
@@ -82,7 +88,8 @@ void Include(Peak &peak, Peak other)
 }
 }
 
-const TrackWaveformPreview *TrackWaveformPreview::Find(const WaveTrack &track)
+namespace {
+const TrackStages *FindStages(const WaveTrack &track)
 {
    const auto owner = track.GetOwner();
    auto *project = owner ? owner->GetOwner() : nullptr;
@@ -92,6 +99,38 @@ const TrackWaveformPreview *TrackWaveformPreview::Find(const WaveTrack &track)
    const auto &entries = cache->entries;
    const auto found = entries.find(track.GetId());
    return found == entries.end() ? nullptr : &found->second;
+}
+
+}
+
+const TrackWaveformPreview *TrackWaveformPreview::Find(const WaveTrack &track)
+{
+   const auto *stages = FindStages(track);
+   return stages && stages->selected ? &stages->outputs[stages->selected - 1] : nullptr;
+}
+
+size_t TrackWaveformPreview::StageCount(const WaveTrack &track)
+{
+   const auto *stages = FindStages(track);
+   return stages ? stages->outputs.size() : 0;
+}
+
+size_t TrackWaveformPreview::SelectedStage(const WaveTrack &track)
+{
+   const auto *stages = FindStages(track);
+   return stages ? stages->selected : 0;
+}
+
+void TrackWaveformPreview::SelectStage(WaveTrack &track, size_t stage)
+{
+   const auto [cache, project] = GetCache(track);
+   if (!cache)
+      return;
+   const auto entry = cache->entries.find(track.GetId());
+   if (entry == cache->entries.end() || stage > entry->second.outputs.size())
+      return;
+   entry->second.selected = stage;
+   TrackPanel::Get(*project).RefreshTrack(&track);
 }
 
 bool TrackWaveformPreview::IsStale(const WaveTrack &track) const
@@ -112,6 +151,12 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    if (!cache || track.GetEndTime() <= track.GetStartTime())
       return;
 
+   auto effects = GetEffectStages(track);
+   if (effects.empty()) {
+      Clear(track);
+      return;
+   }
+
    TrackWaveformPreview result;
    result.resolution = resolution;
    result.rate = track.GetRate();
@@ -121,28 +166,44 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    result.channels.resize(track.NChannels());
    const auto expected = static_cast<unsigned long long>(
       std::ceil((result.end - result.start) * result.rate));
+   // Bound the new summaries for a long track with many stages.
+   constexpr size_t fineSummaryBudget = 128 * 1024 * 1024;
+   while ((expected / result.resolution + 1) * result.channels.size()
+          * effects.size() * sizeof(Peak) > fineSummaryBudget)
+      result.resolution *= 2;
+
+   TrackStages stages;
    for (auto &levels : result.channels)
-      levels.emplace_back().reserve(expected / resolution + 1);
+      levels.emplace_back();
+   stages.outputs.assign(effects.size(), result);
+   for (auto &output : stages.outputs)
+      for (auto &levels : output.channels)
+         levels.front().reserve(expected / result.resolution + 1);
 
    {
       Mixer::Inputs inputs;
       inputs.emplace_back(StretchingSequence::Create(track, track.GetClipInterfaces()),
-         GetEffectStages(track));
+         std::move(effects));
+      inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
+                                     size_t count) {
+         auto &output = stages.outputs[stage];
+         for (size_t channel = 0; channel < output.channels.size(); ++channel) {
+            auto &buckets = output.channels[channel].front();
+            const auto samples = buffers.Positions()[channel];
+            for (size_t frame = 0; frame < count; ++frame) {
+               if ((output.frames + frame) % output.resolution == 0)
+                  buckets.push_back(EmptyPeak());
+               Include(buckets.back(), {samples[frame], samples[frame]});
+            }
+         }
+         output.frames += count;
+      };
       Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0}, result.start, result.end,
          static_cast<unsigned>(result.channels.size()), 8192, false,
          result.rate, floatSample, true, nullptr, false};
       auto progress = BasicUI::MakeProgress(XO("Generating waveform preview"),
          Verbatim(track.GetName()), BasicUI::ProgressShowCancel);
       while (const auto count = mixer.Process()) {
-         for (size_t channel = 0; channel < result.channels.size(); ++channel) {
-            auto &buckets = result.channels[channel].front();
-            const auto samples = reinterpret_cast<const float *>(mixer.GetBuffer(channel));
-            for (size_t frame = 0; frame < count; ++frame) {
-               if ((result.frames + frame) % resolution == 0)
-                  buckets.push_back(EmptyPeak());
-               Include(buckets.back(), {samples[frame], samples[frame]});
-            }
-         }
          result.frames += count;
          if (progress && progress->Poll(std::min<unsigned long long>(result.frames, expected),
                expected) != BasicUI::ProgressResult::Success)
@@ -150,21 +211,24 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
       }
    }
 
-   if (!result.frames || result.IsStale(track))
+   if (!result.frames || result.frames + 1 < expected || result.IsStale(track) ||
+       std::any_of(stages.outputs.begin(), stages.outputs.end(),
+          [&](const auto &output) { return output.frames != result.frames; }))
       return;
 
-   for (auto &levels : result.channels) {
-      while (levels.back().size() > levelRatio) {
-         const auto &fine = levels.back();
-         std::vector<Peak> coarse;
-         for (size_t index = 0; index < fine.size(); ++index) {
-            if (index % levelRatio == 0)
-               coarse.push_back(EmptyPeak());
-            Include(coarse.back(), fine[index]);
+   for (auto &output : stages.outputs)
+      for (auto &levels : output.channels) {
+         while (levels.back().size() > levelRatio) {
+            const auto &fine = levels.back();
+            std::vector<Peak> coarse;
+            for (size_t index = 0; index < fine.size(); ++index) {
+               if (index % levelRatio == 0)
+                  coarse.push_back(EmptyPeak());
+               Include(coarse.back(), fine[index]);
+            }
+            levels.push_back(std::move(coarse));
          }
-         levels.push_back(std::move(coarse));
       }
-   }
 
    // Reclaim cached previews for tracks which have been removed.
    for (auto entry = cache->entries.begin(); entry != cache->entries.end();) {
@@ -176,8 +240,18 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
       else
          ++entry;
    }
-   cache->entries.insert_or_assign(track.GetId(), std::move(result));
+   stages.selected = stages.outputs.size();
+   cache->entries.insert_or_assign(track.GetId(), std::move(stages));
    TrackPanel::Get(*project).RefreshTrack(&track);
+}
+
+float TrackWaveformPreview::AbsolutePeak() const
+{
+   float peak{};
+   for (const auto &levels : channels)
+      for (const auto &[minimum, maximum] : levels.back())
+         peak = std::max({peak, std::abs(minimum), std::abs(maximum)});
+   return peak;
 }
 
 TrackWaveformPreview::Peak TrackWaveformPreview::Range(

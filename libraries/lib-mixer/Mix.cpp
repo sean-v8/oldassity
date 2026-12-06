@@ -144,7 +144,8 @@ Mixer::Mixer(Inputs inputs,
          warpOptions, highQuality, mayThrow, mTimesAndSpeed,
          (pMixerSpec ? &pMixerSpec->mMap[i] : nullptr));
       AudioGraph::Source *pDownstream = &source;
-      for (const auto &stage : input.stages) {
+      for (size_t index = 0; index < input.stages.size(); ++index) {
+         const auto &stage = input.stages[index];
          // Make a mutable copy of stage.settings
          auto &settings = mSettings.emplace_back(stage.settings);
          // TODO: more-than-two-channels
@@ -163,8 +164,14 @@ Mixer::Mixer(Inputs inputs,
             *pDownstream, stageInput,
             factory, settings, outRate, std::nullopt
          ));
-         if (pNewDownstream)
+         if (pNewDownstream) {
+            if (input.observeStage)
+               pNewDownstream->SetOutputObserver(
+                  [observer = input.observeStage, index](const auto &buffers, size_t count) {
+                     observer(index, buffers, count);
+                  });
             pDownstream = pNewDownstream.get();
+         }
          else {
             // Just omit the failed stage from rendering
             // TODO propagate the error?

@@ -219,6 +219,8 @@ std::optional<size_t> EffectStage::Acquire(Buffers &data, size_t bound)
    assert(result <= data.Remaining());
    assert(result <= Remaining());
    assert(bound == 0 || Remaining() == 0 || result > 0);
+   if (result && mOutputObserver)
+      mOutputObserver(data, result);
    return { result };
 }
 
