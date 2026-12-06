@@ -201,7 +201,7 @@ TrackListHolder MixAndRender(const TrackIterRange<const WaveTrack> &trackRange,
 #include "RealtimeEffectState.h"
 
 template<typename Host>
-std::vector<MixerOptions::StageSpecification> GetEffectStagesFor(const Host &host)
+std::vector<MixerOptions::StageSpecification> GetEffectStagesFor(const Host &host, std::vector<size_t> *rows = nullptr)
 {
    auto &effects = RealtimeEffectList::Get(host);
    if (!effects.IsActive())
@@ -217,20 +217,25 @@ std::vector<MixerOptions::StageSpecification> GetEffectStagesFor(const Host &hos
       const auto &settings = pState->GetSettings();
       if (!settings.has_value())
          continue;
-      auto &stage = result.emplace_back(MixerOptions::StageSpecification{
+      if (rows)
+         rows->push_back(i);
+      result.emplace_back(MixerOptions::StageSpecification{
          [pEffect]{ return pEffect->MakeInstance(); },
          settings });
    }
    return result;
 }
 
-std::vector<MixerOptions::StageSpecification> GetEffectStages(const WaveTrack &track)
+std::vector<MixerOptions::StageSpecification> GetEffectStages(
+   const WaveTrack &track, std::vector<size_t> *rows)
 {
+   if (rows)
+      rows->clear();
    const auto list = track.GetOwner();
    const auto *project = list ? list->GetOwner() : nullptr;
    if (project && !RealtimeEffectList::Get(*project).AreProjectEffectsEnabled())
       return {};
-   return GetEffectStagesFor(track);
+   return GetEffectStagesFor(track, rows);
 }
 
 std::vector<MixerOptions::StageSpecification> GetMasterEffectStages(const AudacityProject &project)

@@ -2,6 +2,7 @@
 #define __OLDASSITY_TRACK_WAVEFORM_PREVIEW__
 
 #include <wx/string.h>
+#include <wx/colour.h>
 #include <cstddef>
 #include <vector>
 #include <utility>
@@ -15,6 +16,12 @@ struct TrackWaveformPreview
 
    static constexpr size_t defaultResolution = 256;
    static const TrackWaveformPreview *Find(const WaveTrack &track);
+   enum class Color { Automatic, Rose, Gold, Lilac, Green };
+   static Color GetColor(const WaveTrack &track);
+   static void SetColor(WaveTrack &track, Color color);
+   static wxColour StageColor(const WaveTrack &track, size_t stage);
+   static const std::vector<size_t> &StageRows(const WaveTrack &track);
+   static bool StagesStale(const WaveTrack &track);
    static size_t StageCount(const WaveTrack &track);
    static size_t SelectedStage(const WaveTrack &track);
    static void SelectStage(WaveTrack &track, size_t stage);
