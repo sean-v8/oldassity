@@ -66,6 +66,7 @@ Sequence::Sequence(
 :  mpFactory(pFactory),
    mSampleFormats{ orig.mSampleFormats },
    mImportedFileName(orig.mImportedFileName),
+   mImportedAudioSource(orig.mImportedAudioSource),
    mMinSamples(orig.mMinSamples),
    mMaxSamples(orig.mMaxSamples)
 {
@@ -394,6 +395,7 @@ std::unique_ptr<Sequence> Sequence::Copy( const SampleBlockFactoryPtr &pFactory,
    // Make a new Sequence object for the specified factory:
    auto dest = std::make_unique<Sequence>(pFactory, mSampleFormats);
    dest->mImportedFileName = mImportedFileName;
+   dest->mImportedAudioSource = mImportedAudioSource;
    if (s0 >= s1 || s0 >= mNumSamples || s1 < 0) {
       return dest;
    }
@@ -857,6 +859,8 @@ bool Sequence::HandleXMLTag(const std::string_view& tag, const AttributesList &a
          if (!path.empty())
             mImportedFileName = wxFileName(path).GetFullName();
       }
+      if (mImportedAudioSource.path.empty() && mBlock.empty())
+         mImportedAudioSource = wb.sb->GetExternalAudioSource();
       mBlock.push_back(wb);
 
       return true;
@@ -899,6 +903,12 @@ bool Sequence::HandleXMLTag(const std::string_view& tag, const AttributesList &a
          {
             mImportedFileName = value.ToWString();
          }
+         else if (attr == "importedAudioPath")
+            mImportedAudioSource.path = value.ToWString();
+         else if (attr == "importedAudioBytes")
+            value.TryGet(mImportedAudioSource.bytes);
+         else if (attr == "importedAudioModified")
+            value.TryGet(mImportedAudioSource.modified);
          else if (attr == "sampleformat")
          {
             // This attribute is a sample format, normal int
@@ -1014,6 +1024,11 @@ void Sequence::WriteXML(XMLWriter &xmlFile) const
    if (!mImportedFileName.empty())
       xmlFile.WriteAttr(wxT("importedFilename"), mImportedFileName);
 
+   if (!mImportedAudioSource.path.empty()) {
+      xmlFile.WriteAttr(wxT("importedAudioPath"), mImportedAudioSource.path);
+      xmlFile.WriteAttr(wxT("importedAudioBytes"), mImportedAudioSource.bytes);
+      xmlFile.WriteAttr(wxT("importedAudioModified"), mImportedAudioSource.modified);
+   }
    xmlFile.WriteAttr(wxT("maxsamples"), mMaxSamples);
    xmlFile.WriteAttr(wxT("sampleformat"),
       static_cast<size_t>( mSampleFormats.Stored() ) );

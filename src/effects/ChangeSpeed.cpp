@@ -20,6 +20,7 @@
 #include "LoadEffects.h"
 
 #include <math.h>
+#include <vector>
 
 #include <wx/choice.h>
 #include <wx/slider.h>
@@ -28,6 +29,7 @@
 #include "../LabelTrack.h"
 #include "Prefs.h"
 #include "Resample.h"
+#include "Sequence.h"
 #include "ShuttleGui.h"
 #include "SyncLock.h"
 #include "../widgets/NumericTextCtrl.h"
@@ -272,6 +274,27 @@ bool EffectChangeSpeed::Process(EffectInstance &, EffectSettings &)
             const LinearTimeWarper warper{
                mCurT0, mCurT0, mCurT1, mCurT0 + newLength };
 
+            // The resampler writes fresh sequences. Remember which imports
+            // supplied the rendered audio before replacing the old clips.
+            struct SourceRange {
+               double begin, end;
+               wxString name;
+               ExternalAudioSource source;
+            };
+            std::vector<std::vector<SourceRange>> sourceRanges;
+            for (const auto channel : outWaveTrack.Channels()) {
+               auto &ranges = sourceRanges.emplace_back();
+               for (const auto &clip : channel->GetTrack().GetClips()) {
+                  const auto begin = std::max(mCurT0, clip->GetPlayStartTime());
+                  const auto end = std::min(mCurT1, clip->GetPlayEndTime());
+                  if (end > begin) {
+                     const auto &sequence = *clip->GetSequence(0);
+                     ranges.push_back({warper.Warp(begin), warper.Warp(end),
+                        sequence.GetImportedFileName(), sequence.GetImportedAudioSource()});
+                  }
+               }
+            }
+
             outWaveTrack.ClearAndPaste(mCurT0, mCurT1,
                *newTracks, true, true, &warper);
 
@@ -279,6 +302,31 @@ bool EffectChangeSpeed::Process(EffectInstance &, EffectSettings &)
             for (const auto [st, et] : gaps)
                if (st >= mCurT0 && et <= mCurT1 && st != et)
                   outWaveTrack.SplitDelete(warper.Warp(st), warper.Warp(et));
+
+            auto ranges = sourceRanges.begin();
+            const auto tolerance = 0.5 / outWaveTrack.GetRate();
+            for (const auto channel : outWaveTrack.Channels()) {
+               for (const auto &clip : channel->GetTrack().GetClips()) {
+                  const SourceRange *match{};
+                  for (const auto &range : *ranges) {
+                     if (std::min(range.end, clip->GetPlayEndTime()) -
+                         std::max(range.begin, clip->GetPlayStartTime()) <= tolerance)
+                        continue;
+                     if (match && (match->name != range.name ||
+                           !(match->source == range.source))) {
+                        match = nullptr;
+                        break;
+                     }
+                     match = &range;
+                  }
+                  auto &sequence = *clip->GetSequence(0);
+                  if (match && sequence.GetImportedFileName().empty()) {
+                     sequence.SetImportedFileName(match->name);
+                     sequence.SetImportedAudioSource(match->source);
+                  }
+               }
+               ++ranges;
+            }
          }
          else
             mCurTrackNum += outWaveTrack.NChannels();

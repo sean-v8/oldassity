@@ -31,6 +31,18 @@ using SampleBlockFactoryPtr = std::shared_ptr<SampleBlockFactory>;
 
 using SampleBlockID = long long;
 
+struct ExternalAudioSource
+{
+   wxString path;
+   long long bytes{};
+   long long modified{};
+
+   bool operator==(const ExternalAudioSource &other) const
+   {
+      return path == other.path && bytes == other.bytes && modified == other.modified;
+   }
+};
+
 class MinMaxRMS
 {
 public:
@@ -88,6 +100,7 @@ public:
    virtual size_t GetSpaceUsage() const = 0;
 
    virtual wxString GetExternalAudioPath() const { return {}; }
+   virtual ExternalAudioSource GetExternalAudioSource() const { return {}; }
 
    virtual void SaveXML(XMLWriter &xmlFile) = 0;
 

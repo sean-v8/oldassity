@@ -20,6 +20,7 @@
 #include "XMLTagHandler.h"
 
 #include "SampleCount.h"
+#include "SampleBlock.h"
 #include "AudioSegmentSampleView.h"
 
 class SampleBlock;
@@ -213,6 +214,8 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
    // Import provenance for reports. This name never resolves an audio file.
    const wxString &GetImportedFileName() const { return mImportedFileName; }
    void SetImportedFileName(const wxString &name) { mImportedFileName = name; }
+   const ExternalAudioSource &GetImportedAudioSource() const { return mImportedAudioSource; }
+   void SetImportedAudioSource(const ExternalAudioSource &source) { mImportedAudioSource = source; }
    size_t GetIdealBlockSize() const;
 
    //
@@ -243,6 +246,7 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
    BlockArray    mBlock;
    SampleFormats  mSampleFormats;
    wxString mImportedFileName;
+   ExternalAudioSource mImportedAudioSource;
 
    // Not size_t!  May need to be large:
    sampleCount   mNumSamples{ 0 };
