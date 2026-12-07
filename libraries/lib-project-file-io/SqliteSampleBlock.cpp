@@ -252,6 +252,12 @@ public:
    {
       return mWav ? mWav->path : wxString{};
    }
+
+   ExternalAudioSource GetExternalAudioSource() const override
+   {
+      return mWav ? ExternalAudioSource{mWav->path, mWav->bytes, mWav->modified}
+                  : ExternalAudioSource{};
+   }
    void SaveXML(XMLWriter &xmlFile) override;
 
 private:
@@ -452,8 +458,11 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    if (clips.size() != static_cast<size_t>(reader.info.channels))
       THROW_INCONSISTENCY_EXCEPTION;
 
-   for (auto *clip : clips)
-      clip->GetSequence(0)->SetImportedFileName(name.GetFullName());
+   for (auto *clip : clips) {
+      auto &sequence = *clip->GetSequence(0);
+      sequence.SetImportedFileName(name.GetFullName());
+      sequence.SetImportedAudioSource({reference.path, reference.bytes, reference.modified});
+   }
 
    const auto chunkSize = clips.front()->GetSequence(0)->GetMaxBlockSize();
    std::vector<float> interleaved(chunkSize * clips.size());

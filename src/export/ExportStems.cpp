@@ -47,6 +47,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -396,14 +397,7 @@ std::set<wxString> LinkedSources(const WaveTrack &track)
 }
 
 #ifdef __linux__
-struct OriginalSource
-{
-   wxString path;
-   wxULongLong size;
-   wxDateTime modified;
-};
-
-void OfferToTrashSources(AudacityProject &project, const std::vector<OriginalSource> &sources)
+void OfferToTrashSources(AudacityProject &project, const std::vector<ExternalAudioSource> &sources)
 {
    if (sources.empty())
       return;
@@ -413,15 +407,21 @@ void OfferToTrashSources(AudacityProject &project, const std::vector<OriginalSou
       for (const auto *track : TrackList::Get(*open).Any<WaveTrack>())
          stillLinked.merge(LinkedSources(*track));
 
-   const auto unchanged = [](const OriginalSource &source) {
+   const auto unchanged = [](const ExternalAudioSource &source) {
       const wxFileName file(source.path);
-      return source.size != wxInvalidSize && source.modified.IsValid() &&
-         file.GetSize() == source.size && file.GetModificationTime() == source.modified;
+      const auto bytes = file.GetSize();
+      const auto modified = file.GetModificationTime();
+      return file.IsAbsolute() && source.bytes > 0 && bytes != wxInvalidSize &&
+         bytes.GetValue() == static_cast<unsigned long long>(source.bytes) &&
+         modified.IsValid() && modified.GetValue().GetValue() == source.modified;
    };
-   std::vector<OriginalSource> eligible;
+   std::vector<ExternalAudioSource> eligible;
    wxString paths;
    for (const auto &source : sources)
-      if (!stillLinked.count(source.path) && unchanged(source)) {
+      if (unchanged(source) &&
+          std::none_of(stillLinked.begin(), stillLinked.end(), [&](const auto &path) {
+             return wxFileName(source.path).SameAs(wxFileName(path));
+          })) {
          eligible.push_back(source);
          paths += "\n" + source.path;
       }
@@ -452,9 +452,7 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
       const auto *clip = track.GetLeftmostClip();
       if (!clip)
          return {};
-      // The sequence origin retains a leading trim, including audio hidden
-      // before zero. The visible start would count the trim as a track move.
-      return std::llround(clip->GetSequenceStartTime() * rate);
+      return std::llround(clip->GetPlayStartTime() * rate);
    };
    const auto reference = anchor(*tracks.front());
    if (!reference)
@@ -485,8 +483,6 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
                sources += " / ";
             sources += name;
          }
-         if (sources.empty() && *origin == *reference)
-            continue;
          auto name = track->GetName();
          singleLine(sources);
          singleLine(name);
@@ -797,15 +793,30 @@ void ExportStems(AudacityProject &project)
          if (const auto *audio = AudioIOBase::Get(); audio && audio->IsBusy())
             throw ExportError{XO("Stop audio playback or recording before replacing project audio.")};
 #ifdef __linux__
-      std::vector<OriginalSource> originalSources;
+      std::vector<ExternalAudioSource> originalSources;
       if (options.trash) {
-         std::set<wxString> paths;
+         std::map<wxString, ExternalAudioSource> candidates;
+         const auto remember = [&](const ExternalAudioSource &source) {
+            if (source.path.empty() || source.bytes <= 0)
+               return;
+            auto [entry, inserted] = candidates.emplace(source.path, source);
+            if (!inserted && !(entry->second == source))
+               entry->second.bytes = 0; // Conflicting identities for one path.
+         };
          for (const auto *track : tracks)
-            paths.merge(LinkedSources(*track));
-         for (const auto &path : paths) {
-            const wxFileName file(path);
-            originalSources.push_back({path, file.GetSize(), file.GetModificationTime()});
-         }
+            for (const auto channel : track->Channels()) {
+               for (const auto *clip : channel->GetTrack().GetAllClips())
+                  for (const auto &block : clip->GetSequence(0)->GetBlockArray())
+                     remember(block.sb->GetExternalAudioSource());
+               for (const auto &clip : channel->GetTrack().GetClips())
+                  remember(clip->GetSequence(0)->GetImportedAudioSource());
+            }
+         for (const auto &[path, source] : candidates)
+            if (source.bytes > 0 &&
+                std::none_of(plannedPaths.begin(), plannedPaths.end(), [&](const auto &output) {
+                   return wxFileName(path).SameAs(wxFileName(output));
+                }))
+               originalSources.push_back(source);
       }
 #endif
       // Duplicates freeze the export inputs and retain the same sample blocks.
