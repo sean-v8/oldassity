@@ -11,7 +11,9 @@
 #ifndef __AUDACITY_TRACK_PANEL__
 #define __AUDACITY_TRACK_PANEL__
 
+#include <array>
 #include <chrono>
+#include <map>
 #include <vector>
 
 #include <wx/setup.h> // for wxUSE_* macros
@@ -21,6 +23,7 @@
 #include "Prefs.h"
 
 #include "SelectedRegion.h"
+#include "Track.h"
 
 #include "CellularPanel.h"
 #include "Observer.h"
@@ -223,6 +226,15 @@ protected:
    } mTimer;
 
    int mTimeCount;
+   struct PlaybackMeterState
+   {
+      std::array<float, 2> levels{};
+      std::array<float, 2> held{};
+      std::array<std::chrono::steady_clock::time_point, 2> holdUntil{};
+   };
+   std::map<TrackId, PlaybackMeterState> mPlaybackMeters;
+   void UpdatePlaybackMeters(bool active);
+   void DrawPlaybackMeters(wxDC &dc);
 
    bool mRefreshBacking;
 

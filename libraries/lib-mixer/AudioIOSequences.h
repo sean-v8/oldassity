@@ -33,6 +33,10 @@ struct MIXER_API PlayableSequence
 
    //! May vary asynchronously
    virtual bool GetMute() const = 0;
+
+   // Playback worker publishes post-fader peaks before the master effects.
+   virtual void AccumulatePlaybackPeaks(const std::array<float, 2> &) const {}
+   virtual void ResetPlaybackPeaks() const {}
 };
 
 using ConstPlayableSequences =

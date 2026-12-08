@@ -261,6 +261,8 @@ public:
    //!These buffers are used to mix and process the result of processed source channels.
    //!Number of buffers equals to number of output channels.
    std::vector<std::array<float, 4>> mMasterInputGains;
+   std::vector<float> mTrackMeterBuffer;
+   std::atomic<bool> mTrackMetersEnabled{false};
    std::vector<std::vector<float>> mMasterBuffers;
    /*! Read by worker threads but unchanging during playback */
    RingBuffers mPlaybackBuffers;
@@ -530,6 +532,10 @@ public:
    wxArrayString GetInputSourceNames();
 
    sampleFormat GetCaptureFormat() { return mCaptureFormat; }
+   static constexpr auto TrackMetersPreference = wxT("/GUI/ShowTrackMeters");
+   void SetTrackMetersEnabled(bool enabled)
+   { mTrackMetersEnabled.store(enabled, std::memory_order_relaxed); }
+
    size_t GetNumPlaybackChannels() const { return mNumPlaybackChannels; }
    size_t GetNumCaptureChannels() const { return mNumCaptureChannels; }
 
