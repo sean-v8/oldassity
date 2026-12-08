@@ -1,6 +1,7 @@
 #include "../CommonCommandFlags.h"
 #include "../Menus.h"
 #include "PlayableTrack.h"
+#include "AudioIO.h"
 #include "Prefs.h"
 #include "Project.h"
 #include "ProjectHistory.h"
@@ -611,6 +612,19 @@ void OnShowClipping(const CommandContext &context)
    trackPanel.Refresh(false);
 }
 
+void OnShowTrackMeters(const CommandContext &context)
+{
+   const auto enabled = !gPrefs->Read(AudioIO::TrackMetersPreference, false);
+   gPrefs->Write(AudioIO::TrackMetersPreference, enabled);
+   gPrefs->Flush();
+   if (auto *audio = AudioIO::Get())
+      audio->SetTrackMetersEnabled(enabled);
+   for (const auto &project : AllProjects{}) {
+      CommandManager::Get(*project).Check(wxT("ShowTrackMeters"), enabled);
+      TrackPanel::Get(*project).Refresh(false);
+   }
+}
+
 void OnShowNameOverlay(const CommandContext &context)
 {
    auto &project = context.project;
@@ -743,6 +757,9 @@ BaseItemSharedPtr ViewMenu()
          Command( wxT("ShowTrackNameInWaveform"), XXO("Show Track &Name as overlay"),
             FN(OnShowNameOverlay), AlwaysEnabledFlag,
             Options{}.CheckTest( wxT("/GUI/ShowTrackNameInWaveform"), false ) ),
+         Command( wxT("ShowTrackMeters"), XXO("Show Track &Meters"),
+            FN(OnShowTrackMeters), AlwaysEnabledFlag,
+            Options{}.CheckTest(AudioIO::TrackMetersPreference, false) ),
          Command( wxT("ShowClipping"), XXO("&Show Clipping in Waveform"),
             FN(OnShowClipping), AlwaysEnabledFlag,
             Options{}.CheckTest( wxT("/GUI/ShowClipping"), false ) )

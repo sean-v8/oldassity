@@ -107,6 +107,9 @@ time warp info and AudioIOListener and whether the playback is looped.
 #include "RingBuffer.h"
 #include "Decibels.h"
 #include "Prefs.h"
+
+#include <cmath>
+#include <type_traits>
 #include "Project.h"
 #include "TransactionScope.h"
 
@@ -915,6 +918,9 @@ int AudioIO::StartStream(const TransportSequences &sequences,
    mLastRecordingOffset = 0;
    mCaptureSequences = sequences.captureSequences;
    mPlaybackSequences = sequences.playbackSequences;
+   SetTrackMetersEnabled(gPrefs->Read(TrackMetersPreference, false));
+   for (const auto &sequence : mPlaybackSequences)
+      sequence->ResetPlaybackPeaks();
 
    bool commit = false;
    auto cleanupSequences = finally([&]{
@@ -1286,6 +1292,7 @@ bool AudioIO::AllocateBuffers(
             );
 
             mMasterInputGains.assign(mPlaybackSequences.size(), {});
+            mTrackMeterBuffer.reserve(playbackBufferSize);
             mPlaybackMixers.clear();
 
             const auto &warpOptions =
@@ -1698,6 +1705,8 @@ void AudioIO::StopStream()
    mNumCaptureChannels = 0;
    mNumPlaybackChannels = 0;
 
+   for (const auto &sequence : mPlaybackSequences)
+      sequence->ResetPlaybackPeaks();
    mPlaybackSequences.clear();
    mCaptureSequences.clear();
 
@@ -2192,6 +2201,10 @@ bool AudioIO::ProcessPlaybackSlices(
       buffer.resize(samplesAvailable, 0);
    }
 
+   const bool meterTracks = mTrackMetersEnabled.load(std::memory_order_relaxed);
+   if (meterTracks)
+      mTrackMeterBuffer.resize(samplesAvailable);
+
    size_t bufferIndex = 0;
    const bool hasSolo = mbHasSoloSequences.load(std::memory_order_relaxed) ||
       std::any_of(mPlaybackSequences.begin(), mPlaybackSequences.end(),
@@ -2208,8 +2221,11 @@ bool AudioIO::ProcessPlaybackSlices(
       }
       const auto fade = mbMicroFades ? std::min(samplesAvailable,
          static_cast<size_t>(std::max(1.0, mRate * 0.005))) : size_t{0};
+      std::array<float, 2> peaks{};
       for (size_t output = 0; output < mNumPlaybackChannels; ++output) {
          auto &master = mMasterBuffers[output];
+         if (meterTracks)
+            std::fill(mTrackMeterBuffer.begin(), mTrackMeterBuffer.end(), 0.0f);
          for (size_t input = 0; input < std::min<size_t>(channels, 2); ++input) {
             const auto slot = output * 2 + input;
             const auto gain = silent ? 0.0f : matrix[slot];
@@ -2218,13 +2234,32 @@ bool AudioIO::ProcessPlaybackSlices(
                continue;
             const auto &source = mProcessingBuffers[bufferIndex + input];
             const auto step = fade ? (gain - previous) / fade : 0.0f;
-            for (size_t i = 0; i < fade; ++i)
-               master[i] += source[i] * (previous + i * step);
-            for (size_t i = fade; i < samplesAvailable; ++i)
-               master[i] += source[i] * gain;
+            const auto mix = [&](auto collect) {
+               const auto add = [&](size_t i, float value) {
+                  master[i] += value;
+                  if constexpr (decltype(collect)::value)
+                     mTrackMeterBuffer[i] += value;
+               };
+               for (size_t i = 0; i < fade; ++i)
+                  add(i, source[i] * (previous + i * step));
+               for (size_t i = fade; i < samplesAvailable; ++i)
+                  add(i, source[i] * gain);
+            };
+            if (meterTracks)
+               mix(std::true_type{});
+            else
+               mix(std::false_type{});
             previous = gain;
          }
+         if (meterTracks) {
+            const auto meterChannel = channels == 1 ? size_t{0} : output;
+            if (meterChannel < peaks.size())
+               for (const auto value : mTrackMeterBuffer)
+                  peaks[meterChannel] = std::max(peaks[meterChannel], std::abs(value));
+         }
       }
+      if (meterTracks)
+         sequence.AccumulatePlaybackPeaks(peaks);
       bufferIndex += channels;
    }
 

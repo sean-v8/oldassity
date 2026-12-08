@@ -84,6 +84,7 @@ is time to refresh some aspect of the screen.
 #include "FrameStatistics.h"
 
 #include "tracks/ui/TrackControls.h"
+#include "tracks/playabletrack/wavetrack/ui/WaveTrackControls.h"
 #include "tracks/ui/ChannelView.h"
 #include "tracks/ui/ChannelVRulerControls.h"
 
@@ -91,6 +92,7 @@ is time to refresh some aspect of the screen.
 #include "../images/Cursors.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include <wx/dc.h>
@@ -441,6 +443,9 @@ void TrackPanel::OnTimer(wxTimerEvent& )
    // Notify listeners for timer ticks
    window.GetPlaybackScroller().OnTimer();
 
+   UpdatePlaybackMeters(IsAudioActive() && gAudioIO &&
+      gAudioIO->GetNumPlaybackChannels() && !gAudioIO->IsPaused());
+
    DrawOverlays(false);
    mRuler->DrawOverlays(false);
 
@@ -520,7 +525,101 @@ void TrackPanel::OnPaint(wxPaintEvent & /* event */)
       // problems on Mac.)
       dc.DestroyClippingRegion();
       DrawOverlays(true, &dc);
+      DrawPlaybackMeters(dc);
    }
+}
+
+namespace {
+template<typename Visitor>
+void VisitPlaybackMeters(TrackPanel &panel, Visitor &&visitor)
+{
+   panel.VisitCells([&](const wxRect &rect, TrackPanelCell &cell) {
+      const auto *controls = dynamic_cast<const WaveTrackControls *>(&cell);
+      if (!controls)
+         return;
+      const auto meter = WaveTrackControls::PlaybackMeterRect(rect);
+      if (meter.IsEmpty() || !panel.GetClientRect().Intersects(meter))
+         return;
+      if (const auto track = controls->FindTrack())
+         visitor(static_cast<const WaveTrack &>(*track), meter);
+   });
+}
+}
+
+void TrackPanel::UpdatePlaybackMeters(bool active)
+{
+   if (!gPrefs->Read(AudioIO::TrackMetersPreference, false)) {
+      mPlaybackMeters.clear();
+      return;
+   }
+   if (!active && mPlaybackMeters.empty())
+      return;
+
+   const auto now = std::chrono::steady_clock::now();
+   // Drain every track, including off-screen ones, so scrolling cannot reveal
+   // a peak that has been accumulating for the entire playback session.
+   if (active) {
+      std::map<TrackId, PlaybackMeterState> current;
+      for (const auto *track : GetTracks()->Any<WaveTrack>()) {
+         const auto id = track->GetId();
+         auto entry = mPlaybackMeters.extract(id);
+         auto &state = entry.empty() ? current[id] : current.insert(std::move(entry)).position->second;
+         const auto peaks = track->TakePlaybackPeaks();
+         for (size_t channel = 0; channel < peaks.size(); ++channel) {
+            state.levels[channel] = std::max(peaks[channel], state.levels[channel] * 0.76f);
+            if (peaks[channel] >= state.held[channel] || now >= state.holdUntil[channel]) {
+               state.held[channel] = peaks[channel];
+               state.holdUntil[channel] = now + std::chrono::milliseconds{750};
+            }
+         }
+      }
+      mPlaybackMeters.swap(current);
+   }
+   else
+      mPlaybackMeters.clear();
+
+   VisitPlaybackMeters(*this, [&](const WaveTrack &, const wxRect &rect) {
+      // Reuse the backing bitmap. Only the meters need to be repainted.
+      wxWindow::Refresh(false, &rect);
+   });
+}
+
+void TrackPanel::DrawPlaybackMeters(wxDC &dc)
+{
+   if (!gPrefs->Read(AudioIO::TrackMetersPreference, false))
+      return;
+   const auto widthFraction = [](float peak) {
+      return peak > 0.0f
+         ? std::clamp(1.0f + std::log10(peak) / 3.0f, 0.0f, 1.0f)
+         : 0.0f;
+   };
+   const wxBrush background{wxColour{36, 36, 36}};
+   const wxBrush level{wxColour{79, 183, 123}};
+   const wxBrush clipping{wxColour{224, 89, 79}};
+   const wxPen marker{wxColour{235, 235, 235}};
+   const PlaybackMeterState empty;
+   VisitPlaybackMeters(*this, [&](const WaveTrack &track, const wxRect &rect) {
+      const auto entry = mPlaybackMeters.find(track.GetId());
+      const auto &state = entry == mPlaybackMeters.end() ? empty : entry->second;
+      const auto channels = track.NChannels() == 2 ? 2 : 1;
+      const auto height = (rect.height - channels + 1) / channels;
+      for (int channel = 0; channel < channels; ++channel) {
+         const auto y = rect.y + channel * (height + 1);
+         dc.SetPen(*wxTRANSPARENT_PEN);
+         dc.SetBrush(background);
+         dc.DrawRectangle(rect.x, y, rect.width, height);
+         const auto width = static_cast<int>(rect.width * widthFraction(state.levels[channel]));
+         if (width > 0) {
+            dc.SetBrush(state.held[channel] >= 1.0f ? clipping : level);
+            dc.DrawRectangle(rect.x, y, width, height);
+         }
+         const auto held = static_cast<int>((rect.width - 1) * widthFraction(state.held[channel]));
+         if (held > 0) {
+            dc.SetPen(marker);
+            dc.DrawLine(rect.x + held, y, rect.x + held, y + height);
+         }
+      }
+   });
 }
 
 void TrackPanel::MakeParentRedrawScrollbars()

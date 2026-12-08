@@ -40,6 +40,9 @@ public:
    // WideSampleSequence
    size_t NChannels() const override;
    float GetChannelGain(int channel) const override;
+   void AccumulatePlaybackPeaks(const std::array<float, 2> &peaks) const override
+   { mSequence.AccumulatePlaybackPeaks(peaks); }
+   void ResetPlaybackPeaks() const override { mSequence.ResetPlaybackPeaks(); }
    bool GetStereoMixGains(std::array<float, 4> &gains) const override;
    double GetStartTime() const override;
    double GetEndTime() const override;

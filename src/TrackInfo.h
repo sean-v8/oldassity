@@ -48,6 +48,7 @@ namespace TrackInfo
          kItemSyncLock         = 1 << 9,
          kItemStatusInfo2      = 1 << 10,
          kItemEffects          = 1 << 11,
+         kItemPlaybackMeter    = 1 << 12,
 
          kHighestBottomItem = kItemMinimize,
       };

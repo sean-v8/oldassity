@@ -51,6 +51,7 @@ public:
    static void SetHeightsByPan(TrackList &tracks);
    static void GetGainRect(const wxPoint & topLeft, wxRect &dest);
    static void GetPanRect(const wxPoint & topLeft, wxRect &dest);
+   static wxRect PlaybackMeterRect(const wxRect &controls);
 
    static LWSlider *GainSlider( CellularPanel &panel, const WaveTrack &wt );
    static LWSlider * GainSlider

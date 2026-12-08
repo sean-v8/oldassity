@@ -1129,6 +1129,28 @@ void WaveTrack::SetGain(float newGain)
    }
 }
 
+void WaveTrack::AccumulatePlaybackPeaks(const std::array<float, 2> &peaks) const
+{
+   for (size_t i = 0; i < peaks.size(); ++i) {
+      auto &peak = mPlaybackPeaks[i];
+      auto previous = peak.load(std::memory_order_relaxed);
+      while (previous < peaks[i] &&
+            !peak.compare_exchange_weak(previous, peaks[i], std::memory_order_relaxed))
+      {}
+   }
+}
+
+std::array<float, 2> WaveTrack::TakePlaybackPeaks() const
+{
+   return {mPlaybackPeaks[0].exchange(0.0f, std::memory_order_relaxed),
+      mPlaybackPeaks[1].exchange(0.0f, std::memory_order_relaxed)};
+}
+
+void WaveTrack::ResetPlaybackPeaks() const
+{
+   TakePlaybackPeaks();
+}
+
 float WaveTrack::GetPan() const
 {
    return WaveTrackData::Get(*this).GetPan();

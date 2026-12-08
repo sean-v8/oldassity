@@ -10,6 +10,7 @@ Paul Licameli split from TrackPanel.cpp
 
 
 #include "WaveTrackControls.h"
+#include "AudioIO.h"
 
 #include "../../ui/PlayableTrackButtonHandles.h"
 #include "WaveTrackSliderHandles.h"
@@ -17,7 +18,9 @@ Paul Licameli split from TrackPanel.cpp
 #include "WaveChannelView.h"
 #include "WaveChannelViewConstants.h"
 #include "AudioIOBase.h"
+#include <algorithm>
 #include <array>
+#include <iterator>
 
 #include "../../../../CellularPanel.h"
 #include "../../../../HitTestResult.h"
@@ -1384,6 +1387,29 @@ static const struct WaveTrackTCPLines
    } );
 } } waveTrackTCPLines;
 
+namespace {
+const TCPLines &MeterTrackTCPLines()
+{
+   static const auto lines = [] {
+      TCPLines result = waveTrackTCPLines;
+      const auto pan = std::find_if(result.begin(), result.end(),
+         [](const auto &line) { return line.items == TCPLine::kItemPan; });
+      result.insert(std::next(pan), {TCPLine::kItemPlaybackMeter, 12, 2, nullptr});
+      return result;
+   }();
+   return lines;
+}
+}
+
+wxRect WaveTrackControls::PlaybackMeterRect(const wxRect &controls)
+{
+   const auto [y, height] = CalcItemY(MeterTrackTCPLines(), TCPLine::kItemPlaybackMeter);
+   wxRect row{controls.x, controls.y + y, controls.width, height};
+   if (TrackInfo::HideTopItem(controls, row))
+      return {};
+   return row.Deflate(6, 1);
+}
+
 void WaveTrackControls::GetGainRect(const wxPoint &topleft, wxRect & dest)
 {
    TrackInfo::GetSliderHorizontalBounds( topleft, dest );
@@ -1477,7 +1503,8 @@ unsigned WaveTrackControls::DefaultWaveTrackHeight()
 
 const TCPLines &WaveTrackControls::GetTCPLines() const
 {
-   return waveTrackTCPLines;
+   return gPrefs->Read(AudioIO::TrackMetersPreference, false)
+      ? MeterTrackTCPLines() : waveTrackTCPLines;
 }
 
 namespace
