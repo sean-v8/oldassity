@@ -1,6 +1,10 @@
 #include "TrackWaveformPreview.h"
 
 #include "BasicUI.h"
+#include "effects/EBUR128.h"
+#include "effects/PreviewPeakGain.h"
+#include "RealtimeEffectState.h"
+#include "ProjectHistory.h"
 #include "Envelope.h"
 #include "MixAndRender.h"
 #include "Mix.h"
@@ -38,7 +42,7 @@ const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
    [](AudacityProject &) { return std::make_unique<PreviewCache>(); }
 };
 
-wxString Signature(const WaveTrack &track)
+wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {})
 {
    XMLStringWriter writer;
    writer.StartTag("preview");
@@ -46,7 +50,12 @@ wxString Signature(const WaveTrack &track)
    if (owner && owner->GetOwner())
       writer.WriteAttr("enabled", RealtimeEffectList::Get(*owner->GetOwner()).AreProjectEffectsEnabled());
    writer.WriteAttr("rate", track.GetRate(), 17);
-   RealtimeEffectList::Get(track).WriteXML(writer);
+   auto &chain = RealtimeEffectList::Get(const_cast<WaveTrack &>(track));
+   writer.WriteAttr("trackEnabled", chain.IsActive());
+   const auto count = lastRow ? std::min(*lastRow + 1, chain.GetStatesCount())
+                              : chain.GetStatesCount();
+   for (size_t index = 0; index < count; ++index)
+      chain.GetStateAt(index)->WriteXML(writer);
    for (const auto channel : track.Channels())
       for (const auto &clip : channel->GetTrack().GetClips()) {
          writer.StartTag("clip");
@@ -119,6 +128,15 @@ const TrackWaveformPreview *TrackWaveformPreview::Find(const WaveTrack &track)
    return stages && stages->selected ? &stages->outputs[stages->selected - 1] : nullptr;
 }
 
+const TrackWaveformPreview *TrackWaveformPreview::FindRow(const WaveTrack &track, size_t row)
+{
+   if (const auto *stages = FindStages(track))
+      for (const auto &output : stages->outputs)
+         if (output.row == row)
+            return &output;
+   return nullptr;
+}
+
 TrackWaveformPreview::Color TrackWaveformPreview::GetColor(const WaveTrack &track)
 {
    const auto *cache = FindCache(track);
@@ -156,7 +174,7 @@ const std::vector<size_t> &TrackWaveformPreview::StageRows(const WaveTrack &trac
 bool TrackWaveformPreview::StagesStale(const WaveTrack &track)
 {
    const auto *stages = FindStages(track);
-   return stages && stages->outputs.front().IsStale(track);
+   return stages && stages->outputs.back().IsStale(track);
 }
 
 size_t TrackWaveformPreview::StageCount(const WaveTrack &track)
@@ -185,7 +203,7 @@ void TrackWaveformPreview::SelectStage(WaveTrack &track, size_t stage)
 
 bool TrackWaveformPreview::IsStale(const WaveTrack &track) const
 {
-   return Signature(track) != signature;
+   return Signature(track, row) != signature;
 }
 
 void TrackWaveformPreview::Clear(WaveTrack &track)
@@ -213,7 +231,7 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    result.rate = track.GetRate();
    result.start = track.GetStartTime();
    result.end = track.GetEndTime();
-   result.signature = Signature(track);
+   const auto originalSignature = Signature(track);
    result.channels.resize(track.NChannels());
    const auto expected = static_cast<unsigned long long>(
       std::ceil((result.end - result.start) * result.rate));
@@ -245,41 +263,118 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    const auto original = track.SharedPointer<WaveTrack>();
    const auto snapshot = track.Duplicate();
    const auto *source = *snapshot->Any<const WaveTrack>().begin();
-   {
-      Mixer::Inputs inputs;
-      inputs.emplace_back(StretchingSequence::Create(*source, source->GetClipInterfaces()),
-         std::move(effects));
-      inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
-                                     size_t count) {
-         auto &output = stages.outputs[stage];
-         for (size_t channel = 0; channel < output.channels.size(); ++channel) {
-            auto &buckets = output.channels[channel].front();
-            const auto samples = buffers.Positions()[channel];
+   std::vector<std::pair<size_t, double>> updatedGains;
+   const auto measuredGain = [&](size_t index) {
+      return index != 0 && PreviewPeakGain::ReadNormalization(effects[index].settings).has_value();
+   };
+   size_t totalPasses{};
+   for (size_t index = 0; index < effects.size(); ++index)
+      if (!measuredGain(index) && (index + 1 == effects.size() || measuredGain(index + 1)))
+         ++totalPasses;
+   size_t pass{};
+   for (size_t begin = 0; begin < effects.size(); ) {
+      auto boundary = begin;
+      while (boundary < effects.size() && !measuredGain(boundary))
+         ++boundary;
+      if (boundary > begin) {
+         std::vector<std::unique_ptr<EBUR128>> meters;
+         for (auto index = begin; index < boundary; ++index)
+            meters.push_back(std::make_unique<EBUR128>(result.rate, result.channels.size()));
+         Mixer::Inputs inputs;
+         inputs.emplace_back(StretchingSequence::Create(*source, source->GetClipInterfaces()),
+            Mixer::Stages(effects.begin(), effects.begin() + boundary));
+         inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
+                                        size_t count) {
+            if (stage < begin)
+               return;
+            auto &output = stages.outputs[stage];
+            auto &meter = *meters[stage - begin];
             for (size_t frame = 0; frame < count; ++frame) {
-               if ((output.frames + frame) % output.resolution == 0)
-                  buckets.emplace_back();
-               const double value = samples[frame];
-               Include(buckets.back(), {samples[frame], samples[frame], value * value, 1});
+               for (size_t channel = 0; channel < output.channels.size(); ++channel) {
+                  auto &buckets = output.channels[channel].front();
+                  if ((output.frames + frame) % output.resolution == 0)
+                     buckets.emplace_back();
+                  const auto value = buffers.Positions()[channel][frame];
+                  Include(buckets.back(), {value, value, double(value) * value, 1});
+                  output.fullPeak = std::max(output.fullPeak, std::abs(value));
+                  meter.ProcessSampleFromChannel(value, channel);
+               }
+               meter.NextSample();
             }
+            output.frames += count;
+         };
+         Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0}, result.start, result.end,
+            static_cast<unsigned>(result.channels.size()), 8192, false,
+            result.rate, floatSample, true, nullptr, false};
+         size_t frames{};
+         while (const auto count = mixer.Process()) {
+            frames += count;
+            if (progress->Poll(pass * expected + std::min<unsigned long long>(frames, expected),
+                  totalPasses * expected) != BasicUI::ProgressResult::Success)
+               return;
          }
-         output.frames += count;
-      };
-      Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0}, result.start, result.end,
-         static_cast<unsigned>(result.channels.size()), 8192, false,
-         result.rate, floatSample, true, nullptr, false};
-      while (const auto count = mixer.Process()) {
-         result.frames += count;
-         if (progress->Poll(std::min<unsigned long long>(result.frames, expected),
-               expected) != BasicUI::ProgressResult::Success)
+         ++pass;
+         if (!frames || frames + 1 < expected)
             return;
+         for (auto index = begin; index < boundary; ++index) {
+            auto &output = stages.outputs[index];
+            if (output.frames != frames)
+               return;
+            output.row = stages.rows[index];
+            output.loudness = meters[index - begin]->IntegrativeLoudness();
+         }
       }
+      if (boundary < effects.size()) {
+         auto &settings = effects[boundary].settings;
+         const auto normalization = *PreviewPeakGain::ReadNormalization(settings);
+         const auto &input = stages.outputs[boundary - 1];
+         const auto peak = input.AbsolutePeak();
+         const auto gain = normalization.mode == 1
+            ? normalization.peakTarget - 20.0 * std::log10(peak)
+            : normalization.loudnessTarget - 10.0 * std::log10(input.loudness);
+         if (std::isfinite(gain) && std::abs(gain) <= 300.0) {
+            PreviewPeakGain::SetGain(settings, gain);
+            updatedGains.emplace_back(stages.rows[boundary], gain);
+         }
+         // A fixed gain scales its input exactly. Subsequent DSP is rerendered
+         // with that gain included, so dynamic effects see the correct input.
+         auto &output = stages.outputs[boundary];
+         output = input;
+         output.row = stages.rows[boundary];
+         const double factor = std::pow(10.0, *PreviewPeakGain::Read(settings) / 20.0);
+         for (auto &levels : output.channels)
+            for (auto &bucket : levels.front()) {
+               bucket.minimum *= factor;
+               bucket.maximum *= factor;
+               bucket.sumSquares *= factor * factor;
+            }
+         output.fullPeak *= factor;
+         output.loudness *= factor * factor;
+      }
+      begin = boundary + 1;
    }
 
    if (*TrackList::Get(*project).Find(original.get()) != original.get() ||
-       !result.frames || result.frames + 1 < expected || result.IsStale(track) ||
-       std::any_of(stages.outputs.begin(), stages.outputs.end(),
-          [&](const auto &output) { return output.frames != result.frames; }))
+       originalSignature != Signature(track))
       return;
+
+   auto &chain = RealtimeEffectList::Get(track);
+   bool changed{};
+   for (const auto &[row, gain] : updatedGains) {
+      const auto state = chain.GetStateAt(row);
+      auto settings = state->GetSettings();
+      if (PreviewPeakGain::Read(settings) == gain)
+         continue;
+      PreviewPeakGain::SetGain(settings, gain);
+      state->RestoreSettings(std::move(settings));
+      changed = true;
+   }
+   if (changed)
+      ProjectHistory::Get(*project).ModifyState(false);
+   for (auto &output : stages.outputs) {
+      const auto row = output.row;
+      output.signature = Signature(track, row);
+   }
 
    for (auto &output : stages.outputs)
       for (auto &levels : output.channels) {
@@ -317,7 +412,7 @@ float TrackWaveformPreview::Peak::Rms() const
 
 float TrackWaveformPreview::AbsolutePeak() const
 {
-   return AbsolutePeak(start, start + frames / rate);
+   return fullPeak;
 }
 
 float TrackWaveformPreview::AbsolutePeak(double first, double last) const
