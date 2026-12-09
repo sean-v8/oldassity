@@ -27,6 +27,7 @@
 #include <wx/menu.h>
 #include <wx/tokenzr.h>
 #include <wx/textdlg.h>
+#include <wx/tglbtn.h>
 
 #include <algorithm>
 #include <wx/wupdlock.h>
@@ -517,6 +518,56 @@ namespace
       virtual std::optional<wxString> PickEffect(wxWindow* parent, const wxString& selectedEffectID) = 0;
    };
 
+   wxString NormalizationPreference(const PluginID &id)
+   {
+      wxString key{"/Effects/PreviewNormalization/Plugins/"};
+      const auto bytes = id.utf8_str();
+      for (size_t i = 0; i < bytes.length(); ++i)
+         key += wxString::Format("%02x", static_cast<unsigned>(static_cast<unsigned char>(bytes[i])));
+      return key;
+   }
+
+   void EnsurePreviewNormalization(AudacityProject &project, WaveTrack &track)
+   {
+      auto *audio = AudioIO::Get();
+      if (!audio || audio->IsBusy())
+         return;
+      const auto id = EffectManager::Get().GetEffectByIdentifier(CommandID{wxT("PreviewPeakGain")});
+      if (id.empty())
+         return;
+      auto &chain = RealtimeEffectList::Get(track);
+      bool inserted{};
+      for (size_t index = chain.GetStatesCount(); index-- > 0; ) {
+         const auto parent = chain.GetStateAt(index);
+         if (!parent->IsEnabled() || PreviewPeakGain::Read(parent->GetSettings()))
+            continue;
+         const auto next = chain.GetStateAt(index + 1);
+         if (next && PreviewPeakGain::Read(next->GetSettings()))
+            continue; // Keep existing fixed-gain rows intact.
+         const auto key = NormalizationPreference(parent->GetID());
+         const auto mode = gPrefs->Read(key + "/Mode", 0L);
+         PreviewPeakGain::Normalization settings;
+         settings.mode = mode == 2 ? 2 : 1;
+         gPrefs->Read("/Effects/PreviewNormalization/Peak", &settings.peakTarget, -0.02);
+         gPrefs->Read("/Effects/PreviewNormalization/LUFS", &settings.loudnessTarget, -22.0);
+         gPrefs->Read(key + "/Peak", &settings.peakTarget, settings.peakTarget);
+         gPrefs->Read(key + "/LUFS", &settings.loudnessTarget, settings.loudnessTarget);
+         const auto appended = chain.GetStatesCount();
+         if (const auto state = audio->AddState(project, &track, id)) {
+            auto current = state->GetSettings();
+            PreviewPeakGain::SetNormalization(current, settings);
+            current.extra.SetActive(mode == 1 || mode == 2);
+            state->RestoreSettings(std::move(current));
+            if (index + 1 < appended)
+               chain.MoveEffect(appended, index + 1);
+            inserted = true;
+         }
+      }
+      if (inserted)
+         ProjectHistory::Get(project).PushState(
+            XO("Added preview normalization controls"), XO("Preview Normalization"));
+   }
+
    //UI control that represents individual effect from the effect list
    class RealtimeEffectControl : public ListNavigationEnabled<MovableControl>
    {
@@ -532,6 +583,9 @@ namespace
       ThemedAButtonWrapper<AButton>* mOptionsButton{};
 
       Observer::Subscription mSubscription;
+      wxSizer *mNormalControls{}, *mNormalizationControls{};
+      wxToggleButton *mPeakToggle{}, *mLoudnessToggle{};
+      wxStaticText *mPeakTarget{}, *mLoudnessTarget{}, *mNormalizedPeak{};
 
    public:
       RealtimeEffectControl() = default;
@@ -625,7 +679,35 @@ namespace
          mOptionsButton = optionsButton;
 
          auto vSizer = std::make_unique<wxBoxSizer>(wxVERTICAL);
+         mNormalControls = sizer.get();
          vSizer->Add(sizer.release(), 0, wxUP | wxDOWN | wxEXPAND, 10);
+         auto *normalization = new wxBoxSizer(wxHORIZONTAL);
+         normalization->AddSpacer(12);
+         const auto addMode = [&](int mode, const TranslatableString &name,
+                                  wxToggleButton *&button, wxStaticText *&target) {
+            button = new wxToggleButton(this, wxID_ANY, name.Translation(),
+               wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            button->SetFont(GetFont().Smaller());
+            normalization->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 3);
+            target = new wxStaticText(this, wxID_ANY, wxEmptyString);
+            target->SetFont(GetFont().Smaller());
+            normalization->Add(target, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 5);
+            button->Bind(wxEVT_TOGGLEBUTTON, [this, mode](wxCommandEvent &) {
+               ChangeNormalization(mode, false);
+            });
+            target->Bind(wxEVT_LEFT_DCLICK, [this, mode](wxMouseEvent &) {
+               ChangeNormalization(mode, true);
+            });
+         };
+         addMode(1, XO("Peak"), mPeakToggle, mPeakTarget);
+         addMode(2, XO("LUFS"), mLoudnessToggle, mLoudnessTarget);
+         mNormalizedPeak = new wxStaticText(this, wxID_ANY, wxEmptyString);
+         mNormalizedPeak->SetFont(GetFont().Smaller());
+         normalization->Add(mNormalizedPeak, 0, wxALIGN_CENTER_VERTICAL);
+         mNormalizationControls = normalization;
+         vSizer->Add(normalization, 0, wxEXPAND | wxBOTTOM, 3);
+         vSizer->Show(mNormalizationControls, false);
+
 
          SetSizer(vSizer.release());
 
@@ -691,12 +773,119 @@ namespace
          if (!mEffectState || !mSettingsAccess)
             return;
          const auto &settings = mSettingsAccess->Get();
+         if (const auto norm = PreviewPeakGain::ReadNormalization(settings)) {
+            const bool active = settings.extra.GetActive();
+            mPeakToggle->SetValue(active && norm->mode == 1);
+            mLoudnessToggle->SetValue(active && norm->mode == 2);
+            const auto update = [&](wxStaticText *text, const wxString &value) {
+               if (text->GetLabel() != value) {
+                  text->SetLabel(value);
+                  Layout();
+               }
+            };
+            auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
+            const auto row = NormalizationRow(track);
+            const auto *preview = row && *row > 0
+               ? TrackWaveformPreview::FindRow(*track, *row - 1) : nullptr;
+            update(mPeakTarget, wxString::Format("%.2f", norm->peakTarget));
+            update(mLoudnessTarget, wxString::Format("%.1f", norm->loudnessTarget));
+            double peak = preview ? 20.0 * std::log10(preview->AbsolutePeak()) : 0.0;
+            if (active)
+               peak += *PreviewPeakGain::Read(settings);
+            const bool stale = preview && preview->IsStale(*track);
+            auto font = GetFont().Smaller();
+            if (stale)
+               font = font.Italic();
+            const auto color = stale ? wxColour(150, 150, 150)
+               : active && peak > 0 ? wxColour(220, 65, 65) : GetForegroundColour();
+            if (mNormalizedPeak->GetFont() != font)
+               mNormalizedPeak->SetFont(font);
+            if (mNormalizedPeak->GetForegroundColour() != color)
+               mNormalizedPeak->SetForegroundColour(color);
+            update(mNormalizedPeak, preview && std::isfinite(peak)
+               ? wxString::Format("%+.2f dBFS", peak) : wxString{});
+            GetSizer()->Show(mNormalControls, false);
+            GetSizer()->Show(mNormalizationControls, true);
+            Layout();
+            return;
+         }
          if (const auto gain = PreviewPeakGain::Read(settings)) {
             if (mOptionsButton)
                mOptionsButton->SetTranslatableLabel(XO("Peak Gain %+.2f dB").Format(*gain));
             if (mEnableButton)
                settings.extra.GetActive() ? mEnableButton->PushDown() : mEnableButton->PopUp();
          }
+      }
+
+      std::optional<size_t> NormalizationRow(WaveTrack *track) const
+      {
+         if (!track)
+            return {};
+         auto &chain = RealtimeEffectList::Get(*track);
+         for (size_t row = 0; row < chain.GetStatesCount(); ++row)
+            if (chain.GetStateAt(row) == mEffectState)
+               return row;
+         return {};
+      }
+
+      void ChangeNormalization(int mode, bool edit)
+      {
+         if (!mProject || !mSettingsAccess)
+            return;
+         const auto &current = mSettingsAccess->Get();
+         auto norm = PreviewPeakGain::ReadNormalization(current);
+         if (!norm)
+            return;
+         auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
+         const auto row = NormalizationRow(track);
+         if (!row || *row == 0)
+            return;
+         auto &target = mode == 1 ? norm->peakTarget : norm->loudnessTarget;
+         const bool wasActive = current.extra.GetActive();
+         if (edit) {
+            wxTextEntryDialog dialog(this, mode == 1 ? XO("Target peak (dBFS)").Translation()
+               : XO("Target loudness (LUFS)").Translation(),
+               XO("Preview Normalization").Translation(), wxString::Format("%.2f", target));
+            double value{};
+            if (dialog.ShowModal() != wxID_OK)
+               return;
+            if (!dialog.GetValue().ToDouble(&value) || !std::isfinite(value) ||
+                value > 0 || value < (mode == 1 ? -300.0 : -70.0)) {
+               BasicUI::ShowMessageBox(XO("Enter a target within the supported range."));
+               return;
+            }
+            target = value;
+         }
+         const bool active = edit ? wasActive : !(wasActive && norm->mode == mode);
+         if (!edit || !wasActive)
+            norm->mode = mode;
+         std::optional<double> gain;
+         if (const auto *preview = TrackWaveformPreview::FindRow(*track, *row - 1);
+             active && preview && !preview->IsStale(*track)) {
+            const auto measured = norm->mode == 1 ? 20.0 * std::log10(preview->AbsolutePeak())
+                                                  : 10.0 * std::log10(preview->loudness);
+            const auto value = (norm->mode == 1 ? norm->peakTarget : norm->loudnessTarget) - measured;
+            if (std::isfinite(value) && std::abs(value) <= 300.0)
+               gain = value;
+         }
+         auto settings = current;
+         PreviewPeakGain::SetNormalization(settings, *norm);
+         if (gain)
+            PreviewPeakGain::SetGain(settings, *gain);
+         settings.extra.SetActive(active);
+         mEffectState->RestoreSettings(std::move(settings));
+         const auto key = NormalizationPreference(RealtimeEffectList::Get(*track)
+            .GetStateAt(*row - 1)->GetID());
+         gPrefs->Write(key + "/Mode", active ? norm->mode : 0);
+         gPrefs->Write(key + "/Peak", norm->peakTarget);
+         gPrefs->Write(key + "/LUFS", norm->loudnessTarget);
+         if (edit)
+            gPrefs->Write(mode == 1 ? "/Effects/PreviewNormalization/Peak"
+                                   : "/Effects/PreviewNormalization/LUFS", target);
+         gPrefs->Flush();
+         ProjectHistory::Get(*mProject).PushState(
+            XO("Changed preview normalization"), XO("Preview Normalization"));
+         RefreshPreviewGainLabel();
       }
 
       void RemoveFromList()
@@ -1178,6 +1367,12 @@ public:
    }
 
 public:
+   void RefreshPreviewGainLabels()
+   {
+      for (size_t row = 0; row < EffectRowCount(); ++row)
+         RefreshPreviewGainLabel(row);
+   }
+
    void RefreshPreviewGainLabel(size_t row)
    {
       if (auto *item = mEffectListContainer->GetSizer()->GetItem(row))
@@ -1445,6 +1640,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       const auto owner = track ? track->GetOwner() : nullptr;
       if (owner) {
          const auto leader = static_cast<WaveTrack *>(*owner->Find(track.get()));
+         EnsurePreviewNormalization(mProject, *leader);
          TrackWaveformPreview::Generate(*leader, mPreviewResolution);
          UpdatePreviewStage();
       }
@@ -1525,14 +1721,16 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       if (stops.empty())
          return;
       const int x = mPreviewStage->GetClientSize().x / 2;
-      const bool ready = TrackWaveformPreview::StageCount(*track)
-         && !TrackWaveformPreview::StagesStale(*track);
+      const auto &rows = TrackWaveformPreview::StageRows(*track);
       const auto selected = TrackWaveformPreview::SelectedStage(*track);
       const wxColour gray{134, 134, 134};
-      dc.SetPen(wxPen(ready ? TrackWaveformPreview::StageColor(*track, selected) : gray));
+      dc.SetPen(wxPen(gray));
       dc.DrawLine(x, stops.front().second, x, stops.back().second);
       for (const auto &[stage, y] : stops) {
-         const auto color = ready && stage ? TrackWaveformPreview::StageColor(*track, stage) : gray;
+         const auto *output = stage && stage <= rows.size()
+            ? TrackWaveformPreview::FindRow(*track, rows[stage - 1]) : nullptr;
+         const auto color = output && !output->IsStale(*track)
+            ? TrackWaveformPreview::StageColor(*track, stage) : gray;
          dc.SetPen(wxPen(color));
          dc.SetBrush(wxBrush(color));
          if (stage == selected) {
@@ -1852,6 +2050,7 @@ void RealtimeEffectPanel::UpdatePreviewStage()
    }
    if (mPreviewDetails->GetLabel() != label)
       mPreviewDetails->SetLabel(label);
+   mEffectList->RefreshPreviewGainLabels();
    mPreviewStage->Refresh(false);
 }
 

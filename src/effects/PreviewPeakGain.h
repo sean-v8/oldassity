@@ -7,6 +7,14 @@ struct EffectSettings;
 class EffectSettingsAccess;
 
 namespace PreviewPeakGain {
+struct Normalization {
+   int mode{}; // 0: legacy fixed gain, 1: peak, 2: loudness
+   double peakTarget{-0.02};
+   double loudnessTarget{-22.0};
+};
+std::optional<Normalization> ReadNormalization(const EffectSettings &settings);
+void SetNormalization(EffectSettings &settings, const Normalization &normalization);
+void SetGain(EffectSettings &settings, double decibels);
 std::optional<double> Read(const EffectSettings &settings);
 void InitializeBypassed(EffectSettingsAccess &access, double decibels);
 }

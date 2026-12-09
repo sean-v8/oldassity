@@ -21,6 +21,7 @@ struct TrackWaveformPreview
 
    static constexpr size_t defaultResolution = 256;
    static const TrackWaveformPreview *Find(const WaveTrack &track);
+   static const TrackWaveformPreview *FindRow(const WaveTrack &track, size_t row);
    enum class Color { Automatic, Rose, Gold, Lilac, Green };
    static Color GetColor(const WaveTrack &track);
    static void SetColor(WaveTrack &track, Color color);
@@ -43,6 +44,9 @@ struct TrackWaveformPreview
    double start{}, end{};
    size_t frames{};
    std::vector<Levels> channels;
+   double loudness{};
+   float fullPeak{};
+   size_t row{};
    wxString signature;
 };
 

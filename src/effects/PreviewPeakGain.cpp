@@ -13,6 +13,9 @@
 namespace {
 struct PeakGainSettings {
    double decibels{};
+   int mode{};
+   double peakTarget{-0.02};
+   double loudnessTarget{-22.0};
 };
 
 class EffectPreviewPeakGain final
@@ -43,9 +46,16 @@ private:
    static constexpr EffectParameter Gain{
       &PeakGainSettings::decibels, L"Gain", 0.0, -300.0, 300.0, 1.0 };
 
+   static constexpr EffectParameter Mode{
+      &PeakGainSettings::mode, L"Mode", 0, 0, 2, 1 };
+   static constexpr EffectParameter PeakTarget{
+      &PeakGainSettings::peakTarget, L"PeakTarget", -0.02, -300.0, 0.0, 1.0 };
+   static constexpr EffectParameter LoudnessTarget{
+      &PeakGainSettings::loudnessTarget, L"LoudnessTarget", -22.0, -70.0, 0.0, 1.0 };
+
    const EffectParameterMethods &Parameters() const override
    {
-      static CapturedParameters<EffectPreviewPeakGain, Gain> parameters;
+      static CapturedParameters<EffectPreviewPeakGain, Gain, Mode, PeakTarget, LoudnessTarget> parameters;
       return parameters;
    }
 
@@ -111,6 +121,27 @@ private:
 const ComponentInterfaceSymbol EffectPreviewPeakGain::Symbol{ XO("Preview Peak Gain") };
 
 BuiltinEffectsModule::Registration<EffectPreviewPeakGain> registration;
+}
+
+std::optional<PreviewPeakGain::Normalization>
+PreviewPeakGain::ReadNormalization(const EffectSettings &settings)
+{
+   if (const auto *gain = settings.cast<PeakGainSettings>(); gain && gain->mode)
+      return Normalization{gain->mode, gain->peakTarget, gain->loudnessTarget};
+   return {};
+}
+
+void PreviewPeakGain::SetNormalization(EffectSettings &settings, const Normalization &value)
+{
+   auto &gain = EffectPreviewPeakGain::GetSettings(settings);
+   gain.mode = value.mode;
+   gain.peakTarget = value.peakTarget;
+   gain.loudnessTarget = value.loudnessTarget;
+}
+
+void PreviewPeakGain::SetGain(EffectSettings &settings, double decibels)
+{
+   EffectPreviewPeakGain::GetSettings(settings).decibels = decibels;
 }
 
 std::optional<double> PreviewPeakGain::Read(const EffectSettings &settings)
