@@ -109,12 +109,14 @@ struct StemOptions
    int rate{}, encoding{};
    wxString directory;
    bool replace{}, trash{};
+   bool exportStereo{};
 };
 
 StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    const wxString &directory, const wxArrayString &labelNames,
-   int &labelIndex, bool hasStereo)
+   int &labelIndex, size_t stereoTracks)
 {
+   const bool hasStereo = stereoTracks != 0;
    wxDialog dialog(&parent, wxID_ANY, XO("Export Stems").Translation());
    auto *layout = new wxBoxSizer(wxVERTICAL);
    auto *grid = new wxFlexGridSizer(2, 8, 10);
@@ -155,6 +157,11 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    auto *peak = decimal(XO("Peak target (dBFS)"), -145.0, 0.0,
       gPrefs->ReadDouble("/StemExport/PeakDb", -0.02));
    auto *balance = checkbox(XO("Balance stereo pairs"), "Balance");
+   grid->AddSpacer(1);
+   auto *exportStereo = new wxCheckBox(&dialog, wxID_ANY, XO("Export stereo tracks").Translation());
+   exportStereo->SetValue(stereoTracks == 1);
+   exportStereo->Enable(hasStereo);
+   grid->Add(exportStereo, 0, wxALIGN_CENTER_VERTICAL);
    grid->AddSpacer(1);
    label(XO("Export location"));
    auto *location = new wxDirPickerCtrl(&dialog, wxID_ANY, directory,
@@ -228,10 +235,11 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
       location->GetTextCtrl() ? location->GetTextCtrl()->GetValue() : location->GetPath(),
       replace->GetValue(),
 #ifdef __linux__
-      replace->GetValue() && trash->GetValue()
+      replace->GetValue() && trash->GetValue(),
 #else
-      false
+      false,
 #endif
+      exportStereo->GetValue()
    };
 }
 
@@ -596,41 +604,47 @@ void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
       }
    }
 
+   const auto fileChannels = channels / paths.size();
    std::array<StemFile, 2> files;
-   for (size_t channel = 0; channel < channels; ++channel) {
-      auto &file = files[channel];
-      outputs.Create(file.file, paths[channel]);
+   for (size_t index = 0; index < paths.size(); ++index) {
+      auto &file = files[index];
+      outputs.Create(file.file, paths[index]);
       SF_INFO info{};
       info.samplerate = rate;
-      info.channels = 1;
+      info.channels = static_cast<int>(fileChannels);
       const auto bytesPerSample = options.encoding == SF_FORMAT_FLOAT ? 4 : 3;
+      const auto bytesPerFrame = bytesPerSample * static_cast<Frame>(fileChannels);
       info.format = options.encoding |
-         (outputFrames > (0xffffffffLL - 4096) / bytesPerSample ? SF_FORMAT_RF64 : SF_FORMAT_WAV);
+         (outputFrames > (0xffffffffLL - 4096) / bytesPerFrame ? SF_FORMAT_RF64 : SF_FORMAT_WAV);
       file.encoder.reset(sf_open_fd(file.file.fd(), SFM_WRITE, &info, SF_FALSE));
       if (!file.encoder)
-         throw ExportError{XO("Could not open the WAV encoder for %s.").Format(paths[channel])};
+         throw ExportError{XO("Could not open the WAV encoder for %s.").Format(paths[index])};
       if (options.encoding == SF_FORMAT_PCM_24)
          sf_command(file.encoder.get(), SFC_SET_CLIPPING, nullptr, SF_TRUE);
    }
 
-   std::array<float, blockSize> samples{};
+   std::array<float, 2 * blockSize> samples{};
    for (const auto span : spans)
       ReadSpan(track, span, rate, progress, done, total,
          [&](const auto &buffers, Frame offset, size_t count) {
-            for (size_t channel = 0; channel < channels; ++channel) {
+            for (size_t index = 0; index < paths.size(); ++index) {
                for (size_t frame = 0; frame < count; ++frame) {
                   const auto fade = Fade(offset + frame, span.end - span.begin, options.fadeFrames);
-                  samples[frame] = gain[channel] * buffers[channel][frame] * fade;
+                  for (size_t local = 0; local < fileChannels; ++local) {
+                     const auto channel = index * fileChannels + local;
+                     samples[frame * fileChannels + local] =
+                        gain[channel] * buffers[channel][frame] * fade;
+                  }
                }
-               if (sf_writef_float(files[channel].encoder.get(), samples.data(), count) !=
+               if (sf_writef_float(files[index].encoder.get(), samples.data(), count) !=
                      static_cast<sf_count_t>(count))
-                  throw ExportError{XO("Could not write %s.").Format(paths[channel])};
+                  throw ExportError{XO("Could not write %s.").Format(paths[index])};
             }
          });
 
-   for (size_t channel = 0; channel < channels; ++channel)
-      if (files[channel].encoder.close() != 0 || !files[channel].file.Close())
-         throw ExportError{XO("Could not finish writing %s.").Format(paths[channel])};
+   for (size_t index = 0; index < paths.size(); ++index)
+      if (files[index].encoder.close() != 0 || !files[index].file.Close())
+         throw ExportError{XO("Could not finish writing %s.").Format(paths[index])};
 }
 }
 
@@ -661,7 +675,7 @@ void ExportStems(AudacityProject &project)
    double endTime{};
    double startTime{};
    double defaultRate = ProjectRate::Get(project).GetRate();
-   bool stereo = false;
+   size_t stereoTracks{};
    for (auto track : trackList.Any<WaveTrack>()) {
       if (track->GetEndTime() <= track->GetStartTime())
          continue;
@@ -673,7 +687,7 @@ void ExportStems(AudacityProject &project)
       startTime = std::min(startTime, track->GetStartTime());
       endTime = std::max(endTime, track->GetEndTime());
       defaultRate = std::max(defaultRate, track->GetRate());
-      stereo |= track->NChannels() == 2;
+      stereoTracks += track->NChannels() == 2;
    }
    if (tracks.empty())
       return;
@@ -696,7 +710,7 @@ void ExportStems(AudacityProject &project)
 
    int labelIndex = wxNOT_FOUND;
    const auto options = GetStemOptions(window, static_cast<int>(std::llround(defaultRate)),
-      directory, labelNames, labelIndex, stereo);
+      directory, labelNames, labelIndex, stereoTracks);
    if (!options.rate)
       return;
    directory = options.directory;
@@ -752,9 +766,10 @@ void ExportStems(AudacityProject &project)
          plannedPaths.insert(syncPath);
       for (auto track : tracks) {
          auto &group = paths.emplace_back();
-         for (size_t channel = 0; channel < track->NChannels(); ++channel) {
+         const size_t fileCount = options.exportStereo ? 1 : track->NChannels();
+         for (size_t file = 0; file < fileCount; ++file) {
             const auto path = wxFileName(directory, StemName(track->GetName(),
-               channel, track->NChannels())).GetFullPath();
+               file, fileCount)).GetFullPath();
             if (!plannedPaths.insert(path).second)
                throw ExportError{XO("More than one stem would be named %s. Rename the tracks before exporting.")
                   .Format(wxFileName(path).GetFullName())};
@@ -865,29 +880,39 @@ void ExportStems(AudacityProject &project)
             leader->SetRate(rate);
             leader->ConvertToSampleFormat(floatSample);
             progress->SetMessage(XO("Linking %s").Format(leader->GetName()));
-            for (size_t channel = 0; channel < leader->NChannels(); ++channel) {
+            const auto &group = paths[index];
+            const auto fileChannels = leader->NChannels() / group.size();
+            for (size_t file = 0; file < group.size(); ++file) {
                const auto base = done;
-               const auto channelFrames = outputFrames / leader->NChannels() +
-                  (channel == 0 ? outputFrames % leader->NChannels() : 0);
-               auto imported = ImportLinkedWav(project, paths[index][channel], {},
+               const auto fileFrames = outputFrames / static_cast<Frame>(group.size()) +
+                  (file == 0 ? outputFrames % static_cast<Frame>(group.size()) : 0);
+               auto imported = ImportLinkedWav(project, group[file], {},
                   [&](double fraction) {
                      return progress->Poll(base + static_cast<unsigned long long>(
-                        fraction * channelFrames), total) == BasicUI::ProgressResult::Success;
+                        fraction * fileFrames), total) == BasicUI::ProgressResult::Success;
                   });
                if (!imported)
                   throw Cancelled{};
                auto *stem = *imported->Any<WaveTrack>().begin();
-               const auto &clips = stem->GetClips();
-               if (stem->NChannels() != 1 || stem->GetRate() != rate || clips.size() != 1 ||
-                   clips.front()->GetVisibleSampleCount().as_long_long() != outputFrames)
-                  throw ExportError{XO("The exported stem could not be verified: %s.")
-                     .Format(paths[index][channel])};
-               auto clip = stem->RemoveAndReturnClip(clips.front().get());
-               clip->SetName(leader->GetName());
-               if (!leader->GetChannel(channel)->GetTrack().AddClip(clip))
-                  throw ExportError{XO("The exported stem could not be linked: %s.")
-                     .Format(paths[index][channel])};
-               done += channelFrames;
+               const auto verifyError = [&] {
+                  return ExportError{XO("The exported stem could not be verified: %s.")
+                     .Format(group[file])};
+               };
+               if (stem->NChannels() != fileChannels || stem->GetRate() != rate)
+                  throw verifyError();
+               for (size_t local = 0; local < fileChannels; ++local) {
+                  auto &source = stem->GetChannel(local)->GetTrack();
+                  const auto &clips = source.GetClips();
+                  if (clips.size() != 1 ||
+                      clips.front()->GetVisibleSampleCount().as_long_long() != outputFrames)
+                     throw verifyError();
+                  auto clip = source.RemoveAndReturnClip(clips.front().get());
+                  clip->SetName(leader->GetName());
+                  if (!leader->GetChannel(file * fileChannels + local)->GetTrack().AddClip(clip))
+                     throw ExportError{XO("The exported stem could not be linked: %s.")
+                        .Format(group[file])};
+               }
+               done += fileFrames;
             }
             replacements.push_back(std::move(replacement));
          }

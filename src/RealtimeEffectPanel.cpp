@@ -527,10 +527,15 @@ namespace
       return key;
    }
 
+   bool IsPreviewNormalization(const std::shared_ptr<RealtimeEffectState> &state)
+   {
+      return state && PreviewPeakGain::ReadNormalization(state->GetSettings()).has_value();
+   }
+
    void EnsurePreviewNormalization(AudacityProject &project, WaveTrack &track)
    {
       auto *audio = AudioIO::Get();
-      if (!audio || audio->IsBusy())
+      if (!audio)
          return;
       const auto id = EffectManager::Get().GetEffectByIdentifier(CommandID{wxT("PreviewPeakGain")});
       if (id.empty())
@@ -539,11 +544,11 @@ namespace
       bool inserted{};
       for (size_t index = chain.GetStatesCount(); index-- > 0; ) {
          const auto parent = chain.GetStateAt(index);
-         if (!parent->IsEnabled() || PreviewPeakGain::Read(parent->GetSettings()))
+         if (PreviewPeakGain::Read(parent->GetSettings()))
             continue;
          const auto next = chain.GetStateAt(index + 1);
-         if (next && PreviewPeakGain::Read(next->GetSettings()))
-            continue; // Keep existing fixed-gain rows intact.
+         if (IsPreviewNormalization(next))
+            continue;
          const auto key = NormalizationPreference(parent->GetID());
          const auto mode = gPrefs->Read(key + "/Mode", 0L);
          PreviewPeakGain::Normalization settings;
@@ -556,10 +561,11 @@ namespace
          if (const auto state = audio->AddState(project, &track, id)) {
             auto current = state->GetSettings();
             PreviewPeakGain::SetNormalization(current, settings);
-            current.extra.SetActive(mode == 1 || mode == 2);
+            current.extra.SetActive(false);
             state->RestoreSettings(std::move(current));
             if (index + 1 < appended)
                chain.MoveEffect(appended, index + 1);
+            TrackWaveformPreview::InsertedBypassedStage(track, index + 1);
             inserted = true;
          }
       }
@@ -902,7 +908,17 @@ namespace
          auto project = mProject.get();
          auto trackName = mTrack ? mTrack->GetName() : _("Master");
 
-         AudioIO::Get()->RemoveState(*project, mTrack.get(), mEffectState);
+         const auto track = mTrack;
+         const auto effect = mEffectState;
+         auto *audio = AudioIO::Get();
+         if (track) {
+            auto &chain = RealtimeEffectList::Get(*track);
+            const auto row = RealtimeEffectManager::Get(*project).FindState(track.get(), effect);
+            const auto next = row ? chain.GetStateAt(*row + 1) : nullptr;
+            if (!IsPreviewNormalization(effect) && IsPreviewNormalization(next))
+               audio->RemoveState(*project, track.get(), next);
+         }
+         audio->RemoveState(*project, track.get(), effect);
          ProjectHistory::Get(*project).PushState(
             /*! i18n-hint: undo history record
              first parameter - realtime effect name
@@ -956,13 +972,17 @@ namespace
 
          auto oldName = GetEffectName();
          auto &project = *mProject;
-         if (auto state = AudioIO::Get()
-            ->ReplaceState(project, mTrack.get(), *oIndex, *effectID)
+         const auto track = mTrack;
+         const auto next = track ? RealtimeEffectList::Get(*track).GetStateAt(*oIndex + 1) : nullptr;
+         auto *audio = AudioIO::Get();
+         if (auto state = audio->ReplaceState(project, track.get(), *oIndex, *effectID)
          ){
             // Message subscription took care of updating the button text
             // and destroyed `this`!
             auto effect = state->GetEffect();
             assert(effect); // postcondition of ReplaceState
+            if (IsPreviewNormalization(next))
+               audio->RemoveState(project, track.get(), next);
             ProjectHistory::Get(project).PushState(
                /*i18n-hint: undo history,
                 first and second parameters - realtime effect names
@@ -1121,13 +1141,21 @@ public:
 
          auto& effectList = *mStack;
          const auto from = event.GetSourceIndex();
-         const auto to = event.GetTargetIndex();
-         if(from != to)
-         {
-            auto effectName =
-               effectList.GetStateAt(from)->GetEffect()->GetName();
-            bool up = (to < from);
+         auto to = event.GetTargetIndex();
+         const auto effect = effectList.GetStateAt(from);
+         if (!effect || IsPreviewNormalization(effect))
+            return;
+         if (to > 0 && IsPreviewNormalization(effectList.GetStateAt(to)))
+            --to;
+         if (from != to) {
+            auto effectName = effect->GetEffect()->GetName();
+            const bool up = to < from;
+            const bool paired = IsPreviewNormalization(effectList.GetStateAt(from + 1));
+            if (!up && IsPreviewNormalization(effectList.GetStateAt(to + 1)))
+               ++to;
             effectList.MoveEffect(from, to);
+            if (paired)
+               effectList.MoveEffect(up ? from + 1 : from, up ? to + 1 : to);
             ProjectHistory::Get(*mProject).PushState(
                (up
                   /*! i18n-hint: undo history record
@@ -1640,8 +1668,8 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       const auto owner = track ? track->GetOwner() : nullptr;
       if (owner) {
          const auto leader = static_cast<WaveTrack *>(*owner->Find(track.get()));
-         EnsurePreviewNormalization(mProject, *leader);
-         TrackWaveformPreview::Generate(*leader, mPreviewResolution);
+         if (TrackWaveformPreview::Generate(*leader, mPreviewResolution))
+            EnsurePreviewNormalization(mProject, *leader);
          UpdatePreviewStage();
       }
    });
@@ -2079,11 +2107,13 @@ void RealtimeEffectPanel::InsertPreviewPeakGain()
    const auto &rows = TrackWaveformPreview::StageRows(*track);
    if (stage == 0 || stage > rows.size())
       return;
-   const auto position = rows[stage - 1] + 1;
+   auto position = rows[stage - 1] + 1;
    const auto &id = EffectManager::Get().GetEffectByIdentifier(CommandID{wxT("PreviewPeakGain")});
    if (id.empty())
       return;
    auto &chain = RealtimeEffectList::Get(*track);
+   if (IsPreviewNormalization(chain.GetStateAt(position)))
+      ++position;
    const auto appended = chain.GetStatesCount();
    if (auto state = AudioIO::Get()->AddState(mProject, track, id)) {
       // A gain calculated from a quiet selection can clip louder passages.
