@@ -32,7 +32,9 @@ struct TrackWaveformPreview
    static size_t SelectedStage(const WaveTrack &track);
    static void SelectStage(WaveTrack &track, size_t stage);
    static void Clear(WaveTrack &track);
-   static void Generate(WaveTrack &track, size_t resolution);
+   static bool Generate(WaveTrack &track, size_t resolution);
+
+   static void InsertedBypassedStage(WaveTrack &track, size_t row);
 
    bool IsStale(const WaveTrack &track) const;
    float AbsolutePeak() const;

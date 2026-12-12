@@ -213,17 +213,17 @@ void TrackWaveformPreview::Clear(WaveTrack &track)
       TrackPanel::Get(*project).RefreshTrack(&track);
 }
 
-void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
+bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
 {
    auto [cache, project] = GetCache(track);
    if (!cache || track.GetEndTime() <= track.GetStartTime())
-      return;
+      return false;
 
    TrackStages stages;
    auto effects = GetEffectStages(track, &stages.rows);
    if (effects.empty()) {
       Clear(track);
-      return;
+      return false;
    }
 
    TrackWaveformPreview result;
@@ -256,7 +256,7 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
       BasicUI::ProgressShowCancel, true) : nullptr;
    if (!progress) {
       BasicUI::ShowMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
-      return;
+      return false;
    }
 
    // Polling lets the UI edit the live track list. Render a private snapshot.
@@ -311,15 +311,15 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
             frames += count;
             if (progress->Poll(pass * expected + std::min<unsigned long long>(frames, expected),
                   totalPasses * expected) != BasicUI::ProgressResult::Success)
-               return;
+               return false;
          }
          ++pass;
          if (!frames || frames + 1 < expected)
-            return;
+            return false;
          for (auto index = begin; index < boundary; ++index) {
             auto &output = stages.outputs[index];
             if (output.frames != frames)
-               return;
+               return false;
             output.row = stages.rows[index];
             output.loudness = meters[index - begin]->IntegrativeLoudness();
          }
@@ -356,7 +356,7 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
 
    if (*TrackList::Get(*project).Find(original.get()) != original.get() ||
        originalSignature != Signature(track))
-      return;
+      return false;
 
    auto &chain = RealtimeEffectList::Get(track);
    bool changed{};
@@ -403,6 +403,26 @@ void TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    stages.selected = stages.outputs.size();
    cache->entries.insert_or_assign(track.GetId(), std::move(stages));
    TrackPanel::Get(*project).RefreshTrack(&track);
+   return true;
+}
+
+void TrackWaveformPreview::InsertedBypassedStage(WaveTrack &track, size_t row)
+{
+   const auto [cache, project] = GetCache(track);
+   if (!cache)
+      return;
+   const auto entry = cache->entries.find(track.GetId());
+   if (entry == cache->entries.end())
+      return;
+   auto &stages = entry->second;
+   for (size_t index = 0; index < stages.outputs.size(); ++index) {
+      auto &output = stages.outputs[index];
+      if (output.row >= row) {
+         ++output.row;
+         stages.rows[index] = output.row;
+         output.signature = Signature(track, output.row);
+      }
+   }
 }
 
 float TrackWaveformPreview::Peak::Rms() const
