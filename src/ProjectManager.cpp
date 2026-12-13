@@ -482,6 +482,10 @@ void ProjectManager::OnCloseWindow(wxCloseEvent & event)
       gAudioIO->StopStream();
    }
 
+   // Close effect editors before the save decision. Some commit settings
+   // and write an autosave snapshot from their close handlers.
+   window.Publish(ProjectWindowDestroyedMessage {});
+
    // MY: Use routine here so other processes can make same check
    bool bHasTracks = !tracks.empty();
 
@@ -558,9 +562,6 @@ void ProjectManager::OnCloseWindow(wxCloseEvent & event)
    window.ShowFullScreen(false);
 #endif
 
-   // This achieves auto save on close of project before other important
-   // project state is destroyed
-   window.Publish(ProjectWindowDestroyedMessage {});
    ModuleManager::Get().Dispatch(ProjectClosing);
 
    // Stop the timer since there's no need to update anything anymore
