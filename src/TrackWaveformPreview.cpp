@@ -873,6 +873,97 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    return true;
 }
 
+std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(const WaveTrack &track)
+{
+   const auto *stages = FindStages(track);
+   if (!stages)
+      return {};
+   const auto rows = AvailableRows(track);
+   if (rows.empty())
+      return {};
+
+   const auto findStage = [&](size_t row) -> std::optional<size_t> {
+      const auto found = std::lower_bound(stages->rows.begin(), stages->rows.end(), row);
+      if (found == stages->rows.end() || *found != row)
+         return {};
+      const auto index = static_cast<size_t>(found - stages->rows.begin());
+      return stages->outputs[index].IsStale(track) ? std::nullopt : std::optional{index};
+   };
+   auto index = findStage(rows.back());
+   if (!index)
+      return {};
+
+   double gain = 1.0;
+   if (!stages->audio[*index]) {
+      // A normalization stop can be a virtual copy of its parent's audio.
+      if (rows.size() < 2 || rows[rows.size() - 2] + 1 != rows.back())
+         return {};
+      const auto state = RealtimeEffectList::Get(track).GetStateAt(rows.back());
+      const auto &settings = state->GetSettings();
+      if (!PreviewPeakGain::ReadNormalization(settings))
+         return {};
+      const auto gainDb = PreviewPeakGain::Read(settings);
+      if (!gainDb)
+         return {};
+      gain = static_cast<float>(std::pow(10.0, *gainDb / 20.0));
+      index = findStage(rows[rows.size() - 2]);
+      if (!index || !stages->audio[*index])
+         return {};
+   }
+
+   const auto *audio = *stages->audio[*index]->Any<const WaveTrack>().begin();
+   const auto &output = stages->outputs[*index];
+   if (!audio || output.rate != track.GetRate() || audio->GetRate() != output.rate ||
+       audio->NChannels() != track.NChannels())
+      return {};
+   const auto sameSample = [rate = output.rate](double a, double b) {
+      return std::llround(a * rate) == std::llround(b * rate);
+   };
+   if (!sameSample(audio->GetStartTime(), track.GetStartTime()) ||
+       !sameSample(audio->GetEndTime(), track.GetEndTime()) ||
+       !sameSample(output.start, track.GetStartTime()) ||
+       !sameSample(output.end, track.GetEndTime()))
+      return {};
+
+   auto copy = audio->Duplicate();
+   auto *source = *copy->Any<WaveTrack>().begin();
+   if (gain != 1.0) {
+      for (const auto channel : source->Channels()) {
+         auto *clip = channel->GetTrack().GetClipByIndex(0);
+         if (!clip)
+            return {};
+         clip->SetClipGain(gain);
+         if (clip->GetClipGain() != gain)
+            return {};
+      }
+   }
+   source->SetGain(track.GetGain());
+   source->SetPan(track.GetPan());
+   source->SetStereoPan(track.GetStereoPan());
+   return copy;
+}
+
+void TrackWaveformPreview::ReturnBeforeRemovedStage(WaveTrack &track, size_t row)
+{
+   const auto selected = SelectedStage(track);
+   const auto &cachedRows = StageRows(track);
+   if (!selected || selected > cachedRows.size() || cachedRows[selected - 1] < row)
+      return;
+
+   const auto enabled = AvailableRows(track);
+   for (auto stage = selected; stage > 0; --stage) {
+      const auto cachedRow = cachedRows[stage - 1];
+      if (cachedRow < row && std::binary_search(enabled.begin(), enabled.end(), cachedRow)) {
+         const auto *output = FindRow(track, cachedRow);
+         if (output && !output->IsStale(track)) {
+            SelectStage(track, stage);
+            return;
+         }
+      }
+   }
+   SelectStage(track, 0);
+}
+
 void TrackWaveformPreview::RefreshNormalizationStage(WaveTrack &track, size_t row)
 {
    const auto [cache, project] = GetCache(track);
@@ -909,14 +1000,17 @@ void TrackWaveformPreview::RefreshNormalizationStage(WaveTrack &track, size_t ro
       const auto gain = *PreviewPeakGain::Read(state->GetSettings());
       auto output = ScaledPreview(stages.outputs[index - 1], row, gain);
       output.signature = Signature(track, row);
-      if (exists)
+      if (exists) {
          stages.outputs[index] = std::move(output);
+         if (stages.selected == index)
+            ++stages.selected;
+      }
       else {
          stages.audio.resize(stages.rows.size());
          stages.rows.insert(position, row);
          stages.outputs.insert(stages.outputs.begin() + index, std::move(output));
          stages.audio.insert(stages.audio.begin() + index, TrackListHolder{});
-         if (stages.selected > index)
+         if (stages.selected >= index)
             ++stages.selected;
       }
    }

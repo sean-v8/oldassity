@@ -1447,6 +1447,8 @@ public:
       }
       else if(msg.type == RealtimeEffectListMessage::Type::Remove)
       {
+         if (auto *track = dynamic_cast<WaveTrack *>(mTrack.get()))
+            TrackWaveformPreview::ReturnBeforeRemovedStage(*track, msg.srcIndex);
          removeItem();
       }
       mEffectListContainer->InvalidateBestSize();
