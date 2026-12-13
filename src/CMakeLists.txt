@@ -396,6 +396,8 @@ list( APPEND SOURCES
       effects/Generator.h
       effects/Invert.cpp
       effects/Invert.h
+      effects/LegacyCompressor.cpp
+      effects/LegacyCompressorDSP.h
       effects/LegacyLimiter.cpp
       effects/LegacyLimiterDSP.h
       effects/Loudness.cpp
