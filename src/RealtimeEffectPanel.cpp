@@ -691,15 +691,15 @@ namespace
                                   AButton *&button, wxStaticText *&target, wxStaticText *&result) {
             auto *line = new wxBoxSizer(wxHORIZONTAL);
             line->AddSpacer(12);
-            button = new AButton(this, wxID_ANY);
-            button->SetLabel(name);
-            button->SetToolTip(name);
-            button->SetButtonToggles(true);
-            const auto size = FromDIP(16);
-            const auto off = theTheme.Image(bmpEffectOff).Scale(size, size, wxIMAGE_QUALITY_HIGH);
-            const auto on = theTheme.Image(bmpEffectOn).Scale(size, size, wxIMAGE_QUALITY_HIGH);
-            button->SetImages(off, off, on, on, off);
-            button->SetMinSize(wxSize(size, size));
+            auto *power = new ThemedAButtonWrapper<AButton>(this);
+            power->SetTranslatableLabel(name);
+            power->SetToolTip(name);
+            power->SetImageIndices(0, bmpEffectOff, bmpEffectOff,
+               bmpEffectOn, bmpEffectOn, bmpEffectOff);
+            power->SetButtonToggles(true);
+            power->SetBackgroundColorIndex(clrEffectListItemBackground);
+            power->SetMinSize(FromDIP(wxSize(22, 22)));
+            button = power;
             line->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
             auto *label = new wxStaticText(this, wxID_ANY, name.Translation());
             label->SetFont(GetFont().Smaller());
@@ -1801,14 +1801,18 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          dc.SetPen(wxPen(color));
          dc.SetBrush(wxBrush(color));
          if (stage == selected) {
-            const auto eye = wxString::FromUTF8("\xF0\x9F\x91\x81");
-            dc.SetFont(mPreviewStage->GetFont());
-            dc.SetTextForeground(color);
-            const auto extent = dc.GetTextExtent(eye);
-            dc.SetPen(*wxTRANSPARENT_PEN);
+            const int width = FromDIP(9);
+            const int height = FromDIP(5);
+            const wxPoint outline[] {
+               {x - width, y}, {x - width / 2, y - height + 1},
+               {x, y - height}, {x + width / 2, y - height + 1},
+               {x + width, y}, {x + width / 2, y + height - 1},
+               {x, y + height}, {x - width / 2, y + height - 1}
+            };
             dc.SetBrush(wxBrush(GetBackgroundColour()));
-            dc.DrawRectangle(x - extent.x / 2, y - extent.y / 2, extent.x, extent.y);
-            dc.DrawText(eye, x - extent.x / 2, y - extent.y / 2);
+            dc.DrawPolygon(8, outline);
+            dc.SetBrush(wxBrush(color));
+            dc.DrawCircle(x, y, FromDIP(2));
          }
          else
             dc.DrawCircle(x, y, FromDIP(4));
