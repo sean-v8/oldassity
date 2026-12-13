@@ -53,6 +53,10 @@
 #include <set>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 namespace {
 using Frame = long long;
 struct Span { Frame begin, end; };
@@ -861,7 +865,14 @@ void ExportStems(AudacityProject &project)
       if (!syncText.empty()) {
          wxFile sync;
          outputs.Create(sync, syncPath);
-         if (!sync.Write(syncText, wxConvUTF8) || !sync.Close())
+         if (!sync.Write(syncText, wxConvUTF8))
+            throw ExportError{XO("Could not write %s.").Format(syncPath)};
+#ifndef _WIN32
+         // The staged file starts at 0600. Publish sync notes as readable.
+         if (::fchmod(sync.fd(), 0644) != 0)
+            throw ExportError{XO("Could not set permissions for %s.").Format(syncPath)};
+#endif
+         if (!sync.Close())
             throw ExportError{XO("Could not write %s.").Format(syncPath)};
       }
       checkLinkedDestinations();
