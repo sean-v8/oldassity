@@ -8,6 +8,7 @@
 #include <utility>
 
 class WaveTrack;
+class AudacityProject;
 
 struct TrackWaveformPreview
 {
@@ -32,6 +33,7 @@ struct TrackWaveformPreview
    static size_t SelectedStage(const WaveTrack &track);
    static void SelectStage(WaveTrack &track, size_t stage);
    static void Clear(WaveTrack &track);
+   static void ClearAudioCache(AudacityProject &project);
    static bool Generate(WaveTrack &track, size_t resolution);
 
    static void InsertedBypassedStage(WaveTrack &track, size_t row);

@@ -99,7 +99,7 @@ int MovableControl::FindIndexInParent() const
 void MovableControl::OnKeyDown(wxKeyEvent& evt)
 {
    const auto keyCode = evt.GetKeyCode();
-   if(evt.AltDown() && (keyCode == WXK_DOWN || keyCode == WXK_UP))
+   if(mMovable && evt.AltDown() && (keyCode == WXK_DOWN || keyCode == WXK_UP))
    {
 #ifdef __WXOSX__
       {//don't allow auto-repeats
@@ -150,6 +150,11 @@ void MovableControl::DragFinished()
 
 void MovableControl::OnMouseDown(wxMouseEvent& evt)
 {
+   if (!mMovable) {
+      evt.Skip();
+      return;
+   }
+
    if(mDragging)
    {
       DragFinished();
