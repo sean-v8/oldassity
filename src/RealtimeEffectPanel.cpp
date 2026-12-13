@@ -592,6 +592,7 @@ namespace
 
       Observer::Subscription mSubscription;
       bool mPreviewProcessing{};
+      bool mShowingNormalization{};
       wxSizer *mNormalControls{}, *mNormalizationControls{};
       AButton *mPeakToggle{}, *mLoudnessToggle{};
       wxStaticText *mPeakTarget{}, *mLoudnessTarget{}, *mPeakResult{}, *mLoudnessResult{};
@@ -845,8 +846,13 @@ namespace
             };
             showResult(mPeakResult, 1);
             showResult(mLoudnessResult, 2);
-            GetSizer()->Show(mNormalControls, false);
-            GetSizer()->Show(mNormalizationControls, true);
+            if (!mShowingNormalization) {
+               mShowingNormalization = true;
+               GetSizer()->Show(mNormalControls, false);
+               GetSizer()->Show(mNormalizationControls, true);
+               InvalidateBestSize();
+               GetParent()->InvalidateBestSize();
+            }
             Layout();
             return;
          }
@@ -1087,9 +1093,15 @@ namespace
          dc.SetBrush(GetBackgroundColour());
          dc.DrawRectangle(rect);
 
-         dc.SetPen(theTheme.Colour(clrEffectListItemBorder));
-         dc.SetBrush(theTheme.Colour(clrEffectListItemBorder));
-         dc.DrawLine(rect.GetBottomLeft(), rect.GetBottomRight());
+         const auto row = mTrack && mProject && mEffectState
+            ? RealtimeEffectManager::Get(*mProject).FindState(mTrack.get(), mEffectState)
+            : std::nullopt;
+         const bool followedByNormalization = row && !mShowingNormalization &&
+            IsPreviewNormalization(RealtimeEffectList::Get(*mTrack).GetStateAt(*row + 1));
+         if (!followedByNormalization) {
+            dc.SetPen(theTheme.Colour(clrEffectListItemBorder));
+            dc.DrawLine(rect.GetBottomLeft(), rect.GetBottomRight());
+         }
 
          if(HasFocus())
             AColor::DrawFocus(dc, GetClientRect().Deflate(3, 3));
@@ -1437,6 +1449,11 @@ public:
       {
          removeItem();
       }
+      mEffectListContainer->InvalidateBestSize();
+      InvalidateBestSize();
+      Layout();
+      FitInside();
+      mEffectListContainer->Refresh();
       SendSizeEventToParent();
    }
 
@@ -1550,7 +1567,10 @@ private:
       //Workaround for GTK: Underlying GTK widget does not update
       //its size when wxWindow size is set to zero
       mEffectListContainer->Show(!isEmpty);
-      
+      mEffectListContainer->InvalidateBestSize();
+      InvalidateBestSize();
+      Layout();
+      FitInside();
       SendSizeEventToParent();
    }
 
@@ -1775,12 +1795,19 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          for (auto *track : tracks.Any<WaveTrack>())
             batch.emplace_back(track->SharedPointer<WaveTrack>());
 
+         // TrackFocus publishes through CallAfter, which can be deferred
+         // until the synchronous Preview batch returns to the event loop.
+         const auto followFocus = [this] {
+            auto *focused = dynamic_cast<SampleTrack *>(TrackFocus::Get(mProject).Get());
+            if (IsShownOnScreen() && focused != mCurrentTrack.lock().get())
+               ShowPanel(focused, false);
+         };
          for (const auto &candidate : batch) {
             const auto track = candidate.lock();
             if (!track || *tracks.Find(track.get()) != track.get() ||
                 track->GetEndTime() <= track->GetStartTime() || GetEffectStages(*track).empty())
                continue;
-            if (!TrackWaveformPreview::Generate(*track, resolution))
+            if (!TrackWaveformPreview::Generate(*track, resolution, {}, followFocus))
                break;
             EnsurePreviewNormalization(mProject, *track);
          }
@@ -1883,8 +1910,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
             ? TrackWaveformPreview::StageColor(*track, stage) : gray;
          dc.SetPen(wxPen(color));
          dc.SetBrush(wxBrush(color));
-         if (stage && progress && stage - 1 >= progress->firstRow &&
-             stage - 1 <= progress->lastRow) {
+         if (stage && progress && stage - 1 == progress->lastRow) {
             const int radius = 6;
             const double angle = 6.28318530718 * progress->fraction;
             dc.SetBrush(*wxTRANSPARENT_BRUSH);

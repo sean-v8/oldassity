@@ -613,7 +613,7 @@ TrackWaveformPreview::GetProgress(const WaveTrack &track)
 }
 
 bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
-   std::optional<size_t> throughRow)
+   std::optional<size_t> throughRow, const std::function<void()> &onUpdate)
 {
    auto [cache, project] = GetCache(track);
    if (!cache || cache->progress || track.GetEndTime() <= track.GetStartTime())
@@ -782,6 +782,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
                   elapsed * (1.0 - activity.fraction) / activity.fraction));
             if (progress->Poll(completed, total) != BasicUI::ProgressResult::Success)
                return false;
+            if (onUpdate)
+               onUpdate();
          }
          ++pass;
          if (!frames || frames + 1 < expected)
