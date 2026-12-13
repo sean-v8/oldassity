@@ -40,6 +40,7 @@ Paul Licameli split from AudacityProject.cpp
 #include "TempDirectory.h"
 #include "TrackPanelAx.h"
 #include "TrackPanel.h"
+#include "TrackWaveformPreview.h"
 #include "UndoManager.h"
 #include "WaveTrack.h"
 #include "wxFileNameWrapper.h"
@@ -381,6 +382,8 @@ bool ProjectFileManager::DoSave(const FilePath & fileName, const bool fromSaveAs
       }
    }
 
+   if (fileName != projectFileIO.GetFileName())
+      TrackWaveformPreview::ClearAudioCache(proj);
    bool success = projectFileIO.SaveProject(fileName, mLastSavedTracks.get());
    if (!success)
    {
@@ -778,6 +781,8 @@ void ProjectFileManager::CompactProjectOnClose()
 {
    auto &project = mProject;
    auto &projectFileIO = ProjectFileIO::Get(project);
+
+   TrackWaveformPreview::ClearAudioCache(project);
 
    // Lock all blocks in all tracks of the last saved version, so that
    // the sample blocks aren't deleted from the database when we destroy the
@@ -1587,6 +1592,7 @@ void ProjectFileManager::Compact()
    if (dialog.ShowModal() != wxYES)
       return;
 
+   TrackWaveformPreview::ClearAudioCache(project);
    projectFileIO.Compact(retained, true);
    if (!projectFileIO.WasCompacted())
    {

@@ -29,6 +29,7 @@ struct TrackStages
 {
    std::vector<TrackWaveformPreview> outputs;
    std::vector<size_t> rows;
+   std::vector<TrackListHolder> audio;
    size_t selected{}; // Zero displays the ordinary waveform.
 };
 
@@ -213,6 +214,13 @@ void TrackWaveformPreview::Clear(WaveTrack &track)
       TrackPanel::Get(*project).RefreshTrack(&track);
 }
 
+void TrackWaveformPreview::ClearAudioCache(AudacityProject &project)
+{
+   if (auto *cache = project.Find<PreviewCache>(cacheKey))
+      for (auto &[id, stages] : cache->entries)
+         stages.audio.clear();
+}
+
 bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
 {
    auto [cache, project] = GetCache(track);
@@ -244,15 +252,45 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    for (auto &levels : result.channels)
       levels.emplace_back();
    stages.outputs.assign(effects.size(), result);
-   for (auto &output : stages.outputs)
-      for (auto &levels : output.channels)
-         levels.front().reserve(expected / result.resolution + 1);
+   stages.audio.resize(effects.size());
+   const auto measuredGain = [&](size_t index) {
+      return index != 0 && PreviewPeakGain::ReadNormalization(effects[index].settings).has_value();
+   };
+
+   // Detached float tracks use ordinary project sample blocks. The project
+   // document never references them, so Compact can discard them like undo audio.
+   size_t firstStage{}, sourceStage{}; // sourceStage is one past the cached stage.
+   if (const auto *previous = FindStages(track)) {
+      while (firstStage < stages.rows.size() && firstStage < previous->outputs.size()) {
+         const auto &output = previous->outputs[firstStage];
+         if (output.row != stages.rows[firstStage] || output.resolution != result.resolution ||
+             output.IsStale(track))
+            break;
+         if (!measuredGain(firstStage)) {
+            if (firstStage >= previous->audio.size() || !previous->audio[firstStage])
+               break;
+            stages.audio[firstStage] = previous->audio[firstStage];
+            sourceStage = firstStage + 1;
+         }
+         stages.outputs[firstStage++] = output;
+      }
+   }
+   if (firstStage == effects.size()) {
+      SelectStage(track, effects.size());
+      return true;
+   }
+
+   for (size_t index = firstStage; index < stages.outputs.size(); ++index)
+      if (!measuredGain(index))
+         for (auto &levels : stages.outputs[index].channels)
+            levels.front().reserve(expected / result.resolution + 1);
 
    auto *toolbar = OperationsToolBar::Get(*project);
    const auto stageCount = static_cast<int>(stages.outputs.size());
+   const auto firstNumber = static_cast<int>(firstStage + 1);
    auto progress = toolbar ? toolbar->StartEffectProgress(XO("Generating Previews"),
-      stageCount == 1 ? XO("Stage 1 · %s").Format(track.GetName()) :
-         XO("Stages 1–%d · %s").Format(stageCount, track.GetName()),
+      firstNumber == stageCount ? XO("Stage %d · %s").Format(stageCount, track.GetName()) :
+         XO("Stages %d–%d · %s").Format(firstNumber, stageCount, track.GetName()),
       BasicUI::ProgressShowCancel, true) : nullptr;
    if (!progress) {
       BasicUI::ShowMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
@@ -264,29 +302,41 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    const auto snapshot = track.Duplicate();
    const auto *source = *snapshot->Any<const WaveTrack>().begin();
    std::vector<std::pair<size_t, double>> updatedGains;
-   const auto measuredGain = [&](size_t index) {
-      return index != 0 && PreviewPeakGain::ReadNormalization(effects[index].settings).has_value();
-   };
    size_t totalPasses{};
-   for (size_t index = 0; index < effects.size(); ++index)
+   for (size_t index = firstStage; index < effects.size(); ++index)
       if (!measuredGain(index) && (index + 1 == effects.size() || measuredGain(index + 1)))
          ++totalPasses;
    size_t pass{};
-   for (size_t begin = 0; begin < effects.size(); ) {
+   for (size_t begin = firstStage; begin < effects.size(); ) {
       auto boundary = begin;
       while (boundary < effects.size() && !measuredGain(boundary))
          ++boundary;
       if (boundary > begin) {
          std::vector<std::unique_ptr<EBUR128>> meters;
-         for (auto index = begin; index < boundary; ++index)
+         for (auto index = begin; index < boundary; ++index) {
             meters.push_back(std::make_unique<EBUR128>(result.rate, result.channels.size()));
+            auto audio = WaveTrackFactory::Get(*project).Create(
+               result.channels.size(), floatSample, result.rate);
+            auto *leader = *audio->Any<WaveTrack>().begin();
+            for (const auto channel : leader->Channels())
+               channel->GetTrack().CreateClip(result.start);
+            stages.audio[index] = std::move(audio);
+         }
+         const auto *input = sourceStage
+            ? *stages.audio[sourceStage - 1]->Any<const WaveTrack>().begin()
+            : source;
          Mixer::Inputs inputs;
-         inputs.emplace_back(StretchingSequence::Create(*source, source->GetClipInterfaces()),
-            Mixer::Stages(effects.begin(), effects.begin() + boundary));
+         inputs.emplace_back(StretchingSequence::Create(*input, input->GetClipInterfaces()),
+            Mixer::Stages(effects.begin() + sourceStage, effects.begin() + boundary));
          inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
                                         size_t count) {
+            stage += sourceStage;
             if (stage < begin)
                return;
+            auto *rendered = *stages.audio[stage]->Any<WaveTrack>().begin();
+            for (size_t channel = 0; channel < result.channels.size(); ++channel)
+               rendered->GetChannel(channel)->Append(
+                  reinterpret_cast<constSamplePtr>(buffers.Positions()[channel]), floatSample, count);
             auto &output = stages.outputs[stage];
             auto &meter = *meters[stage - begin];
             for (size_t frame = 0; frame < count; ++frame) {
@@ -320,9 +370,14 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
             auto &output = stages.outputs[index];
             if (output.frames != frames)
                return false;
+            auto *rendered = *stages.audio[index]->Any<WaveTrack>().begin();
+            rendered->Flush();
             output.row = stages.rows[index];
-            output.loudness = meters[index - begin]->IntegrativeLoudness();
+            // Match Loudness Normalization's default dual-mono convention.
+            output.loudness = meters[index - begin]->IntegrativeLoudness() *
+               (output.channels.size() == 1 ? 2.0 : 1.0);
          }
+         sourceStage = boundary;
       }
       if (boundary < effects.size()) {
          auto &settings = effects[boundary].settings;
@@ -336,18 +391,19 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
             PreviewPeakGain::SetGain(settings, gain);
             updatedGains.emplace_back(stages.rows[boundary], gain);
          }
-         // A fixed gain scales its input exactly. Subsequent DSP is rerendered
-         // with that gain included, so dynamic effects see the correct input.
+         // Reuse the unscaled audio checkpoint. The next batch runs this gain
+         // before its first measured effect, with no extra PCM copy.
          auto &output = stages.outputs[boundary];
          output = input;
          output.row = stages.rows[boundary];
          const double factor = std::pow(10.0, *PreviewPeakGain::Read(settings) / 20.0);
          for (auto &levels : output.channels)
-            for (auto &bucket : levels.front()) {
-               bucket.minimum *= factor;
-               bucket.maximum *= factor;
-               bucket.sumSquares *= factor * factor;
-            }
+            for (auto &level : levels)
+               for (auto &bucket : level) {
+                  bucket.minimum *= factor;
+                  bucket.maximum *= factor;
+                  bucket.sumSquares *= factor * factor;
+               }
          output.fullPeak *= factor;
          output.loudness *= factor * factor;
       }

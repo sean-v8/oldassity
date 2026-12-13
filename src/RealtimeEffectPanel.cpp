@@ -27,7 +27,6 @@
 #include <wx/menu.h>
 #include <wx/tokenzr.h>
 #include <wx/textdlg.h>
-#include <wx/tglbtn.h>
 
 #include <algorithm>
 #include <wx/wupdlock.h>
@@ -527,7 +526,7 @@ namespace
       return key;
    }
 
-   bool IsPreviewNormalization(const std::shared_ptr<RealtimeEffectState> &state)
+   bool IsPreviewNormalization(const std::shared_ptr<const RealtimeEffectState> &state)
    {
       return state && PreviewPeakGain::ReadNormalization(state->GetSettings()).has_value();
    }
@@ -590,8 +589,8 @@ namespace
 
       Observer::Subscription mSubscription;
       wxSizer *mNormalControls{}, *mNormalizationControls{};
-      wxToggleButton *mPeakToggle{}, *mLoudnessToggle{};
-      wxStaticText *mPeakTarget{}, *mLoudnessTarget{}, *mNormalizedPeak{};
+      AButton *mPeakToggle{}, *mLoudnessToggle{};
+      wxStaticText *mPeakTarget{}, *mLoudnessTarget{}, *mPeakResult{}, *mLoudnessResult{};
 
    public:
       RealtimeEffectControl() = default;
@@ -687,29 +686,41 @@ namespace
          auto vSizer = std::make_unique<wxBoxSizer>(wxVERTICAL);
          mNormalControls = sizer.get();
          vSizer->Add(sizer.release(), 0, wxUP | wxDOWN | wxEXPAND, 10);
-         auto *normalization = new wxBoxSizer(wxHORIZONTAL);
-         normalization->AddSpacer(12);
+         auto *normalization = new wxBoxSizer(wxVERTICAL);
          const auto addMode = [&](int mode, const TranslatableString &name,
-                                  wxToggleButton *&button, wxStaticText *&target) {
-            button = new wxToggleButton(this, wxID_ANY, name.Translation(),
-               wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-            button->SetFont(GetFont().Smaller());
-            normalization->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 3);
+                                  AButton *&button, wxStaticText *&target, wxStaticText *&result) {
+            auto *line = new wxBoxSizer(wxHORIZONTAL);
+            line->AddSpacer(12);
+            button = new AButton(this, wxID_ANY);
+            button->SetLabel(name);
+            button->SetToolTip(name);
+            button->SetButtonToggles(true);
+            const auto size = FromDIP(16);
+            const auto off = theTheme.Image(bmpEffectOff).Scale(size, size, wxIMAGE_QUALITY_HIGH);
+            const auto on = theTheme.Image(bmpEffectOn).Scale(size, size, wxIMAGE_QUALITY_HIGH);
+            button->SetImages(off, off, on, on, off);
+            button->SetMinSize(wxSize(size, size));
+            line->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+            auto *label = new wxStaticText(this, wxID_ANY, name.Translation());
+            label->SetFont(GetFont().Smaller());
+            line->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 5);
             target = new wxStaticText(this, wxID_ANY, wxEmptyString);
             target->SetFont(GetFont().Smaller());
-            normalization->Add(target, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 5);
-            button->Bind(wxEVT_TOGGLEBUTTON, [this, mode](wxCommandEvent &) {
+            target->SetToolTip(XO("Double-click to edit target").Translation());
+            line->Add(target, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+            result = new wxStaticText(this, wxID_ANY, wxEmptyString);
+            result->SetFont(GetFont().Smaller());
+            line->Add(result, 0, wxALIGN_CENTER_VERTICAL);
+            normalization->Add(line, 0, wxEXPAND | wxBOTTOM, 2);
+            button->Bind(wxEVT_BUTTON, [this, mode](wxCommandEvent &) {
                ChangeNormalization(mode, false);
             });
             target->Bind(wxEVT_LEFT_DCLICK, [this, mode](wxMouseEvent &) {
                ChangeNormalization(mode, true);
             });
          };
-         addMode(1, XO("Peak"), mPeakToggle, mPeakTarget);
-         addMode(2, XO("LUFS"), mLoudnessToggle, mLoudnessTarget);
-         mNormalizedPeak = new wxStaticText(this, wxID_ANY, wxEmptyString);
-         mNormalizedPeak->SetFont(GetFont().Smaller());
-         normalization->Add(mNormalizedPeak, 0, wxALIGN_CENTER_VERTICAL);
+         addMode(1, XO("Peak"), mPeakToggle, mPeakTarget, mPeakResult);
+         addMode(2, XO("LUFS"), mLoudnessToggle, mLoudnessTarget, mLoudnessResult);
          mNormalizationControls = normalization;
          vSizer->Add(normalization, 0, wxEXPAND | wxBOTTOM, 3);
          vSizer->Show(mNormalizationControls, false);
@@ -745,6 +756,7 @@ namespace
          mProject = &project;
          mTrack = track;
          mEffectState = pState;
+         SetMovable(!IsPreviewNormalization(pState));
 
          mSubscription = mEffectState->Subscribe([this](RealtimeEffectStateChange state) {
             state == RealtimeEffectStateChange::EffectOn 
@@ -780,9 +792,14 @@ namespace
             return;
          const auto &settings = mSettingsAccess->Get();
          if (const auto norm = PreviewPeakGain::ReadNormalization(settings)) {
+            SetMovable(false);
             const bool active = settings.extra.GetActive();
-            mPeakToggle->SetValue(active && norm->mode == 1);
-            mLoudnessToggle->SetValue(active && norm->mode == 2);
+            const auto showPower = [](AButton &button, bool enabled) {
+               if (enabled != button.IsDown())
+                  enabled ? button.PushDown() : button.PopUp();
+            };
+            showPower(*mPeakToggle, active && norm->mode == 1);
+            showPower(*mLoudnessToggle, active && norm->mode == 2);
             const auto update = [&](wxStaticText *text, const wxString &value) {
                if (text->GetLabel() != value) {
                   text->SetLabel(value);
@@ -804,12 +821,16 @@ namespace
                font = font.Italic();
             const auto color = stale ? wxColour(150, 150, 150)
                : active && peak > 0 ? wxColour(220, 65, 65) : GetForegroundColour();
-            if (mNormalizedPeak->GetFont() != font)
-               mNormalizedPeak->SetFont(font);
-            if (mNormalizedPeak->GetForegroundColour() != color)
-               mNormalizedPeak->SetForegroundColour(color);
-            update(mNormalizedPeak, preview && std::isfinite(peak)
-               ? wxString::Format("%+.2f dBFS", peak) : wxString{});
+            const auto showResult = [&](wxStaticText *control, int mode) {
+               if (control->GetFont() != font)
+                  control->SetFont(font);
+               if (control->GetForegroundColour() != color)
+                  control->SetForegroundColour(color);
+               update(control, active && norm->mode == mode && preview && std::isfinite(peak)
+                  ? wxString::Format("→ %+.2f dBFS", peak) : wxString{});
+            };
+            showResult(mPeakResult, 1);
+            showResult(mLoudnessResult, 2);
             GetSizer()->Show(mNormalControls, false);
             GetSizer()->Show(mNormalizationControls, true);
             Layout();
@@ -821,6 +842,19 @@ namespace
             if (mEnableButton)
                settings.extra.GetActive() ? mEnableButton->PushDown() : mEnableButton->PopUp();
          }
+      }
+
+      wxPoint PreviewAnchor() const
+      {
+         if (mSettingsAccess) {
+            const auto &settings = mSettingsAccess->Get();
+            if (const auto normalization = PreviewPeakGain::ReadNormalization(settings);
+                normalization && settings.extra.GetActive()) {
+               const auto *button = normalization->mode == 2 ? mLoudnessToggle : mPeakToggle;
+               return {0, button->GetPosition().y + button->GetSize().y / 2};
+            }
+         }
+         return {0, GetClientSize().y / 2};
       }
 
       std::optional<size_t> NormalizationRow(WaveTrack *track) const
@@ -873,6 +907,11 @@ namespace
             const auto value = (norm->mode == 1 ? norm->peakTarget : norm->loudnessTarget) - measured;
             if (std::isfinite(value) && std::abs(value) <= 300.0)
                gain = value;
+         }
+         if (!edit && active && !gain) {
+            RefreshPreviewGainLabel();
+            BasicUI::ShowMessageBox(XO("Generate a fresh preview with measurable audio before enabling this normalization."));
+            return;
          }
          auto settings = current;
          PreviewPeakGain::SetNormalization(settings, *norm);
@@ -1417,8 +1456,8 @@ public:
    {
       auto *sizer = mEffectListContainer->GetSizer();
       if (auto *item = sizer->GetItem(stageRow))
-         if (const auto *row = item->GetWindow())
-            return rail.ScreenToClient(row->ClientToScreen(wxPoint{0, row->GetClientSize().y / 2})).y;
+         if (const auto *row = dynamic_cast<const RealtimeEffectControl *>(item->GetWindow()))
+            return rail.ScreenToClient(row->ClientToScreen(row->PreviewAnchor())).y;
       return -1;
    }
 
@@ -2075,6 +2114,13 @@ void RealtimeEffectPanel::UpdatePreviewStage()
             .Format(20.0 * std::log10(peak)).Translation();
       else if (peak == 0)
          label = XO("−∞ dBFS peak").Translation();
+      if (!ranged && preview->loudness > 0 && std::isfinite(preview->loudness) &&
+          !preview->IsStale(*track)) {
+         const auto state = RealtimeEffectList::Get(*track).GetStateAt(preview->row);
+         const auto measured = 10.0 * std::log10(preview->loudness);
+         label += (IsPreviewNormalization(state) ? XO(" · ≈ %.1f LUFS") : XO(" · %.1f LUFS"))
+            .Format(measured).Translation();
+      }
    }
    if (mPreviewDetails->GetLabel() != label)
       mPreviewDetails->SetLabel(label);
