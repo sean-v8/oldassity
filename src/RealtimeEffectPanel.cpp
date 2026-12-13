@@ -1823,7 +1823,6 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    });
    mPreviewStage->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &event) {
       if (const auto *track = PreviewTrack(); track && TrackWaveformPreview::StageCount(*track)) {
-         mPreviewStage->SetFocus();
          mPreviewStage->CaptureMouse();
          SelectPreviewAt(event.GetY());
       }
@@ -2207,9 +2206,13 @@ void RealtimeEffectPanel::SelectPreviewAt(int y)
    const auto stops = PreviewStops();
    const auto nearest = std::min_element(stops.begin(), stops.end(),
       [y](const auto &a, const auto &b) { return std::abs(a.second - y) < std::abs(b.second - y); });
-   if (nearest != stops.end())
-      TrackWaveformPreview::SelectStage(*track, nearest->first);
+   if (nearest == stops.end() ||
+       nearest->first == TrackWaveformPreview::SelectedStage(*track))
+      return;
+   TrackWaveformPreview::SelectStage(*track, nearest->first);
    UpdatePreviewStage();
+   TrackPanel::Get(mProject).Update();
+   mPreviewStage->Update();
 }
 
 void RealtimeEffectPanel::SavePowerSettings()
