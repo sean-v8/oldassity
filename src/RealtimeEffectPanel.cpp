@@ -698,7 +698,9 @@ namespace
                bmpEffectOn, bmpEffectOn, bmpEffectOff);
             power->SetButtonToggles(true);
             power->SetBackgroundColorIndex(clrEffectListItemBackground);
-            power->SetMinSize(FromDIP(wxSize(22, 22)));
+            const auto powerSize = theTheme.ImageSize(bmpEffectOff);
+            power->SetMinSize(powerSize);
+            power->SetMaxSize(powerSize);
             button = power;
             line->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
             auto *label = new wxStaticText(this, wxID_ANY, name.Translation());
@@ -1769,7 +1771,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    mEffectList->ReservePreviewSourceRow();
    mPreviewStage = safenew wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
       wxTAB_TRAVERSAL | wxWANTS_CHARS);
-   mPreviewStage->SetMinSize(wxSize(FromDIP(24), -1));
+   mPreviewStage->SetMinSize(wxSize(std::max(24, FromDIP(24)), -1));
    mPreviewStage->SetBackgroundStyle(wxBG_STYLE_PAINT);
    mPreviewStage->SetName(XO("Preview stage").Translation());
    trackStack->Add(mPreviewStage, 0, wxEXPAND | wxLEFT, 4);
@@ -1801,8 +1803,8 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          dc.SetPen(wxPen(color));
          dc.SetBrush(wxBrush(color));
          if (stage == selected) {
-            const int width = FromDIP(9);
-            const int height = FromDIP(5);
+            const int width = std::max(9, FromDIP(9));
+            const int height = std::max(5, FromDIP(5));
             const wxPoint outline[] {
                {x - width, y}, {x - width / 2, y - height + 1},
                {x, y - height}, {x + width / 2, y - height + 1},
@@ -1810,12 +1812,13 @@ RealtimeEffectPanel::RealtimeEffectPanel(
                {x, y + height}, {x - width / 2, y + height - 1}
             };
             dc.SetBrush(wxBrush(GetBackgroundColour()));
+            dc.SetPen(wxPen(wxColour(235, 235, 235)));
             dc.DrawPolygon(8, outline);
             dc.SetBrush(wxBrush(color));
-            dc.DrawCircle(x, y, FromDIP(2));
+            dc.DrawCircle(x, y, std::max(2, FromDIP(2)));
          }
          else
-            dc.DrawCircle(x, y, FromDIP(4));
+            dc.DrawCircle(x, y, std::max(3, FromDIP(3)));
       }
    });
    mPreviewStage->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &event) {
