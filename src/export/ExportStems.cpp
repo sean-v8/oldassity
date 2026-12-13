@@ -646,9 +646,17 @@ void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
             }
          });
 
-   for (size_t index = 0; index < paths.size(); ++index)
-      if (files[index].encoder.close() != 0 || !files[index].file.Close())
+   for (size_t index = 0; index < paths.size(); ++index) {
+      auto &file = files[index];
+      if (file.encoder.close() != 0)
          throw ExportError{XO("Could not finish writing %s.").Format(paths[index])};
+#ifndef _WIN32
+      if (::fchmod(file.file.fd(), 0644) != 0)
+         throw ExportError{XO("Could not set permissions for %s.").Format(paths[index])};
+#endif
+      if (!file.file.Close())
+         throw ExportError{XO("Could not finish writing %s.").Format(paths[index])};
+   }
 }
 }
 
