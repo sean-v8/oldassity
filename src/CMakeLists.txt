@@ -405,6 +405,9 @@ list( APPEND SOURCES
       effects/Noise.cpp
       effects/Noise.h
       effects/NoiseReduction.cpp
+      effects/RealtimeNoiseReduction.cpp
+      effects/RealtimeNoiseReduction.h
+      effects/RealtimeNoiseReductionDSP.h
       effects/NoiseReduction.h
       effects/NoiseRemoval.cpp
       effects/NoiseRemoval.h

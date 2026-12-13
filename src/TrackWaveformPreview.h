@@ -4,6 +4,7 @@
 #include <wx/string.h>
 #include <wx/colour.h>
 #include <cstddef>
+#include <optional>
 #include <vector>
 #include <utility>
 
@@ -36,7 +37,15 @@ struct TrackWaveformPreview
    static void ClearAudioCache(AudacityProject &project);
    static bool HasAudioCache(AudacityProject &project);
    static bool SaveAudioCacheOnClose(AudacityProject &project);
-   static bool Generate(WaveTrack &track, size_t resolution);
+   static bool Generate(WaveTrack &track, size_t resolution,
+      std::optional<size_t> throughRow = {});
+   static std::vector<size_t> AvailableRows(const WaveTrack &track);
+   struct Progress {
+      size_t firstRow{}, lastRow{};
+      double fraction{};
+      int etaSeconds{-1};
+   };
+   static std::optional<Progress> GetProgress(const WaveTrack &track);
 
    static void InsertedBypassedStage(WaveTrack &track, size_t row);
 

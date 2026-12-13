@@ -15,6 +15,7 @@
 #include "TrackWaveformPreview.h"
 #include "ViewInfo.h"
 #include "effects/PreviewPeakGain.h"
+#include "effects/RealtimeNoiseReduction.h"
 #include <cmath>
 #include <wx/statline.h>
 #include <wx/dialog.h>
@@ -27,6 +28,7 @@
 #include <wx/menu.h>
 #include <wx/tokenzr.h>
 #include <wx/textdlg.h>
+#include <wx/utils.h>
 
 #include <algorithm>
 #include <wx/wupdlock.h>
@@ -589,6 +591,7 @@ namespace
       ThemedAButtonWrapper<AButton>* mOptionsButton{};
 
       Observer::Subscription mSubscription;
+      bool mPreviewProcessing{};
       wxSizer *mNormalControls{}, *mNormalizationControls{};
       AButton *mPeakToggle{}, *mLoudnessToggle{};
       wxStaticText *mPeakTarget{}, *mLoudnessTarget{}, *mPeakResult{}, *mLoudnessResult{};
@@ -650,6 +653,17 @@ namespace
          optionsButton->SetForegroundColorIndex(clrTrackPanelText);
          optionsButton->SetButtonType(AButton::TextButton);
          optionsButton->Bind(wxEVT_BUTTON, &RealtimeEffectControl::OnOptionsClicked, this);
+         optionsButton->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent &event) {
+            if (!mEffectState ||
+                !RealtimeNoiseReduction::IsNoiseReduction(mEffectState->GetSettings())) {
+               event.Skip();
+               return;
+            }
+            wxMenu menu;
+            auto *learn = menu.Append(wxID_ANY, XO("Learn Noise Profile from Selection").Translation());
+            menu.Bind(wxEVT_MENU, [this](wxCommandEvent &) { LearnNoiseProfile(); }, learn->GetId());
+            PopupMenu(&menu);
+         });
 
          // Replace or remove the effect.
          auto changeButton = safenew ThemedAButtonWrapper<AButton>(this);
@@ -691,7 +705,7 @@ namespace
          const auto addMode = [&](int mode, const TranslatableString &name,
                                   AButton *&button, wxStaticText *&target, wxStaticText *&result) {
             auto *line = new wxBoxSizer(wxHORIZONTAL);
-            line->AddSpacer(12);
+            line->AddSpacer(theTheme.ImageSize(bmpDragArea).x + 18);
             auto *power = new ThemedAButtonWrapper<AButton>(this);
             power->SetTranslatableLabel(name);
             power->SetToolTip(name);
@@ -810,27 +824,24 @@ namespace
                }
             };
             auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
-            const auto row = NormalizationRow(track);
+            const auto row = EffectRow(track);
             const auto *preview = row && *row > 0
                ? TrackWaveformPreview::FindRow(*track, *row - 1) : nullptr;
             update(mPeakTarget, wxString::Format("%.2f", norm->peakTarget));
             update(mLoudnessTarget, wxString::Format("%.1f", norm->loudnessTarget));
-            double peak = preview ? 20.0 * std::log10(preview->AbsolutePeak()) : 0.0;
-            if (active)
-               peak += *PreviewPeakGain::Read(settings);
+            const auto gain = *PreviewPeakGain::Read(settings);
             const bool stale = preview && preview->IsStale(*track);
             auto font = GetFont().Smaller();
             if (stale)
                font = font.Italic();
-            const auto color = stale ? wxColour(150, 150, 150)
-               : active && peak > 0 ? wxColour(220, 65, 65) : GetForegroundColour();
+            const auto color = stale ? wxColour(150, 150, 150) : GetForegroundColour();
             const auto showResult = [&](wxStaticText *control, int mode) {
                if (control->GetFont() != font)
                   control->SetFont(font);
                if (control->GetForegroundColour() != color)
                   control->SetForegroundColour(color);
-               update(control, active && norm->mode == mode && preview && std::isfinite(peak)
-                  ? wxString::Format("→ %+.2f dBFS", peak) : wxString{});
+               update(control, active && norm->mode == mode
+                  ? wxString::Format("(%+.2f dB)", gain) : wxString{});
             };
             showResult(mPeakResult, 1);
             showResult(mLoudnessResult, 2);
@@ -847,6 +858,15 @@ namespace
          }
       }
 
+      void SetPreviewProcessing(bool processing)
+      {
+         if (mPreviewProcessing == processing)
+            return;
+         mPreviewProcessing = processing;
+         mOptionsButton->SetFont(processing ? GetFont().Bold() : GetFont());
+         mOptionsButton->Refresh(false);
+      }
+
       wxPoint PreviewAnchor() const
       {
          if (mSettingsAccess) {
@@ -860,7 +880,7 @@ namespace
          return {0, GetClientSize().y / 2};
       }
 
-      std::optional<size_t> NormalizationRow(WaveTrack *track) const
+      std::optional<size_t> EffectRow(WaveTrack *track) const
       {
          if (!track)
             return {};
@@ -880,7 +900,7 @@ namespace
          if (!norm)
             return;
          auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
-         const auto row = NormalizationRow(track);
+         const auto row = EffectRow(track);
          if (!row || *row == 0)
             return;
          auto &target = mode == 1 ? norm->peakTarget : norm->loudnessTarget;
@@ -934,6 +954,31 @@ namespace
          ProjectHistory::Get(*mProject).PushState(
             XO("Changed preview normalization"), XO("Preview Normalization"));
          RefreshPreviewGainLabel();
+      }
+
+      void LearnNoiseProfile()
+      {
+         auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
+         if (!mProject || !mEffectState || !track)
+            return;
+         const auto row = EffectRow(track);
+         if (!row)
+            return;
+         const auto &selection = ViewInfo::Get(*mProject).selectedRegion;
+         if (selection.t1() <= selection.t0()) {
+            BasicUI::ShowMessageBox(XO("Select a short section containing only the noise."));
+            return;
+         }
+         auto settings = mEffectState->GetSettings();
+         wxBusyCursor busy;
+         if (!RealtimeNoiseReduction::Learn(settings, *track, *row,
+                 selection.t0(), selection.t1())) {
+            BasicUI::ShowMessageBox(XO("Select a longer section with audible noise and no wanted signal."));
+            return;
+         }
+         mEffectState->RestoreSettings(std::move(settings));
+         ProjectHistory::Get(*mProject).PushState(
+            XO("Learned a realtime noise profile"), XO("Learn Noise Profile"));
       }
 
       void RemoveFromList()
@@ -1437,6 +1482,15 @@ public:
    }
 
 public:
+   void ShowPreviewProgress(const std::optional<TrackWaveformPreview::Progress> &progress)
+   {
+      auto *sizer = mEffectListContainer->GetSizer();
+      for (size_t row = 0; row < sizer->GetItemCount(); ++row)
+         if (auto *control = dynamic_cast<RealtimeEffectControl *>(sizer->GetItem(row)->GetWindow()))
+            control->SetPreviewProcessing(progress && row >= progress->firstRow &&
+                                          row <= progress->lastRow);
+   }
+
    void RefreshPreviewGainLabels()
    {
       for (size_t row = 0; row < EffectRowCount(); ++row)
@@ -1808,22 +1862,34 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       dc.Clear();
       const auto *track = PreviewTrack();
       const auto stops = PreviewStops();
-      if (stops.empty())
+      if (!track || stops.empty())
          return;
       const int x = mPreviewStage->GetClientSize().x / 2;
       const auto &rows = TrackWaveformPreview::StageRows(*track);
       const auto selected = TrackWaveformPreview::SelectedStage(*track);
+      const auto selectedStop = mPreviewDragStop.value_or(
+         selected && selected <= rows.size() ? rows[selected - 1] + 1 : 0);
+      const auto progress = TrackWaveformPreview::GetProgress(*track);
       const wxColour gray{134, 134, 134};
       dc.SetPen(wxPen(gray));
       dc.DrawLine(x, stops.front().second, x, stops.back().second);
       for (const auto &[stage, y] : stops) {
-         const auto *output = stage && stage <= rows.size()
-            ? TrackWaveformPreview::FindRow(*track, rows[stage - 1]) : nullptr;
+         const auto *output = stage ? TrackWaveformPreview::FindRow(*track, stage - 1) : nullptr;
          const auto color = output && !output->IsStale(*track)
             ? TrackWaveformPreview::StageColor(*track, stage) : gray;
          dc.SetPen(wxPen(color));
          dc.SetBrush(wxBrush(color));
-         if (stage == selected) {
+         if (stage && progress && stage - 1 >= progress->firstRow &&
+             stage - 1 <= progress->lastRow) {
+            const int radius = 6;
+            const double angle = 6.28318530718 * progress->fraction;
+            dc.SetBrush(*wxTRANSPARENT_BRUSH);
+            dc.SetPen(wxPen(wxColour(100, 170, 255), 2));
+            dc.DrawArc(x + radius, y,
+               x + static_cast<int>(std::round(radius * std::cos(angle))),
+               y - static_cast<int>(std::round(radius * std::sin(angle))), x, y);
+         }
+         else if (stage == selectedStop) {
             const int width = std::max(9, FromDIP(9));
             const int height = std::max(5, FromDIP(5));
             const wxPoint outline[] {
@@ -1843,7 +1909,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       }
    });
    mPreviewStage->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &event) {
-      if (const auto *track = PreviewTrack(); track && TrackWaveformPreview::StageCount(*track)) {
+      if (const auto *track = PreviewTrack(); track && !TrackWaveformPreview::GetProgress(*track)) {
          mPreviewStage->CaptureMouse();
          SelectPreviewAt(event.GetY());
       }
@@ -1852,11 +1918,16 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       if (mPreviewStage->HasCapture() && event.Dragging())
          SelectPreviewAt(event.GetY());
    });
-   mPreviewStage->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent &) {
-      if (mPreviewStage->HasCapture())
+   mPreviewStage->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent &event) {
+      if (mPreviewStage->HasCapture()) {
          mPreviewStage->ReleaseMouse();
+         SelectPreviewAt(event.GetY(), true);
+      }
    });
-   mPreviewStage->Bind(wxEVT_MOUSE_CAPTURE_LOST, [](wxMouseCaptureLostEvent &) {});
+   mPreviewStage->Bind(wxEVT_MOUSE_CAPTURE_LOST, [this](wxMouseCaptureLostEvent &) {
+      mPreviewDragStop.reset();
+      mPreviewStage->Refresh(false);
+   });
    mPreviewStage->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent &event) {
       auto *track = PreviewTrack();
       const auto key = event.GetKeyCode();
@@ -2152,6 +2223,16 @@ void RealtimeEffectPanel::UpdatePreviewStage()
    if (mPreviewDetails->GetLabel() != label)
       mPreviewDetails->SetLabel(label);
    mEffectList->RefreshPreviewGainLabels();
+   const auto progress = track ? TrackWaveformPreview::GetProgress(*track) : std::nullopt;
+   mEffectList->ShowPreviewProgress(progress);
+   wxString tooltip;
+   if (progress)
+      tooltip = progress->etaSeconds >= 0
+         ? XO("Preview ETA %d:%02d").Format(progress->etaSeconds / 60,
+            progress->etaSeconds % 60).Translation()
+         : XO("Generating Preview").Translation();
+   if (mPreviewStage->GetToolTipText() != tooltip)
+      mPreviewStage->SetToolTip(tooltip);
    mPreviewStage->Refresh(false);
 }
 
@@ -2207,30 +2288,46 @@ std::vector<std::pair<size_t, int>> RealtimeEffectPanel::PreviewStops() const
    if (!track)
       return {};
    std::vector<std::pair<size_t, int>> stops{{0, mEffectList->PreviewSourceY(*mPreviewStage)}};
-   const auto &rows = TrackWaveformPreview::StageRows(*track);
-   if (rows.empty()) {
-      for (size_t row = 0; row < mEffectList->EffectRowCount(); ++row)
+   for (const auto row : TrackWaveformPreview::AvailableRows(*track))
+      if (row < mEffectList->EffectRowCount())
          stops.emplace_back(row + 1, mEffectList->PreviewRowY(*mPreviewStage, row));
-   }
-   else
-      for (size_t index = 0; index < rows.size(); ++index)
-         if (rows[index] < mEffectList->EffectRowCount())
-            stops.emplace_back(index + 1, mEffectList->PreviewRowY(*mPreviewStage, rows[index]));
    return stops;
 }
 
-void RealtimeEffectPanel::SelectPreviewAt(int y)
+void RealtimeEffectPanel::SelectPreviewAt(int y, bool renderMissing)
 {
    auto *track = PreviewTrack();
-   if (!track || !TrackWaveformPreview::StageCount(*track))
+   if (!track)
       return;
    const auto stops = PreviewStops();
    const auto nearest = std::min_element(stops.begin(), stops.end(),
       [y](const auto &a, const auto &b) { return std::abs(a.second - y) < std::abs(b.second - y); });
-   if (nearest == stops.end() ||
-       nearest->first == TrackWaveformPreview::SelectedStage(*track))
+   if (nearest == stops.end())
       return;
-   TrackWaveformPreview::SelectStage(*track, nearest->first);
+   const auto stop = nearest->first;
+   if (renderMissing)
+      mPreviewDragStop.reset();
+   else
+      mPreviewDragStop = stop;
+
+   if (stop == 0)
+      TrackWaveformPreview::SelectStage(*track, 0);
+   else {
+      const auto row = stop - 1;
+      const auto &rows = TrackWaveformPreview::StageRows(*track);
+      const auto cached = std::find(rows.begin(), rows.end(), row);
+      const auto *output = TrackWaveformPreview::FindRow(*track, row);
+      if (cached != rows.end() && output && !output->IsStale(*track)) {
+         const auto stage = static_cast<size_t>(cached - rows.begin()) + 1;
+         if (stage != TrackWaveformPreview::SelectedStage(*track))
+            TrackWaveformPreview::SelectStage(*track, stage);
+      }
+      else if (renderMissing) {
+         const auto keepAlive = track->SharedPointer<WaveTrack>();
+         if (TrackWaveformPreview::Generate(*keepAlive, mPreviewResolution, row))
+            EnsurePreviewNormalization(mProject, *keepAlive);
+      }
+   }
    UpdatePreviewStage();
    TrackPanel::Get(mProject).Update();
    mPreviewStage->Update();
