@@ -218,10 +218,10 @@ auto ProjectFileManager::ReadProjectFile(
             AudacityMessageBox(
                resaved
                   ? XO(
-"This project was not saved properly the last time Audacity ran.\n\n"
+"This project was not saved properly the last time Oldassity ran.\n\n"
 "It has been recovered to the last snapshot.")
                   : XO(
-"This project was not saved properly the last time Audacity ran.\n\n"
+"This project was not saved properly the last time Oldassity ran.\n\n"
 "It has been recovered to the last snapshot, but you must save it\n"
 "to preserve its contents."),
                XO("Project Recovered"),
