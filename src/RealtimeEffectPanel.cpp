@@ -14,6 +14,7 @@
 #include <wx/button.h>
 #include "TrackWaveformPreview.h"
 #include "ViewInfo.h"
+#include "effects/Invert.h"
 #include "effects/PreviewPeakGain.h"
 #include "effects/RealtimeNoiseReduction.h"
 #include <cmath>
@@ -798,8 +799,13 @@ namespace
                : mEnableButton->PopUp();
          if (mOptionsButton)
          {
-            mOptionsButton->SetTranslatableLabel(label);
-            mOptionsButton->SetEnabled(pState && GetPlugin(pState->GetID()));
+            const auto *plugin = pState ? GetPlugin(pState->GetID()) : nullptr;
+            const bool invert = plugin &&
+               plugin->GetSymbol().Internal() == EffectInvert::Symbol.Internal();
+            mOptionsButton->SetTranslatableLabel(invert
+               ? Verbatim(wxString::Format(wxT("Ø %s"), label.Translation())) : label);
+            mOptionsButton->SetToolTip(invert ? XO("Toggle polarity inversion") : TranslatableString{});
+            mOptionsButton->SetEnabled(plugin != nullptr);
             RefreshPreviewGainLabel();
          }
       }
@@ -1031,6 +1037,13 @@ namespace
          if(effectPlugin == nullptr)
          {
             ///TODO: effect is not available
+            return;
+         }
+
+         const auto *plugin = GetPlugin(ID);
+         if (plugin && plugin->GetSymbol().Internal() == EffectInvert::Symbol.Internal()) {
+            mEffectState->SetActive(!mEffectState->IsEnabled());
+            UndoManager::Get(*mProject).MarkUnsaved();
             return;
          }
 

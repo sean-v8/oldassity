@@ -5,6 +5,7 @@
 #include "effects/EBUR128.h"
 #include "effects/BassTreble.h"
 #include "effects/FourBand.h"
+#include "effects/Invert.h"
 #include "effects/PreviewPeakGain.h"
 #include "effects/Reverb.h"
 #include "RealtimeEffectState.h"
@@ -912,8 +913,11 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
    if (!sameSample(mixStart, track.GetStartTime())) {
       const auto &chain = RealtimeEffectList::Get(track);
       const auto canSkipSilence = [&](size_t row) {
-         const auto &settings = chain.GetStateAt(row)->GetSettings();
-         return settings.cast<EffectBassTrebleSettings>() ||
+         const auto state = chain.GetStateAt(row);
+         const auto &settings = state->GetSettings();
+         const auto *effect = state->GetEffect();
+         return (effect && effect->GetSymbol().Internal() == EffectInvert::Symbol.Internal()) ||
+            settings.cast<EffectBassTrebleSettings>() ||
             settings.cast<EffectFourBandSettings>() ||
             settings.cast<EffectReverbSettings>() ||
             PreviewPeakGain::Read(settings).has_value();
