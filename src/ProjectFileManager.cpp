@@ -777,12 +777,13 @@ bool ProjectFileManager::SaveFromTimerRecording(wxFileName fnFile)
    return success;
 }
 
-void ProjectFileManager::CompactProjectOnClose()
+void ProjectFileManager::CompactProjectOnClose(bool keepPreviews)
 {
    auto &project = mProject;
    auto &projectFileIO = ProjectFileIO::Get(project);
 
-   TrackWaveformPreview::ClearAudioCache(project);
+   if (!keepPreviews)
+      TrackWaveformPreview::ClearAudioCache(project);
 
    // Lock all blocks in all tracks of the last saved version, so that
    // the sample blocks aren't deleted from the database when we destroy the
@@ -791,6 +792,9 @@ void ProjectFileManager::CompactProjectOnClose()
    {
       for (auto wt : mLastSavedTracks->Any<WaveTrack>())
          wt->CloseLock();
+
+      if (keepPreviews)
+         return;
 
       // Attempt to compact the project
       projectFileIO.Compact( { mLastSavedTracks.get() } );
