@@ -32,6 +32,8 @@ public:
 
    EffectType GetType() const override;
    bool IsInteractive() const override;
+   RealtimeSince RealtimeSupport() const override;
+   std::shared_ptr<EffectInstance> MakeInstance() const override;
 
    unsigned GetAudioInCount() const override;
    unsigned GetAudioOutCount() const override;
