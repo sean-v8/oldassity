@@ -47,6 +47,7 @@ struct TrackWaveformPreview
    };
    static std::optional<Progress> GetProgress(const WaveTrack &track);
 
+   static void RefreshNormalizationStage(WaveTrack &track, size_t row);
    static void InsertedBypassedStage(WaveTrack &track, size_t row);
 
    bool IsStale(const WaveTrack &track) const;

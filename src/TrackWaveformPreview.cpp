@@ -142,6 +142,23 @@ void Include(Peak &peak, const Peak &other)
    peak.samples += other.samples;
 }
 
+TrackWaveformPreview ScaledPreview(const TrackWaveformPreview &input, size_t row, double gain)
+{
+   auto output = input;
+   output.row = row;
+   const double factor = std::pow(10.0, gain / 20.0);
+   for (auto &levels : output.channels)
+      for (auto &level : levels)
+         for (auto &bucket : level) {
+            bucket.minimum *= factor;
+            bucket.maximum *= factor;
+            bucket.sumSquares *= factor * factor;
+         }
+   output.fullPeak *= factor;
+   output.loudness *= factor * factor;
+   return output;
+}
+
 constexpr auto cacheTag = "oldassity-preview-cache";
 constexpr size_t savedBuckets = 8192;
 using PackedPeak = std::array<double, 4>;
@@ -796,19 +813,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          }
          // Reuse the unscaled audio checkpoint. The next batch runs this gain
          // before its first measured effect, with no extra PCM copy.
-         auto &output = stages.outputs[boundary];
-         output = input;
-         output.row = stages.rows[boundary];
-         const double factor = std::pow(10.0, *PreviewPeakGain::Read(settings) / 20.0);
-         for (auto &levels : output.channels)
-            for (auto &level : levels)
-               for (auto &bucket : level) {
-                  bucket.minimum *= factor;
-                  bucket.maximum *= factor;
-                  bucket.sumSquares *= factor * factor;
-               }
-         output.fullPeak *= factor;
-         output.loudness *= factor * factor;
+         stages.outputs[boundary] = ScaledPreview(input, stages.rows[boundary],
+            *PreviewPeakGain::Read(settings));
       }
       begin = boundary + 1;
    }
@@ -863,6 +869,56 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    cache->entries.insert_or_assign(track.GetId(), std::move(stages));
    TrackPanel::Get(*project).RefreshTrack(&track);
    return true;
+}
+
+void TrackWaveformPreview::RefreshNormalizationStage(WaveTrack &track, size_t row)
+{
+   const auto [cache, project] = GetCache(track);
+   if (!cache || !row)
+      return;
+   RestorePreviews(*cache);
+   const auto entry = cache->entries.find(track.GetId());
+   if (entry == cache->entries.end())
+      return;
+   auto &stages = entry->second;
+   auto &chain = RealtimeEffectList::Get(track);
+   const auto state = chain.GetStateAt(row);
+   if (!state || !PreviewPeakGain::ReadNormalization(state->GetSettings()))
+      return;
+
+   const auto position = std::lower_bound(stages.rows.begin(), stages.rows.end(), row);
+   const auto index = static_cast<size_t>(position - stages.rows.begin());
+   const bool exists = position != stages.rows.end() && *position == row;
+   if (!state->IsEnabled()) {
+      if (!exists)
+         return;
+      stages.rows.erase(position);
+      stages.outputs.erase(stages.outputs.begin() + index);
+      if (index < stages.audio.size())
+         stages.audio.erase(stages.audio.begin() + index);
+      if (stages.selected > index)
+         --stages.selected;
+   }
+   else {
+      if (!index || stages.rows[index - 1] != row - 1 ||
+          stages.outputs[index - 1].IsStale(track) ||
+          (exists && !stages.outputs[index].IsStale(track)))
+         return;
+      const auto gain = *PreviewPeakGain::Read(state->GetSettings());
+      auto output = ScaledPreview(stages.outputs[index - 1], row, gain);
+      output.signature = Signature(track, row);
+      if (exists)
+         stages.outputs[index] = std::move(output);
+      else {
+         stages.audio.resize(stages.rows.size());
+         stages.rows.insert(position, row);
+         stages.outputs.insert(stages.outputs.begin() + index, std::move(output));
+         stages.audio.insert(stages.audio.begin() + index, TrackListHolder{});
+         if (stages.selected > index)
+            ++stages.selected;
+      }
+   }
+   TrackPanel::Get(*project).RefreshTrack(&track);
 }
 
 void TrackWaveformPreview::InsertedBypassedStage(WaveTrack &track, size_t row)

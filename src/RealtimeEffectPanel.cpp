@@ -869,14 +869,9 @@ namespace
 
       wxPoint PreviewAnchor() const
       {
-         if (mSettingsAccess) {
-            const auto &settings = mSettingsAccess->Get();
-            if (const auto normalization = PreviewPeakGain::ReadNormalization(settings);
-                normalization && settings.extra.GetActive()) {
-               const auto *button = normalization->mode == 2 ? mLoudnessToggle : mPeakToggle;
-               return {0, button->GetPosition().y + button->GetSize().y / 2};
-            }
-         }
+         if (mSettingsAccess && PreviewPeakGain::ReadNormalization(mSettingsAccess->Get()))
+            return {0, (mPeakToggle->GetPosition().y + mPeakToggle->GetSize().y / 2 +
+                        mLoudnessToggle->GetPosition().y + mLoudnessToggle->GetSize().y / 2) / 2};
          return {0, GetClientSize().y / 2};
       }
 
@@ -942,6 +937,7 @@ namespace
             PreviewPeakGain::SetGain(settings, *gain);
          settings.extra.SetActive(active);
          mEffectState->RestoreSettings(std::move(settings));
+         TrackWaveformPreview::RefreshNormalizationStage(*track, *row);
          const auto key = NormalizationPreference(RealtimeEffectList::Get(*track)
             .GetStateAt(*row - 1)->GetID());
          gPrefs->Write(key + "/Mode", active ? norm->mode : 0);
@@ -1867,14 +1863,22 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       const int x = mPreviewStage->GetClientSize().x / 2;
       const auto &rows = TrackWaveformPreview::StageRows(*track);
       const auto selected = TrackWaveformPreview::SelectedStage(*track);
+      const auto selectedRow = selected && selected <= rows.size()
+         ? rows[selected - 1] + 1 : 0;
+      const auto &chain = RealtimeEffectList::Get(*track);
+      const auto alias = mBypassedPreviewRow && *mBypassedPreviewRow == selectedRow
+         ? chain.GetStateAt(*mBypassedPreviewRow) : nullptr;
       const auto selectedStop = mPreviewDragStop.value_or(
-         selected && selected <= rows.size() ? rows[selected - 1] + 1 : 0);
+         IsPreviewNormalization(alias) && !alias->IsEnabled() ? selectedRow + 1 : selectedRow);
       const auto progress = TrackWaveformPreview::GetProgress(*track);
       const wxColour gray{134, 134, 134};
       dc.SetPen(wxPen(gray));
       dc.DrawLine(x, stops.front().second, x, stops.back().second);
       for (const auto &[stage, y] : stops) {
-         const auto *output = stage ? TrackWaveformPreview::FindRow(*track, stage - 1) : nullptr;
+         const auto state = stage > 1 ? chain.GetStateAt(stage - 1) : nullptr;
+         const bool bypassed = IsPreviewNormalization(state) && !state->IsEnabled();
+         const auto *output = stage ? TrackWaveformPreview::FindRow(
+            *track, stage - (bypassed ? 2 : 1)) : nullptr;
          const auto color = output && !output->IsStale(*track)
             ? TrackWaveformPreview::StageColor(*track, stage) : gray;
          dc.SetPen(wxPen(color));
@@ -2169,6 +2173,7 @@ void RealtimeEffectPanel::SetTrack(const std::shared_ptr<SampleTrack>& track)
       mTrackPower->Enable();
       mPreviewButton->Enable();
       mEffectList->SetTrack(mProject, track);
+      mBypassedPreviewRow.reset();
       mCurrentTrack = track;
       UpdatePreviewStage();
       UpdatePowerButtons();
@@ -2186,6 +2191,7 @@ void RealtimeEffectPanel::ResetTrack()
    mTrackPower->Disable();
    mTrackPower->PopUp();
    mEffectList->ResetTrack();
+   mBypassedPreviewRow.reset();
    mCurrentTrack.reset();
    UpdatePreviewStage();
    mHeader->SetName(wxEmptyString);
@@ -2288,9 +2294,15 @@ std::vector<std::pair<size_t, int>> RealtimeEffectPanel::PreviewStops() const
    if (!track)
       return {};
    std::vector<std::pair<size_t, int>> stops{{0, mEffectList->PreviewSourceY(*mPreviewStage)}};
-   for (const auto row : TrackWaveformPreview::AvailableRows(*track))
-      if (row < mEffectList->EffectRowCount())
+   const auto available = TrackWaveformPreview::AvailableRows(*track);
+   const auto &chain = RealtimeEffectList::Get(*track);
+   for (size_t row = 0; row < mEffectList->EffectRowCount(); ++row) {
+      const auto state = chain.GetStateAt(row);
+      const bool bypassedNormalization = row > 0 && IsPreviewNormalization(state) &&
+         !state->IsEnabled() && TrackWaveformPreview::FindRow(*track, row - 1);
+      if (bypassedNormalization || std::binary_search(available.begin(), available.end(), row))
          stops.emplace_back(row + 1, mEffectList->PreviewRowY(*mPreviewStage, row));
+   }
    return stops;
 }
 
@@ -2310,10 +2322,19 @@ void RealtimeEffectPanel::SelectPreviewAt(int y, bool renderMissing)
    else
       mPreviewDragStop = stop;
 
+   mBypassedPreviewRow.reset();
    if (stop == 0)
       TrackWaveformPreview::SelectStage(*track, 0);
    else {
-      const auto row = stop - 1;
+      const auto selectedRow = stop - 1;
+      const auto state = RealtimeEffectList::Get(*track).GetStateAt(selectedRow);
+      const bool normalization = selectedRow > 0 && IsPreviewNormalization(state);
+      const bool bypassed = normalization && !state->IsEnabled();
+      if (normalization && !bypassed)
+         TrackWaveformPreview::RefreshNormalizationStage(*track, selectedRow);
+      const auto row = bypassed ? selectedRow - 1 : selectedRow;
+      if (bypassed)
+         mBypassedPreviewRow = selectedRow;
       const auto &rows = TrackWaveformPreview::StageRows(*track);
       const auto cached = std::find(rows.begin(), rows.end(), row);
       const auto *output = TrackWaveformPreview::FindRow(*track, row);
