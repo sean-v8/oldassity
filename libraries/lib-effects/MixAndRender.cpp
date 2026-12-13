@@ -104,6 +104,7 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
    auto result = trackFactory.Create(mono ? 1 : 2, *first);
    auto mix = static_cast<WaveTrack*>(*result->begin());
    mix->SetPan(0);
+   mix->SetStereoPan(std::nullopt);
    mix->SetGain(1.0f);
    mix->SetRate(rate);
    mix->ConvertToSampleFormat(format);
