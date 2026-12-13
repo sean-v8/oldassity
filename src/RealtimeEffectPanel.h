@@ -57,6 +57,7 @@ class RealtimeEffectPanel : public wxPanel
    std::vector<std::pair<size_t, int>> PreviewStops() const;
    void SelectPreviewAt(int y, bool renderMissing = false);
    std::optional<size_t> mPreviewDragStop;
+   std::optional<size_t> mBypassedPreviewRow;
    size_t mPreviewResolution{256};
 
    Observer::Subscription mTrackListChanged;
