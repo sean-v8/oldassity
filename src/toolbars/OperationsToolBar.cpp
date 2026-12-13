@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "OperationsToolBar.h"
 
+#include "../TrackWaveformPreview.h"
+
+#include <map>
+#include <wx/log.h>
+
 #include "AudacityException.h"
 #include "EffectBase.h"
 #include "MixAndRender.h"
@@ -84,6 +89,7 @@ struct OperationsToolBar::Render {
    // The mixer borrows tracks and the time-warp envelope. Keep private copies
    // alive until after the mixer and its detached output have been destroyed.
    TrackListHolder sources{ TrackList::Create(nullptr) };
+   std::map<const WaveTrack *, TrackListHolder> checkpoints;
    TrackListHolder timeTrack;
    std::unique_ptr<MixRenderJob> job;
    std::vector<std::pair<TrackId, wxString>> originals;
@@ -546,6 +552,19 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
    render->replaceSources = replaceSources;
    render->sourceCount = selected.size();
    render->waveColor = (*selected.begin())->GetWaveColorIndex();
+   const auto *time = *tracks.Any<const TimeTrack>().begin();
+   render->effectsEnabled = RealtimeEffectList::Get(mProject).AreProjectEffectsEnabled();
+   render->rate = ProjectRate::Get(mProject).GetRate();
+   const bool allowCheckpoints = !time && render->effectsEnabled &&
+      !wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr);
+   double mixStart = std::numeric_limits<double>::infinity();
+   double mixEnd = 0.0;
+   for (const auto *track : selected) {
+      if (track->GetStartTime() != track->GetEndTime())
+         mixStart = std::min(mixStart, track->GetStartTime());
+      mixEnd = std::max(mixEnd, track->GetEndTime());
+   }
+
    wxString sourceNames;
    for (const auto *track : selected) {
       if (replaceSources)
@@ -553,10 +572,23 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
       if (!sourceNames.empty())
          sourceNames += wxT(", ");
       sourceNames += track->GetName();
-      render->sources->Append(std::move(*track->Duplicate()));
+      // Different render boundaries can change an effect's initial state and tail.
+      const bool sameSpan = track->GetStartTime() == mixStart && track->GetEndTime() == mixEnd;
+      auto checkpoint = allowCheckpoints && sameSpan && track->GetRate() == render->rate
+         ? TrackWaveformPreview::MakeRenderSource(*track) : nullptr;
+      auto snapshot = track->Duplicate();
+      if (checkpoint) {
+         render->checkpoints.emplace(*snapshot->Any<const WaveTrack>().begin(),
+            std::move(checkpoint));
+         wxLogMessage("Mix and Render: reused Preview checkpoint for %s", track->GetName());
+      }
+      render->sources->Append(std::move(*snapshot));
    }
+   wxLogMessage("Mix and Render: reused Preview checkpoints for %llu of %llu tracks",
+      static_cast<unsigned long long>(render->checkpoints.size()),
+      static_cast<unsigned long long>(render->sourceCount));
 
-   if (const auto *time = *tracks.Any<const TimeTrack>().begin()) {
+   if (time) {
       if (replaceSources)
          render->warpState = SourceState(*time);
       render->timeTrack = time->Duplicate();
@@ -564,8 +596,6 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
 
    render->label = (replaceSources ? XO("Mix and Render: %s")
       : XO("Mix and Render to New Track: %s")).Format(sourceNames);
-   render->effectsEnabled = RealtimeEffectList::Get(mProject).AreProjectEffectsEnabled();
-   render->rate = ProjectRate::Get(mProject).GetRate();
    render->format = QualitySettings::SampleFormatChoice();
    mRenderQueue.push_back(std::move(render));
    ToolManager::Get(mProject).Expose(ID(), true);
@@ -586,7 +616,11 @@ void OperationsToolBar::StartNextRender()
       render.sources->Any<const WaveTrack>(), Mixer::WarpOptions{warp},
       TrackList::Get(mProject).MakeUniqueTrackName(XO("Mix").Translation()),
       WaveTrackFactory::Get(mProject), render.rate, render.format, 0.0, 0.0,
-      render.effectsEnabled);
+      render.effectsEnabled, [&render](const WaveTrack &track) -> const WaveTrack * {
+         const auto found = render.checkpoints.find(&track);
+         return found == render.checkpoints.end()
+            ? nullptr : *found->second->Any<const WaveTrack>().begin();
+      });
    render.started = Clock::now();
    UpdateDisplay();
 }
@@ -671,8 +705,11 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
          const auto previousEnd = render.previousSliceEnd;
          render.processingTime += now - (previousEnd == Clock::time_point{} ? start : previousEnd);
          render.previousSliceEnd = now;
-         if (render.complete)
+         if (render.complete) {
             render.finished = now;
+            wxLogMessage("Mix and Render: audio processing finished in %.2f seconds",
+               std::chrono::duration<double>(now - render.started).count());
+         }
          const auto duration = render.job->Duration();
          const auto fraction = duration > 0.0
             ? std::clamp(render.job->Elapsed() / duration, 0.0, 1.0) : 0.0;
