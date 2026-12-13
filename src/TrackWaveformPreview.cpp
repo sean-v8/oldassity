@@ -30,6 +30,7 @@ struct TrackStages
    std::vector<TrackWaveformPreview> outputs;
    std::vector<size_t> rows;
    std::vector<TrackListHolder> audio;
+   size_t requestedResolution{};
    size_t selected{}; // Zero displays the ordinary waveform.
 };
 
@@ -228,6 +229,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
       return false;
 
    TrackStages stages;
+   stages.requestedResolution = resolution;
    auto effects = GetEffectStages(track, &stages.rows);
    if (effects.empty()) {
       Clear(track);
@@ -260,11 +262,11 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    // Detached float tracks use ordinary project sample blocks. The project
    // document never references them, so Compact can discard them like undo audio.
    size_t firstStage{}, sourceStage{}; // sourceStage is one past the cached stage.
-   if (const auto *previous = FindStages(track)) {
+   if (const auto *previous = FindStages(track);
+       previous && previous->requestedResolution == resolution) {
       while (firstStage < stages.rows.size() && firstStage < previous->outputs.size()) {
          const auto &output = previous->outputs[firstStage];
-         if (output.row != stages.rows[firstStage] || output.resolution != result.resolution ||
-             output.IsStale(track))
+         if (output.row != stages.rows[firstStage] || output.IsStale(track))
             break;
          if (!measuredGain(firstStage)) {
             if (firstStage >= previous->audio.size() || !previous->audio[firstStage])
