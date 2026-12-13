@@ -3,6 +3,7 @@
 #include "BasicUI.h"
 #include "AudacityException.h"
 #include "effects/EBUR128.h"
+#include "effects/FourBand.h"
 #include "effects/PreviewPeakGain.h"
 #include "RealtimeEffectState.h"
 #include "ProjectHistory.h"
@@ -873,7 +874,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    return true;
 }
 
-std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(const WaveTrack &track)
+std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
+   const WaveTrack &track, double mixStart)
 {
    const auto *stages = FindStages(track);
    if (!stages)
@@ -881,6 +883,25 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(const WaveTrac
    const auto rows = AvailableRows(track);
    if (rows.empty())
       return {};
+
+   // The live mixer processes leading silence from the mix start. Reuse
+   // a later-starting checkpoint only when that silence leaves every stage
+   // in its initial state and produces no output.
+   const auto rate = track.GetRate();
+   const auto sameSample = [rate](double a, double b) {
+      return std::llround(a * rate) == std::llround(b * rate);
+   };
+   if (!std::isfinite(mixStart) || mixStart > track.GetStartTime())
+      return {};
+   if (!sameSample(mixStart, track.GetStartTime())) {
+      const auto &chain = RealtimeEffectList::Get(track);
+      const auto canSkipSilence = [&](size_t row) {
+         const auto &settings = chain.GetStateAt(row)->GetSettings();
+         return settings.cast<EffectFourBandSettings>() || PreviewPeakGain::Read(settings).has_value();
+      };
+      if (!std::all_of(rows.begin(), rows.end(), canSkipSilence))
+         return {};
+   }
 
    const auto findStage = [&](size_t row) -> std::optional<size_t> {
       const auto found = std::lower_bound(stages->rows.begin(), stages->rows.end(), row);
@@ -916,9 +937,6 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(const WaveTrac
    if (!audio || output.rate != track.GetRate() || audio->GetRate() != output.rate ||
        audio->NChannels() != track.NChannels())
       return {};
-   const auto sameSample = [rate = output.rate](double a, double b) {
-      return std::llround(a * rate) == std::llround(b * rate);
-   };
    if (!sameSample(audio->GetStartTime(), track.GetStartTime()) ||
        !sameSample(audio->GetEndTime(), track.GetEndTime()) ||
        !sameSample(output.start, track.GetStartTime()) ||

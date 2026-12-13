@@ -558,12 +558,9 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
    const bool allowCheckpoints = !time && render->effectsEnabled &&
       !wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr);
    double mixStart = std::numeric_limits<double>::infinity();
-   double mixEnd = 0.0;
-   for (const auto *track : selected) {
+   for (const auto *track : selected)
       if (track->GetStartTime() != track->GetEndTime())
          mixStart = std::min(mixStart, track->GetStartTime());
-      mixEnd = std::max(mixEnd, track->GetEndTime());
-   }
 
    wxString sourceNames;
    for (const auto *track : selected) {
@@ -572,10 +569,8 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
       if (!sourceNames.empty())
          sourceNames += wxT(", ");
       sourceNames += track->GetName();
-      // Different render boundaries can change an effect's initial state and tail.
-      const bool sameSpan = track->GetStartTime() == mixStart && track->GetEndTime() == mixEnd;
-      auto checkpoint = allowCheckpoints && sameSpan && track->GetRate() == render->rate
-         ? TrackWaveformPreview::MakeRenderSource(*track) : nullptr;
+      auto checkpoint = allowCheckpoints && track->GetRate() == render->rate
+         ? TrackWaveformPreview::MakeRenderSource(*track, mixStart) : nullptr;
       auto snapshot = track->Duplicate();
       if (checkpoint) {
          render->checkpoints.emplace(*snapshot->Any<const WaveTrack>().begin(),
