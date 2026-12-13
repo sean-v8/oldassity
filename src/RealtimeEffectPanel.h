@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "ThemedWrappers.h"
+#include <optional>
 #include "Observer.h"
 
 class SampleTrack;
@@ -54,7 +55,8 @@ class RealtimeEffectPanel : public wxPanel
    void UpdatePreviewStage();
    void InsertPreviewPeakGain();
    std::vector<std::pair<size_t, int>> PreviewStops() const;
-   void SelectPreviewAt(int y);
+   void SelectPreviewAt(int y, bool renderMissing = false);
+   std::optional<size_t> mPreviewDragStop;
    size_t mPreviewResolution{256};
 
    Observer::Subscription mTrackListChanged;

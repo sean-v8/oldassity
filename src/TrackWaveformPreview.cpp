@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <limits>
 #include <map>
 
@@ -55,6 +56,8 @@ struct PreviewCache : ClientData::Base, XMLTagHandler
    size_t readingTrack{};
    bool readValid{};
    bool writeOnClose{};
+   TrackId previewing;
+   std::optional<TrackWaveformPreview::Progress> progress;
    std::map<TrackId, TrackStages> entries;
    TrackWaveformPreview::Color color{TrackWaveformPreview::Color::Automatic};
 };
@@ -568,10 +571,35 @@ void TrackWaveformPreview::ClearAudioCache(AudacityProject &project)
    }
 }
 
-bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
+std::vector<size_t> TrackWaveformPreview::AvailableRows(const WaveTrack &track)
+{
+   std::vector<size_t> rows;
+   const auto owner = track.GetOwner();
+   const auto *project = owner ? owner->GetOwner() : nullptr;
+   const auto &chain = RealtimeEffectList::Get(track);
+   if (!chain.IsActive() ||
+       (project && !RealtimeEffectList::Get(*project).AreProjectEffectsEnabled()))
+      return rows;
+   for (size_t row = 0; row < chain.GetStatesCount(); ++row) {
+      const auto state = chain.GetStateAt(row);
+      if (state->IsEnabled() && state->GetEffect() && state->GetSettings().has_value())
+         rows.push_back(row);
+   }
+   return rows;
+}
+
+std::optional<TrackWaveformPreview::Progress>
+TrackWaveformPreview::GetProgress(const WaveTrack &track)
+{
+   const auto *cache = FindCache(track);
+   return cache && cache->previewing == track.GetId() ? cache->progress : std::nullopt;
+}
+
+bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
+   std::optional<size_t> throughRow)
 {
    auto [cache, project] = GetCache(track);
-   if (!cache || track.GetEndTime() <= track.GetStartTime())
+   if (!cache || cache->progress || track.GetEndTime() <= track.GetStartTime())
       return false;
 
    TrackStages stages;
@@ -582,25 +610,34 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
       return false;
    }
 
+   size_t limit = effects.size();
+   if (throughRow) {
+      const auto endStage = std::find(stages.rows.begin(), stages.rows.end(), *throughRow);
+      if (endStage == stages.rows.end())
+         return false;
+      limit = static_cast<size_t>(endStage - stages.rows.begin()) + 1;
+      stages.rows.resize(limit);
+   }
+
    TrackWaveformPreview result;
    result.resolution = resolution;
    result.rate = track.GetRate();
    result.start = track.GetStartTime();
    result.end = track.GetEndTime();
-   const auto originalSignature = Signature(track);
+   const auto originalSignature = Signature(track, throughRow);
    result.channels.resize(track.NChannels());
    const auto expected = static_cast<unsigned long long>(
       std::ceil((result.end - result.start) * result.rate));
    // Bound the new summaries for a long track with many stages.
    constexpr size_t fineSummaryBudget = 128 * 1024 * 1024;
    while ((expected / result.resolution + 1) * result.channels.size()
-          * effects.size() * sizeof(Peak) > fineSummaryBudget)
+          * limit * sizeof(Peak) > fineSummaryBudget)
       result.resolution *= 2;
 
    for (auto &levels : result.channels)
       levels.emplace_back();
-   stages.outputs.assign(effects.size(), result);
-   stages.audio.resize(effects.size());
+   stages.outputs.assign(limit, result);
+   stages.audio.resize(limit);
    const auto measuredGain = [&](size_t index) {
       return index != 0 && PreviewPeakGain::ReadNormalization(effects[index].settings).has_value();
    };
@@ -623,8 +660,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
          stages.outputs[firstStage++] = output;
       }
    }
-   if (firstStage == effects.size()) {
-      SelectStage(track, effects.size());
+   if (firstStage == limit) {
+      SelectStage(track, limit);
       return true;
    }
 
@@ -634,16 +671,21 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
             levels.front().reserve(expected / result.resolution + 1);
 
    auto *toolbar = OperationsToolBar::Get(*project);
-   const auto stageCount = static_cast<int>(stages.outputs.size());
-   const auto firstNumber = static_cast<int>(firstStage + 1);
-   auto progress = toolbar ? toolbar->StartEffectProgress(XO("Generating Previews"),
-      firstNumber == stageCount ? XO("Stage %d · %s").Format(stageCount, track.GetName()) :
-         XO("Stages %d–%d · %s").Format(firstNumber, stageCount, track.GetName()),
+   auto progress = toolbar ? toolbar->StartEffectProgress(XO("Generating Preview"),
+      track.GetName().empty() ? XO("Audio track") : Verbatim(track.GetName()),
       BasicUI::ProgressShowCancel, true) : nullptr;
    if (!progress) {
       BasicUI::ShowMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
       return false;
    }
+
+   cache->previewing = track.GetId();
+   cache->progress.emplace();
+   struct ResetProgress {
+      std::optional<Progress> &value;
+      ~ResetProgress() { value.reset(); }
+   } resetProgress{cache->progress};
+   const auto started = std::chrono::steady_clock::now();
 
    // Polling lets the UI edit the live track list. Render a private snapshot.
    const auto original = track.SharedPointer<WaveTrack>();
@@ -651,15 +693,21 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    const auto *source = *snapshot->Any<const WaveTrack>().begin();
    std::vector<std::pair<size_t, double>> updatedGains;
    size_t totalPasses{};
-   for (size_t index = firstStage; index < effects.size(); ++index)
-      if (!measuredGain(index) && (index + 1 == effects.size() || measuredGain(index + 1)))
+   for (size_t index = firstStage; index < limit; ++index)
+      if (!measuredGain(index) && (index + 1 == limit || measuredGain(index + 1)))
          ++totalPasses;
    size_t pass{};
-   for (size_t begin = firstStage; begin < effects.size(); ) {
+   for (size_t begin = firstStage; begin < limit; ) {
       auto boundary = begin;
-      while (boundary < effects.size() && !measuredGain(boundary))
+      while (boundary < limit && !measuredGain(boundary))
          ++boundary;
       if (boundary > begin) {
+         auto &activity = *cache->progress;
+         activity.firstRow = stages.rows[begin];
+         activity.lastRow = stages.rows[boundary - 1];
+         const auto state = RealtimeEffectList::Get(track).GetStateAt(activity.lastRow);
+         if (const auto *effect = state ? state->GetEffect() : nullptr)
+            progress->SetMessage(XO("%s · %s").Format(track.GetName(), effect->GetName()));
          std::vector<std::unique_ptr<EBUR128>> meters;
          for (auto index = begin; index < boundary; ++index) {
             meters.push_back(std::make_unique<EBUR128>(result.rate, result.channels.size()));
@@ -707,8 +755,15 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
          size_t frames{};
          while (const auto count = mixer.Process()) {
             frames += count;
-            if (progress->Poll(pass * expected + std::min<unsigned long long>(frames, expected),
-                  totalPasses * expected) != BasicUI::ProgressResult::Success)
+            const auto completed = pass * expected + std::min<unsigned long long>(frames, expected);
+            const auto total = totalPasses * expected;
+            activity.fraction = total ? static_cast<double>(completed) / total : 0.0;
+            const auto elapsed = std::chrono::duration<double>(
+               std::chrono::steady_clock::now() - started).count();
+            if (elapsed >= 1.0 && activity.fraction > 0.0)
+               activity.etaSeconds = static_cast<int>(std::min(86400.0,
+                  elapsed * (1.0 - activity.fraction) / activity.fraction));
+            if (progress->Poll(completed, total) != BasicUI::ProgressResult::Success)
                return false;
          }
          ++pass;
@@ -727,7 +782,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
          }
          sourceStage = boundary;
       }
-      if (boundary < effects.size()) {
+      if (boundary < limit) {
          auto &settings = effects[boundary].settings;
          const auto normalization = *PreviewPeakGain::ReadNormalization(settings);
          const auto &input = stages.outputs[boundary - 1];
@@ -759,7 +814,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)
    }
 
    if (*TrackList::Get(*project).Find(original.get()) != original.get() ||
-       originalSignature != Signature(track))
+       originalSignature != Signature(track, throughRow))
       return false;
 
    auto &chain = RealtimeEffectList::Get(track);
