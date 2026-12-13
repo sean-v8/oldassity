@@ -104,7 +104,7 @@ private:
 };
 
 const ComponentInterfaceSymbol EffectRealtimeNoiseReduction::Symbol{
-   wxT("Noise Reduction (Realtime)"), XO("Noise Reduction (Realtime)") };
+   wxT("Noise Reduction (Realtime)"), XO("Noise Reduction") };
 BuiltinEffectsModule::Registration<EffectRealtimeNoiseReduction> registration;
 
 struct EffectRealtimeNoiseReduction::Instance final

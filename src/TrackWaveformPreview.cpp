@@ -3,8 +3,10 @@
 #include "BasicUI.h"
 #include "AudacityException.h"
 #include "effects/EBUR128.h"
+#include "effects/BassTreble.h"
 #include "effects/FourBand.h"
 #include "effects/PreviewPeakGain.h"
+#include "effects/Reverb.h"
 #include "RealtimeEffectState.h"
 #include "ProjectHistory.h"
 #include "Envelope.h"
@@ -24,6 +26,7 @@
 #include "Sequence.h"
 
 #include <wx/base64.h>
+#include <wx/log.h>
 #include <array>
 #include <cstring>
 
@@ -350,9 +353,16 @@ void RestorePreviews(PreviewCache &cache)
       size_t valid{};
       while (valid < stages.outputs.size()) {
          auto &output = stages.outputs[valid];
-         if (output.channels.size() != track->NChannels() || output.signature.empty() ||
-             output.signature != Signature(*track, output.row, true))
+         const auto reason = output.channels.size() != track->NChannels()
+            ? wxT("channel count changed") : output.signature.empty()
+            ? wxT("saved stage failed validation") :
+            output.signature != Signature(*track, output.row, true)
+            ? wxT("saved effect or source signature changed") : nullptr;
+         if (reason) {
+            wxLogMessage("Preview restore: %s stopped at effect row %llu (%s)",
+               track->GetName(), static_cast<unsigned long long>(output.row + 1), reason);
             break;
+         }
          output.signature = Signature(*track, output.row);
          ++valid;
       }
@@ -875,14 +885,19 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
 }
 
 std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
-   const WaveTrack &track, double mixStart)
+   const WaveTrack &track, double mixStart, size_t &processedStages)
 {
+   const auto miss = [&](const wxChar *reason) -> std::shared_ptr<TrackList> {
+      wxLogMessage("Mix and Render: Preview miss for %s (%s)", track.GetName(), reason);
+      return {};
+   };
+   processedStages = 0;
    const auto *stages = FindStages(track);
    if (!stages)
-      return {};
+      return miss(wxT("no restored Preview stages"));
    const auto rows = AvailableRows(track);
    if (rows.empty())
-      return {};
+      return miss(wxT("no active effects"));
 
    // The live mixer processes leading silence from the mix start. Reuse
    // a later-starting checkpoint only when that silence leaves every stage
@@ -892,15 +907,18 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
       return std::llround(a * rate) == std::llround(b * rate);
    };
    if (!std::isfinite(mixStart) || mixStart > track.GetStartTime())
-      return {};
+      return miss(wxT("track does not fit render start"));
+   auto usable = rows.end();
    if (!sameSample(mixStart, track.GetStartTime())) {
       const auto &chain = RealtimeEffectList::Get(track);
       const auto canSkipSilence = [&](size_t row) {
          const auto &settings = chain.GetStateAt(row)->GetSettings();
-         return settings.cast<EffectFourBandSettings>() || PreviewPeakGain::Read(settings).has_value();
+         return settings.cast<EffectBassTrebleSettings>() ||
+            settings.cast<EffectFourBandSettings>() ||
+            settings.cast<EffectReverbSettings>() ||
+            PreviewPeakGain::Read(settings).has_value();
       };
-      if (!std::all_of(rows.begin(), rows.end(), canSkipSilence))
-         return {};
+      usable = std::find_if_not(rows.begin(), rows.end(), canSkipSilence);
    }
 
    const auto findStage = [&](size_t row) -> std::optional<size_t> {
@@ -910,9 +928,21 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
       const auto index = static_cast<size_t>(found - stages->rows.begin());
       return stages->outputs[index].IsStale(track) ? std::nullopt : std::optional{index};
    };
-   auto index = findStage(rows.back());
-   if (!index)
-      return {};
+   auto count = static_cast<size_t>(usable - rows.begin());
+   std::optional<size_t> index;
+   if (count == rows.size())
+      index = findStage(rows.back());
+   else {
+      // A prefix checkpoint supplies the safe stages' PCM. The remaining
+      // effects still process the mix's leading silence in the usual graph.
+      for (; count > 0; --count) {
+         index = findStage(rows[count - 1]);
+         if (index && stages->audio[*index])
+            break;
+      }
+   }
+   if (!count || !index)
+      return miss(wxT("no usable cached stage for this effect chain and render start"));
 
    double gain = 1.0;
    if (!stages->audio[*index]) {
@@ -929,19 +959,19 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
       gain = static_cast<float>(std::pow(10.0, *gainDb / 20.0));
       index = findStage(rows[rows.size() - 2]);
       if (!index || !stages->audio[*index])
-         return {};
+         return miss(wxT("missing audio for normalization input"));
    }
 
    const auto *audio = *stages->audio[*index]->Any<const WaveTrack>().begin();
    const auto &output = stages->outputs[*index];
    if (!audio || output.rate != track.GetRate() || audio->GetRate() != output.rate ||
        audio->NChannels() != track.NChannels())
-      return {};
+      return miss(wxT("checkpoint rate or channel count differs"));
    if (!sameSample(audio->GetStartTime(), track.GetStartTime()) ||
        !sameSample(audio->GetEndTime(), track.GetEndTime()) ||
        !sameSample(output.start, track.GetStartTime()) ||
        !sameSample(output.end, track.GetEndTime()))
-      return {};
+      return miss(wxT("checkpoint boundaries differ from track"));
 
    auto copy = audio->Duplicate();
    auto *source = *copy->Any<WaveTrack>().begin();
@@ -952,12 +982,13 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
             return {};
          clip->SetClipGain(gain);
          if (clip->GetClipGain() != gain)
-            return {};
+            return miss(wxT("normalization gain could not be represented"));
       }
    }
    source->SetGain(track.GetGain());
    source->SetPan(track.GetPan());
    source->SetStereoPan(track.GetStereoPan());
+   processedStages = count;
    return copy;
 }
 

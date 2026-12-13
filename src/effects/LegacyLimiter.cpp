@@ -3,6 +3,7 @@
 
 #include "EffectEditor.h"
 #include "LoadEffects.h"
+#include "Prefs.h"
 #include "ShuttleAutomation.h"
 #include "ShuttleGui.h"
 #include "StatelessPerTrackEffect.h"
@@ -19,6 +20,8 @@ namespace {
 using LegacyLimiter::Channel;
 using LegacyLimiter::Mode;
 using LegacyLimiter::Shape;
+
+constexpr auto limiterModePreference = "/Effects/RealtimeLimiter/LastMode";
 
 const EnumValueSymbol modes[] = {
    { wxT("SoftLimit"), XO("Soft Limit") },
@@ -52,6 +55,15 @@ public:
    ManualPageID ManualPage() const override { return L"Limiter"; }
    EffectType GetType() const override { return EffectTypeProcess; }
    RealtimeSince RealtimeSupport() const override { return RealtimeSince::After_3_1; }
+
+   EffectSettings MakeSettings() const override
+   {
+      auto settings = EffectWithSettings<LimiterSettings, StatelessPerTrackEffect>::MakeSettings();
+      const auto mode = gPrefs->Read(limiterModePreference, 0L);
+      if (mode >= 0 && mode < 4)
+         GetSettings(settings).mode = static_cast<int>(mode);
+      return settings;
+   }
 
    std::shared_ptr<EffectInstance> MakeInstance() const override;
    std::unique_ptr<EffectEditor> MakeEditor(ShuttleGui &gui, EffectInstance &,
@@ -198,7 +210,7 @@ struct EffectLegacyLimiter::Editor final : EffectEditor
       gui.StartMultiColumn(2, wxEXPAND);
       auto *type = gui.Validator<wxGenericValidator>(&settings.mode)
          .AddChoice(XXO("Type"), Msgids(modes, 4));
-      BindTo(*type, wxEVT_CHOICE, &Editor::OnChange);
+      BindTo(*type, wxEVT_CHOICE, &Editor::OnModeChange);
       AddNumber(gui, XXO("Input Gain (dB) mono/Left"), settings.leftGain, LeftGain);
       AddNumber(gui, XXO("Input Gain (dB) Right channel"), settings.rightGain, RightGain);
       AddNumber(gui, XXO("Limit to (dB)"), settings.threshold, Threshold);
@@ -225,6 +237,15 @@ struct EffectLegacyLimiter::Editor final : EffectEditor
       const auto guard = valueRestorer(updating, true);
       settings = GetSettings(mAccess.Get());
       return parent->TransferDataToWindow();
+   }
+
+   void OnModeChange(wxCommandEvent &)
+   {
+      if (updating || !ValidateUI())
+         return;
+      gPrefs->Write(limiterModePreference, settings.mode);
+      gPrefs->Flush();
+      Publish(EffectSettingChanged{});
    }
 
    void OnChange(wxCommandEvent &)
