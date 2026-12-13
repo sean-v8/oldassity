@@ -33,6 +33,8 @@ Paul Licameli split from AudacityProject.cpp
 #include "ProjectWindow.h"
 #include "SelectUtilities.h"
 #include "TrackPanel.h"
+#include "TrackWaveformPreview.h"
+#include <wx/msgdlg.h>
 #include "TrackUtilities.h"
 #include "UndoManager.h"
 #include "WaveTrack.h"
@@ -512,6 +514,38 @@ void ProjectManager::OnCloseWindow(wxCloseEvent & event)
          }
       }
    }
+   bool keepPreviews = false;
+   if (!projectFileIO.IsTemporary() && !UndoManager::Get(project).UnsavedChanges() &&
+       TrackWaveformPreview::HasAudioCache(project)) {
+      if (event.CanVeto() && !sbSkipPromptingForSave) {
+         wxMessageDialog dialog(&window,
+            XO("Keep the rendered previews for the next time you open this project?").Translation(),
+            XO("Preview Cache").Translation(), wxYES_NO | wxCANCEL | wxICON_QUESTION | wxYES_DEFAULT);
+         dialog.SetYesNoCancelLabels(XO("Keep Previews").Translation(),
+            XO("Discard Previews").Translation(), XO("Cancel").Translation());
+         const auto choice = dialog.ShowModal();
+         if (choice == wxID_CANCEL) {
+            event.Veto();
+            return;
+         }
+         keepPreviews = choice == wxID_YES;
+      }
+      else
+         keepPreviews = true;
+      const auto stored = GuardedCall<bool>([&] {
+         return keepPreviews ? TrackWaveformPreview::SaveAudioCacheOnClose(project)
+                             : projectFileIO.UpdateSaved();
+      });
+      if (!stored) {
+         keepPreviews = false;
+         if (event.CanVeto()) {
+            AudacityMessageBox(XO("Could not update the saved preview cache. The project is still open."),
+               XO("Preview Cache"));
+            event.Veto();
+            return;
+         }
+      }
+   }
 #ifdef __WXMAC__
    // Fix bug apparently introduced into 2.1.2 because of wxWidgets 3:
    // closing a project that was made full-screen (as by clicking the green dot
@@ -582,7 +616,7 @@ void ProjectManager::OnCloseWindow(wxCloseEvent & event)
       operations->Cancel();
 
    // Compact the project.
-   projectFileManager.CompactProjectOnClose();
+   projectFileManager.CompactProjectOnClose(keepPreviews);
 
    // This can reduce reference counts of sample blocks in the project's
    // tracks.

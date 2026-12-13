@@ -1,6 +1,7 @@
 #include "TrackWaveformPreview.h"
 
 #include "BasicUI.h"
+#include "AudacityException.h"
 #include "effects/EBUR128.h"
 #include "effects/PreviewPeakGain.h"
 #include "RealtimeEffectState.h"
@@ -16,6 +17,14 @@
 #include "WaveClip.h"
 #include "WaveTrack.h"
 #include "XMLWriter.h"
+#include "XMLTagHandler.h"
+#include "ProjectFileIO.h"
+#include "SampleBlock.h"
+#include "Sequence.h"
+
+#include <wx/base64.h>
+#include <array>
+#include <cstring>
 
 #include <algorithm>
 #include <cmath>
@@ -34,17 +43,28 @@ struct TrackStages
    size_t selected{}; // Zero displays the ordinary waveform.
 };
 
-struct PreviewCache : ClientData::Base
+struct PreviewCache : ClientData::Base, XMLTagHandler
 {
+   explicit PreviewCache(AudacityProject &project) : project{project} {}
+   bool HandleXMLTag(const std::string_view &tag, const AttributesList &attrs) override;
+   XMLTagHandler *HandleXMLChild(const std::string_view &tag) override;
+   void HandleXMLEndTag(const std::string_view &tag) override;
+
+   AudacityProject &project;
+   std::map<size_t, TrackStages> restored;
+   size_t readingTrack{};
+   bool readValid{};
+   bool writeOnClose{};
    std::map<TrackId, TrackStages> entries;
    TrackWaveformPreview::Color color{TrackWaveformPreview::Color::Automatic};
 };
 
 const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
-   [](AudacityProject &) { return std::make_unique<PreviewCache>(); }
+   [](AudacityProject &project) { return std::make_unique<PreviewCache>(project); }
 };
 
-wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {})
+wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
+   bool persistent = false)
 {
    XMLStringWriter writer;
    writer.StartTag("preview");
@@ -61,11 +81,27 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {})
    for (const auto channel : track.Channels())
       for (const auto &clip : channel->GetTrack().GetClips()) {
          writer.StartTag("clip");
-         writer.WriteAttr("identity", wxString::Format("%p", static_cast<const void *>(clip.get())));
-         writer.WriteAttr("revision", static_cast<long>(clip->GetAudioRevision()));
-         writer.WriteAttr("start", clip->GetPlayStartTime(), 17);
-         writer.WriteAttr("end", clip->GetPlayEndTime(), 17);
-         writer.WriteAttr("trim", clip->GetTrimLeft(), 17);
+         if (!persistent) {
+            writer.WriteAttr("identity", wxString::Format("%p", static_cast<const void *>(clip.get())));
+            writer.WriteAttr("revision", static_cast<long>(clip->GetAudioRevision()));
+         }
+         const int digits = persistent ? 8 : 17;
+         writer.WriteAttr("offset", clip->GetSequenceStartTime(), digits);
+         writer.WriteAttr("trimLeft", clip->GetTrimLeft(), digits);
+         writer.WriteAttr("trimRight", clip->GetTrimRight(), digits);
+         writer.WriteAttr("stretch", clip->GetStretchRatio(), digits);
+         writer.WriteAttr("gain", clip->GetClipGain(), 17);
+         if (persistent) {
+            const auto &sequence = *clip->GetSequence(0);
+            if (sequence.GetAppendBufferLen())
+               return {};
+            for (const auto &block : sequence.GetBlockArray()) {
+               writer.StartTag("block");
+               writer.WriteAttr("id", block.sb->GetBlockID());
+               writer.WriteAttr("length", block.sb->GetSampleCount());
+               writer.EndTag("block");
+            }
+         }
          clip->GetEnvelope()->WriteXML(writer);
          writer.EndTag("clip");
       }
@@ -102,6 +138,174 @@ void Include(Peak &peak, const Peak &other)
    peak.sumSquares += other.sumSquares;
    peak.samples += other.samples;
 }
+
+constexpr auto cacheTag = "oldassity-preview-cache";
+constexpr size_t savedBuckets = 8192;
+using PackedPeak = std::array<double, 4>;
+
+template<typename T>
+T Attribute(const AttributesList &attrs, const std::string_view &name, T fallback = {})
+{
+   for (const auto &[key, value] : attrs)
+      if (key == name)
+         return value.Get<T>(fallback);
+   return fallback;
+}
+
+wxString TextAttribute(const AttributesList &attrs, const std::string_view &name)
+{
+   for (const auto &[key, value] : attrs)
+      if (key == name)
+         return value.ToWString();
+   return {};
+}
+
+bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesList &attrs)
+{
+   if (tag == cacheTag) {
+      restored.clear();
+      readValid = Attribute<int>(attrs, "version") == 1 &&
+         Attribute<int>(attrs, "byteorder") == wxBYTE_ORDER;
+      return true;
+   }
+   if (!readValid)
+      return false;
+   if (tag == "previewtrack") {
+      readingTrack = Attribute<unsigned long long>(attrs, "index");
+      restored[readingTrack] = {};
+      restored[readingTrack].requestedResolution =
+         Attribute<unsigned long long>(attrs, "requested");
+      return true;
+   }
+
+   const auto track = restored.find(readingTrack);
+   if (track == restored.end())
+      return false;
+   auto &stages = track->second;
+   if (tag == "previewstage") {
+      auto &output = stages.outputs.emplace_back();
+      output.row = Attribute<unsigned long long>(attrs, "row");
+      output.resolution = Attribute<unsigned long long>(attrs, "resolution");
+      output.frames = Attribute<unsigned long long>(attrs, "frames");
+      output.rate = Attribute<double>(attrs, "rate");
+      output.start = Attribute<double>(attrs, "start");
+      output.end = Attribute<double>(attrs, "end");
+      output.fullPeak = Attribute<float>(attrs, "peak");
+      output.loudness = Attribute<double>(attrs, "loudness");
+      output.signature = TextAttribute(attrs, "signature");
+      const auto channels = Attribute<unsigned>(attrs, "channels");
+      stages.rows.push_back(output.row);
+      auto &audio = stages.audio.emplace_back();
+      if (!output.resolution || !output.frames || !(output.rate > 0.0) ||
+          !std::isfinite(output.rate) || !std::isfinite(output.start) ||
+          !std::isfinite(output.end) || output.end <= output.start || channels < 1 || channels > 2) {
+         output.signature.clear();
+         return false;
+      }
+      if (Attribute<bool>(attrs, "audio")) {
+         audio = WaveTrackFactory::Get(project).Create(channels, floatSample, output.rate);
+         auto *leader = *audio->Any<WaveTrack>().begin();
+         for (const auto channel : leader->Channels())
+            channel->GetTrack().CreateClip(output.start);
+      }
+      return true;
+   }
+
+   if (stages.outputs.empty() || stages.outputs.back().signature.empty())
+      return false;
+   auto &output = stages.outputs.back();
+   if (tag == "previewpeaks") {
+      const auto text = TextAttribute(attrs, "data");
+      const auto expected = (output.frames - 1) / output.resolution + 1;
+      if (expected > savedBuckets || text.length() > 2 * savedBuckets * sizeof(PackedPeak))
+         return false;
+      const auto bytes = wxBase64Decode(text);
+      if (bytes.GetDataLen() != expected * sizeof(PackedPeak))
+         return false;
+      auto &level = output.channels.emplace_back().emplace_back();
+      const auto raw = static_cast<const char *>(bytes.GetData());
+      for (size_t index = 0; index < expected; ++index) {
+         PackedPeak values;
+         std::memcpy(values.data(), raw + index * sizeof(values), sizeof(values));
+         if (!(values[3] > 0 && values[3] <= output.resolution) ||
+             !std::isfinite(values[0]) || !std::isfinite(values[1]) ||
+             !std::isfinite(values[2])) {
+            output.signature.clear();
+            return false;
+         }
+         level.push_back({static_cast<float>(values[0]), static_cast<float>(values[1]),
+            values[2], static_cast<size_t>(values[3])});
+      }
+      return true;
+   }
+   if (tag == "previewblock") {
+      const auto &audio = stages.audio.back();
+      if (!audio)
+         return false;
+      auto *leader = *audio->Any<WaveTrack>().begin();
+      const auto channel = Attribute<unsigned>(attrs, "channel");
+      const auto id = Attribute<long long>(attrs, "blockid");
+      if (channel >= leader->NChannels() || id <= 0)
+         return false;
+      try {
+         const AttributesList blockAttrs{{"blockid", XMLAttributeValueView{id}}};
+         auto block = WaveTrackFactory::Get(project).GetSampleBlockFactory()
+            ->CreateFromXML(floatSample, blockAttrs);
+         if (!block)
+            return false;
+         // The previously saved manifest can still refer to this block
+         // until a new project document is committed or Compact prunes it.
+         block->CloseLock();
+         leader->GetChannel(channel)->GetTrack().GetClips().front()->AppendSharedBlock(block);
+         return true;
+      }
+      catch (const AudacityException &) {
+         output.signature.clear();
+         return false;
+      }
+   }
+   return false;
+}
+
+XMLTagHandler *PreviewCache::HandleXMLChild(const std::string_view &tag)
+{
+   return readValid && (tag == "previewtrack" || tag == "previewstage" ||
+      tag == "previewpeaks" || tag == "previewblock") ? this : nullptr;
+}
+
+void PreviewCache::HandleXMLEndTag(const std::string_view &tag)
+{
+   if (tag != "previewstage" || !readValid)
+      return;
+   const auto track = restored.find(readingTrack);
+   if (track == restored.end() || track->second.outputs.empty())
+      return;
+   auto &stages = track->second;
+   auto &output = stages.outputs.back();
+   const auto &audio = stages.audio.back();
+   if (output.channels.empty() || output.channels.size() > 2 ||
+       std::any_of(output.channels.begin(), output.channels.end(),
+          [&](const auto &levels) {
+             return levels.empty() || levels.front().size() !=
+                (output.resolution && output.frames ? (output.frames - 1) / output.resolution + 1 : 0);
+          }))
+      output.signature.clear();
+   if (audio) {
+      const auto *leader = *audio->Any<const WaveTrack>().begin();
+      for (const auto channel : leader->Channels())
+         if (channel->GetTrack().GetClips().front()->GetVisibleSampleCount().as_long_long()
+               != static_cast<long long>(output.frames))
+            output.signature.clear();
+      if (!output.signature.empty())
+         (*audio->Any<WaveTrack>().begin())->Flush();
+   }
+}
+
+static ProjectFileIORegistry::ObjectReaderEntry previewReader{
+   cacheTag, [](AudacityProject &project) {
+      return &project.Get<PreviewCache>(cacheKey);
+   }};
+
 }
 
 namespace {
@@ -112,15 +316,120 @@ const PreviewCache *FindCache(const WaveTrack &track)
    return project ? project->Find<PreviewCache>(cacheKey) : nullptr;
 }
 
+void RestorePreviews(PreviewCache &cache)
+{
+   if (cache.restored.empty())
+      return;
+   size_t index{};
+   for (auto *track : TrackList::Get(cache.project).Any<WaveTrack>()) {
+      const auto found = cache.restored.find(index++);
+      if (found == cache.restored.end())
+         continue;
+      auto &stages = found->second;
+      size_t valid{};
+      while (valid < stages.outputs.size()) {
+         auto &output = stages.outputs[valid];
+         if (output.channels.size() != track->NChannels() || output.signature.empty() ||
+             output.signature != Signature(*track, output.row, true))
+            break;
+         output.signature = Signature(*track, output.row);
+         ++valid;
+      }
+      if (!valid)
+         continue;
+      stages.outputs.resize(valid);
+      stages.rows.resize(valid);
+      stages.audio.resize(valid);
+      stages.selected = valid;
+      cache.entries.try_emplace(track->GetId(), std::move(stages));
+   }
+   cache.restored.clear();
+}
+
 const TrackStages *FindStages(const WaveTrack &track)
 {
-   const auto *cache = FindCache(track);
+   const auto owner = track.GetOwner();
+   auto *project = owner ? owner->GetOwner() : nullptr;
+   auto *cache = project ? project->Find<PreviewCache>(cacheKey) : nullptr;
    if (!cache)
       return nullptr;
-   const auto &entries = cache->entries;
-   const auto found = entries.find(track.GetId());
-   return found == entries.end() ? nullptr : &found->second;
+   RestorePreviews(*cache);
+   const auto found = cache->entries.find(track.GetId());
+   return found == cache->entries.end() ? nullptr : &found->second;
 }
+
+
+
+static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
+   [](const AudacityProject &project, XMLWriter &writer) {
+      const auto *cache = const_cast<AudacityProject &>(project).Find<PreviewCache>(cacheKey);
+      if (!cache || !cache->writeOnClose)
+         return;
+      writer.StartTag(cacheTag);
+      writer.WriteAttr("version", 1);
+      writer.WriteAttr("byteorder", static_cast<int>(wxBYTE_ORDER));
+      size_t index{};
+      for (const auto *track : TrackList::Get(project).Any<const WaveTrack>()) {
+         const auto found = cache->entries.find(track->GetId());
+         ++index;
+         if (found == cache->entries.end())
+            continue;
+         const auto &stages = found->second;
+         writer.StartTag("previewtrack");
+         writer.WriteAttr("index", index - 1);
+         writer.WriteAttr("requested", stages.requestedResolution);
+         for (size_t stage = 0; stage < stages.outputs.size(); ++stage) {
+            const auto &output = stages.outputs[stage];
+            if (output.IsStale(*track))
+               break;
+            const auto signature = Signature(*track, output.row, true);
+            if (signature.empty())
+               break;
+            const auto audio = stage < stages.audio.size() ? stages.audio[stage] : nullptr;
+            const auto &fine = output.channels.front().front();
+            const auto stride = std::max<size_t>(1, (fine.size() + savedBuckets - 1) / savedBuckets);
+            writer.StartTag("previewstage");
+            writer.WriteAttr("row", output.row);
+            writer.WriteAttr("resolution", output.resolution * stride);
+            writer.WriteAttr("frames", output.frames);
+            writer.WriteAttr("rate", output.rate, 17);
+            writer.WriteAttr("start", output.start, 17);
+            writer.WriteAttr("end", output.end, 17);
+            writer.WriteAttr("peak", output.fullPeak, 9);
+            writer.WriteAttr("loudness", output.loudness, 17);
+            writer.WriteAttr("signature", signature);
+            writer.WriteAttr("channels", output.channels.size());
+            writer.WriteAttr("audio", bool(audio));
+            for (const auto &levels : output.channels) {
+               std::vector<PackedPeak> packed;
+               for (size_t offset = 0; offset < levels.front().size(); offset += stride) {
+                  Peak summary{};
+                  for (size_t bucket = offset; bucket < std::min(offset + stride, levels.front().size()); ++bucket)
+                     Include(summary, levels.front()[bucket]);
+                  packed.push_back({summary.minimum, summary.maximum,
+                     summary.sumSquares, static_cast<double>(summary.samples)});
+               }
+               writer.StartTag("previewpeaks");
+               writer.WriteAttr("data", wxBase64Encode(packed.data(), packed.size() * sizeof(PackedPeak)));
+               writer.EndTag("previewpeaks");
+            }
+            if (audio) {
+               const auto *leader = *audio->Any<const WaveTrack>().begin();
+               for (size_t channel = 0; channel < leader->NChannels(); ++channel)
+                  for (const auto &block : leader->GetChannel(channel)->GetTrack()
+                        .GetClips().front()->GetSequence(0)->GetBlockArray()) {
+                     writer.StartTag("previewblock");
+                     writer.WriteAttr("channel", channel);
+                     writer.WriteAttr("blockid", block.sb->GetBlockID());
+                     writer.EndTag("previewblock");
+                  }
+            }
+            writer.EndTag("previewstage");
+         }
+         writer.EndTag("previewtrack");
+      }
+      writer.EndTag(cacheTag);
+   }};
 
 }
 
@@ -211,15 +520,52 @@ bool TrackWaveformPreview::IsStale(const WaveTrack &track) const
 void TrackWaveformPreview::Clear(WaveTrack &track)
 {
    const auto [cache, project] = GetCache(track);
-   if (cache && cache->entries.erase(track.GetId()))
+   if (!cache)
+      return;
+   RestorePreviews(*cache);
+   if (cache->entries.erase(track.GetId()))
       TrackPanel::Get(*project).RefreshTrack(&track);
+}
+
+bool TrackWaveformPreview::HasAudioCache(AudacityProject &project)
+{
+   auto *cache = project.Find<PreviewCache>(cacheKey);
+   if (!cache)
+      return false;
+   RestorePreviews(*cache);
+   for (const auto *track : TrackList::Get(project).Any<WaveTrack>()) {
+      const auto entry = cache->entries.find(track->GetId());
+      if (entry != cache->entries.end() && !entry->second.audio.empty() &&
+          entry->second.audio.front() && !entry->second.outputs.front().IsStale(*track))
+         return true;
+   }
+   return false;
+}
+
+bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project)
+{
+   if (!HasAudioCache(project))
+      return true;
+   auto &cache = project.Get<PreviewCache>(cacheKey);
+   struct ResetFlag { bool &flag; ~ResetFlag() { flag = false; } } reset{cache.writeOnClose};
+   cache.writeOnClose = true;
+   if (!ProjectFileIO::Get(project).UpdateSaved())
+      return false;
+   for (const auto &[id, stages] : cache.entries)
+      for (const auto &audio : stages.audio)
+         if (audio)
+            for (auto *track : audio->Any<WaveTrack>())
+               track->CloseLock();
+   return true;
 }
 
 void TrackWaveformPreview::ClearAudioCache(AudacityProject &project)
 {
-   if (auto *cache = project.Find<PreviewCache>(cacheKey))
+   if (auto *cache = project.Find<PreviewCache>(cacheKey)) {
+      cache->restored.clear();
       for (auto &[id, stages] : cache->entries)
          stages.audio.clear();
+   }
 }
 
 bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution)

@@ -51,6 +51,7 @@
 #include "effects/EffectUI.h"
 #include "effects/EffectManager.h"
 #include "RealtimeEffectList.h"
+#include "MixAndRender.h"
 #include "RealtimeEffectState.h"
 #include "XMLFileReader.h"
 #include "XMLWriter.h"
@@ -1716,6 +1717,26 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    });
    mPreviewButton->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent &) {
       wxMenu menu;
+      auto *previewAll = menu.Append(wxID_ANY, XO("Preview All Tracks").Translation());
+      menu.Bind(wxEVT_MENU, [this](wxCommandEvent &) {
+         auto &tracks = TrackList::Get(mProject);
+         const auto resolution = mPreviewResolution;
+         std::vector<std::weak_ptr<WaveTrack>> batch;
+         for (auto *track : tracks.Any<WaveTrack>())
+            batch.emplace_back(track->SharedPointer<WaveTrack>());
+
+         for (const auto &candidate : batch) {
+            const auto track = candidate.lock();
+            if (!track || *tracks.Find(track.get()) != track.get() ||
+                track->GetEndTime() <= track->GetStartTime() || GetEffectStages(*track).empty())
+               continue;
+            if (!TrackWaveformPreview::Generate(*track, resolution))
+               break;
+            EnsurePreviewNormalization(mProject, *track);
+         }
+         UpdatePreviewStage();
+      }, previewAll->GetId());
+      menu.AppendSeparator();
       for (const size_t resolution : {64, 256, 1024}) {
          auto *item = menu.AppendRadioItem(wxID_ANY,
             XO("%d samples per bucket").Format(static_cast<int>(resolution)).Translation());

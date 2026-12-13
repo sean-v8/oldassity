@@ -34,6 +34,8 @@ struct TrackWaveformPreview
    static void SelectStage(WaveTrack &track, size_t stage);
    static void Clear(WaveTrack &track);
    static void ClearAudioCache(AudacityProject &project);
+   static bool HasAudioCache(AudacityProject &project);
+   static bool SaveAudioCacheOnClose(AudacityProject &project);
    static bool Generate(WaveTrack &track, size_t resolution);
 
    static void InsertedBypassedStage(WaveTrack &track, size_t row);

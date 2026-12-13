@@ -47,7 +47,7 @@ public:
    void CloseProject();
    bool OpenNewProject();
 
-   void CompactProjectOnClose();
+   void CompactProjectOnClose(bool keepPreviews = false);
 
    bool Save();
    bool SaveAs(bool allowOverwrite = false);
