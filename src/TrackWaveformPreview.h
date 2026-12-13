@@ -52,7 +52,7 @@ struct TrackWaveformPreview
 
    static void RefreshNormalizationStage(WaveTrack &track, size_t row);
    static void ReturnBeforeRemovedStage(WaveTrack &track, size_t row);
-   static std::shared_ptr<TrackList> MakeRenderSource(const WaveTrack &track);
+   static std::shared_ptr<TrackList> MakeRenderSource(const WaveTrack &track, double mixStart);
    static void InsertedBypassedStage(WaveTrack &track, size_t row);
 
    bool IsStale(const WaveTrack &track) const;
