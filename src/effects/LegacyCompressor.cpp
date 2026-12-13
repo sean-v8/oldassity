@@ -62,7 +62,7 @@ private:
 };
 
 const ComponentInterfaceSymbol EffectLegacyCompressor::Symbol{
-   wxT("Compressor (Realtime)"), XO("Compressor (Realtime)") };
+   wxT("Compressor (Realtime)"), XO("Compressor") };
 BuiltinEffectsModule::Registration<EffectLegacyCompressor> registration;
 
 struct EffectLegacyCompressor::Instance final

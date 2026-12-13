@@ -27,7 +27,7 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
    const Mixer::WarpOptions &warpOptions, const wxString &newTrackName,
    WaveTrackFactory &trackFactory, double rate, sampleFormat format,
    double startTime, double endTime, bool effectsEnabled,
-   const std::function<const WaveTrack *(const WaveTrack &)> &checkpointFor)
+   const std::function<Checkpoint(const WaveTrack &)> &checkpointFor)
 {
    if (trackRange.empty())
       return {};
@@ -70,12 +70,15 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
    Mixer::Inputs waveArray;
 
    for (auto wt : trackRange) {
-      const auto *checkpoint = effectsEnabled && checkpointFor ? checkpointFor(*wt) : nullptr;
-      const auto &audio = checkpoint ? *checkpoint : *wt;
+      auto stages = effectsEnabled ? GetEffectStages(*wt) : Mixer::Stages{};
+      const auto checkpoint = effectsEnabled && checkpointFor ? checkpointFor(*wt) : Checkpoint{};
+      const auto useCheckpoint = checkpoint.audio && checkpoint.processedStages <= stages.size();
+      const auto &audio = useCheckpoint ? *checkpoint.audio : *wt;
       const auto stretchingSequence =
          StretchingSequence::Create(audio, audio.GetClipInterfaces());
-      waveArray.emplace_back(stretchingSequence,
-         effectsEnabled && !checkpoint ? GetEffectStages(*wt) : Mixer::Stages{});
+      waveArray.emplace_back(stretchingSequence, useCheckpoint
+         ? Mixer::Stages(stages.begin() + checkpoint.processedStages, stages.end())
+         : std::move(stages));
       tstart = wt->GetStartTime();
       tend = wt->GetEndTime();
       if (tend > mixEndTime)
