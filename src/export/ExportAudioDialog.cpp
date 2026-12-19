@@ -243,6 +243,14 @@ ExportAudioDialog::ExportAudioDialog(wxWindow* parent,
    
    mExportOptionsPanel->SetCustomMappingEnabled(!mRangeSplit->GetValue());
 
+   const auto extension = wxFileName(mExportOptionsPanel->GetFullName()).GetExt().Lower();
+   const bool canReimport =
+      (extension == "wav" || extension == "rf64" || extension == "w64" || extension == "flac") &&
+      (mRangeSplit->GetValue() ? mSplitByLabels->GetValue()
+                              : mExportOptionsPanel->GetChannels() != 0);
+   mReimportReference->SetValue(
+      canReimport && mExportOptionsPanel->GetExportMacroSelection() != wxNOT_FOUND);
+
    mIncludeAudioBeforeFirstLabel->Enable(mSplitByLabels->GetValue());
    
    if(ExportAudioSplitNamePolicy.Read() != "num_and_prefix")
