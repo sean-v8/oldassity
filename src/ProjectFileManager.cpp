@@ -24,6 +24,7 @@ Paul Licameli split from AudacityProject.cpp
 #include "PlatformCompatibility.h"
 #include "Project.h"
 #include "ProjectFileIO.h"
+#include "LinkedWav.h"
 #include "ProjectHistory.h"
 #include "ProjectNumericFormats.h"
 #include "ProjectSelectionManager.h"
@@ -465,7 +466,18 @@ bool ProjectFileManager::SaveAs(bool allowOverwrite /* = false */)
    FilePath defaultSavePath = FileNames::FindDefaultPath(FileNames::Operation::Save);
 
    if (projectFileIO.IsTemporary()) {
-      filename.SetPath(defaultSavePath);
+      auto directory = defaultSavePath;
+      const auto sources = GetLinkedAudioPaths(project);
+      if (!sources.empty()) {
+         const auto linkedDirectory = wxFileName{sources[0]}.GetPath();
+         bool sameDirectory = wxFileName::DirExists(linkedDirectory);
+         for (const auto &source : sources)
+            sameDirectory = sameDirectory &&
+               wxFileName{source}.GetPath() == linkedDirectory;
+         if (sameDirectory)
+            directory = linkedDirectory;
+      }
+      filename.SetPath(directory);
       filename.SetName(project.GetProjectName());
    }
    else {
