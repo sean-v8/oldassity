@@ -40,6 +40,9 @@
 
 #include <wx/app.h>
 #include <wx/checkbox.h>
+#include <wx/choicdlg.h>
+#include <wx/filedlg.h>
+#include "wxArrayStringEx.h"
 #include <wx/dialog.h>
 #include <wx/spinctrl.h>
 #include <wx/sizer.h>
@@ -383,8 +386,11 @@ class LinkedImportOptions final : public wxPanel
 public:
    explicit LinkedImportOptions(wxWindow *parent) : wxPanel(parent)
    {
-      mReference = new wxCheckBox(this, wxID_ANY, XO("Import WAV by reference").Translation());
+      mReference = new wxCheckBox(this, wxID_ANY, XO("Import WAV or FLAC by reference").Translation());
       mReference->SetValue(true);
+      mOneTrack = new wxCheckBox(this, wxID_ANY, XO("Put files on one track").Translation());
+      mLabelStarts = new wxCheckBox(this, wxID_ANY, XO("Use label starts").Translation());
+      mLabelStarts->Enable(false);
       mNormalize = new wxCheckBox(this, wxID_ANY, XO("Peak normalize on import (dBFS)").Translation());
       mNormalize->SetValue(true);
       mTarget = new wxSpinCtrlDouble(this, wxID_ANY, {}, wxDefaultPosition,
@@ -393,18 +399,33 @@ public:
       mTarget->SetName(XO("Peak target (dBFS)").Translation());
       const auto refresh = [this](wxCommandEvent &) {
          mNormalize->Enable(mReference->GetValue());
+         mOneTrack->Enable(mReference->GetValue());
+         mLabelStarts->Enable(mReference->GetValue() && mOneTrack->GetValue());
          mTarget->Enable(mReference->GetValue() && mNormalize->GetValue());
       };
       mReference->Bind(wxEVT_CHECKBOX, refresh);
       mNormalize->Bind(wxEVT_CHECKBOX, refresh);
+      mOneTrack->Bind(wxEVT_CHECKBOX, [this, refresh](wxCommandEvent &event) {
+         if (event.IsChecked())
+            mNormalize->SetValue(false);
+         refresh(event);
+      });
       auto *row = new wxBoxSizer(wxHORIZONTAL);
       row->Add(mReference, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
       row->Add(mNormalize, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
       row->Add(mTarget, 0, wxALIGN_CENTER_VERTICAL);
-      SetSizerAndFit(row);
+      auto *placement = new wxBoxSizer(wxHORIZONTAL);
+      placement->Add(mOneTrack, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
+      placement->Add(mLabelStarts, 0, wxALIGN_CENTER_VERTICAL);
+      auto *layout = new wxBoxSizer(wxVERTICAL);
+      layout->Add(row, 0, wxBOTTOM, 6);
+      layout->Add(placement, 0);
+      SetSizerAndFit(layout);
    }
 
    bool Reference() const { return mReference->GetValue(); }
+   bool OneTrack() const { return Reference() && mOneTrack->GetValue(); }
+   bool LabelStarts() const { return OneTrack() && mLabelStarts->GetValue(); }
 
    std::optional<double> Target() const
    {
@@ -413,6 +434,8 @@ public:
 
 private:
    wxCheckBox *mReference{};
+   wxCheckBox *mOneTrack{};
+   wxCheckBox *mLabelStarts{};
    wxCheckBox *mNormalize{};
    wxSpinCtrlDouble *mTarget{};
 };
@@ -422,7 +445,7 @@ void OnImport(const CommandContext &context)
    auto &project = context.project;
    auto &parent = GetProjectFrame(project);
    const auto fileTypes = Importer::Get().GetFileTypes(
-      {XO("WAV, RF64 and Wave64"), {wxT("wav"), wxT("rf64"), wxT("w64")}, true});
+      {XO("WAV, RF64, Wave64 and FLAC"), {wxT("wav"), wxT("rf64"), wxT("w64"), wxT("flac")}, true});
    FileDialogWrapper picker(&parent, XO("Select one or more files"),
       FileNames::FindDefaultPath(FileNames::Operation::Import), {},
       fileTypes, wxFD_OPEN | wxFD_MULTIPLE | wxRESIZE_BORDER);
@@ -443,9 +466,12 @@ void OnImport(const CommandContext &context)
       return;
 
    bool reference = true;
+   bool oneTrack = false, labelStarts = false;
    std::optional<double> peakTarget;
    if (options) {
       reference = options->Reference();
+      oneTrack = options->OneTrack();
+      labelStarts = options->LabelStarts();
       peakTarget = options->Target();
    }
    else {
@@ -458,6 +484,8 @@ void OnImport(const CommandContext &context)
       if (settings.ShowModal() != wxID_OK)
          return;
       reference = optionsPanel->Reference();
+      oneTrack = optionsPanel->OneTrack();
+      labelStarts = optionsPanel->LabelStarts();
       peakTarget = optionsPanel->Target();
    }
    const auto &type = fileTypes[picker.GetFilterIndex()];
@@ -476,11 +504,46 @@ void OnImport(const CommandContext &context)
       window.HandleResize();
    };
    paths.Sort(FileNames::CompareNoCase);
+   if (oneTrack) {
+      auto &tracks = TrackList::Get(project);
+      const auto *labels = *tracks.Any<const LabelTrack>().begin();
+      if (labelStarts && (!labels || static_cast<size_t>(labels->GetNumLabels()) != paths.size())) {
+         AudacityMessageBox(XO("Use label starts requires one file per label on the first label track."),
+            XO("Import Linked Audio"));
+         return;
+      }
+      std::vector<LinkedAudioClipPlacement> files;
+      for (size_t index = 0; index < paths.size(); ++index) {
+         files.push_back({paths[index], labelStarts
+            ? std::optional<double>{labels->GetLabel(index)->getT0()} : std::nullopt});
+      }
+      GuardedCall([&] {
+         auto progress = BasicUI::MakeProgress(XO("Import Linked Audio"),
+            XO("Linking audio files"), BasicUI::ProgressShowCancel);
+         auto imported = ImportLinkedAudioClips(project, files, peakTarget, [&](double fraction) {
+            return progress->Poll(fraction, 1.0) == BasicUI::ProgressResult::Success;
+         });
+         if (!imported)
+            return;
+         auto *track = *imported->Any<WaveTrack>().begin();
+         track->SetName((labelStarts ? XO("Export Reference") : XO("Linked Audio")).Translation());
+         track->OnProjectTempoChange(ProjectTimeSignature::Get(project).GetTempo());
+         SelectUtilities::SelectNone(project);
+         track->SetSelected(true);
+         if (labelStarts || !(tracks.Any<PlayableTrack>() + &PlayableTrack::GetSolo).empty())
+            track->SetMute(true);
+         tracks.Append(std::move(*imported));
+         ProjectHistory::Get(project).PushState(XO("Imported linked clips into one track"), XO("Import"));
+         FileNames::UpdateDefaultPath(FileNames::Operation::Import, wxFileName(paths[0]).GetPath());
+         updateImportView();
+      });
+      return;
+   }
    for (const auto &path : paths) {
       const wxFileName source(path);
       const auto extension = source.GetExt().Lower();
       FileNames::UpdateDefaultPath(FileNames::Operation::Import, source.GetPath());
-      if (!reference || (extension != "wav" && extension != "rf64" && extension != "w64")) {
+      if (!reference || (extension != "wav" && extension != "rf64" && extension != "w64" && extension != "flac")) {
          if (ProjectFileManager::Get(project).Import(path))
             updateImportView();
          continue;
@@ -489,7 +552,7 @@ void OnImport(const CommandContext &context)
       TrackListHolder tracks;
       try {
          auto *toolbar = OperationsToolBar::Get(project);
-         auto progress = toolbar ? toolbar->StartEffectProgress(XO("Importing WAV by Reference"),
+         auto progress = toolbar ? toolbar->StartEffectProgress(XO("Importing Audio by Reference"),
             Verbatim(source.GetFullName()), BasicUI::ProgressShowCancel, true) : nullptr;
          if (!progress) {
             AudacityMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
@@ -519,6 +582,67 @@ void OnImport(const CommandContext &context)
       gPrefs->Write(wxT("/Directories/LastLinkedWavImport"), directory);
       gPrefs->Flush();
    }
+}
+
+void OnLocateLinkedAudio(const CommandContext &context)
+{
+   auto &project = context.project;
+   auto &parent = GetProjectFrame(project);
+   auto sources = GetLinkedAudioPaths(project);
+   sources.Sort(FileNames::CompareNoCase);
+   if (sources.empty()) {
+      AudacityMessageBox(XO("This project has no linked audio."), XO("Locate Linked Audio"));
+      return;
+   }
+
+   wxMultiChoiceDialog choose(&parent, _("Choose the linked sources to replace."),
+      _("Locate Linked Audio"), sources);
+   wxArrayInt missing;
+   for (size_t index = 0; index < sources.size(); ++index)
+      if (!wxFileExists(sources[index]))
+         missing.Add(static_cast<int>(index));
+   choose.SetSelections(missing);
+   if (choose.ShowModal() != wxID_OK || choose.GetSelections().empty())
+      return;
+
+   wxFileDialog picker(&parent, _("Choose replacement audio files"), {}, {},
+      _("Linked audio files (*.wav;*.rf64;*.w64;*.flac)|*.wav;*.rf64;*.w64;*.flac|All files|*"),
+      wxFD_OPEN | wxFD_MULTIPLE | wxFD_FILE_MUST_EXIST);
+   if (picker.ShowModal() != wxID_OK)
+      return;
+   wxArrayString paths;
+   picker.GetPaths(paths);
+   auto selected = choose.GetSelections();
+   std::sort(selected.begin(), selected.end());
+   if (paths.size() != selected.size()) {
+      AudacityMessageBox(XO("Choose one replacement file for each selected linked source."),
+         XO("Locate Linked Audio"));
+      return;
+   }
+
+   paths.Sort(FileNames::CompareNoCase);
+   std::vector<std::pair<FilePath, FilePath>> replacements;
+   wxString mapping;
+   for (size_t index = 0; index < paths.size(); ++index) {
+      const auto &source = sources[selected[index]];
+      replacements.emplace_back(source, paths[index]);
+      mapping += wxFileName(source).GetFullName() + wxT(" → ") +
+         wxFileName(paths[index]).GetFullName() + wxT("\n");
+   }
+   if (AudacityMessageBox(XO("Use these replacements?\n\n%s").Format(mapping),
+          XO("Locate Linked Audio"), wxYES_NO | wxNO_DEFAULT, &parent) != wxYES)
+      return;
+
+   GuardedCall([&] {
+      auto progress = BasicUI::MakeProgress(XO("Locate Linked Audio"),
+         XO("Checking replacement files"), BasicUI::ProgressShowCancel);
+      if (!RelinkAudioSources(project, replacements, [&](double fraction) {
+             return progress->Poll(fraction, 1.0) == BasicUI::ProgressResult::Success;
+          }))
+         return;
+      ProjectHistory::Get(project).PushState(XO("Relinked audio sources"), XO("Relink Audio"));
+      ProjectWindow::Get(project).RedrawProject();
+   });
 }
 
 void OnImportLabels(const CommandContext &context)
@@ -683,6 +807,8 @@ BaseItemSharedPtr FileMenu()
          Menu( wxT("Import"), XXO("&Import"),
             Command( wxT("ImportAudio"), XXO("&Audio..."), OnImport,
                AudioIONotBusyFlag(), wxT("Ctrl+Shift+I") ),
+            Command( wxT("LocateLinkedAudio"), XXO("Locate Linked Audio..."), OnLocateLinkedAudio,
+               AudioIONotBusyFlag() | WaveTracksExistFlag() ),
             Command( wxT("ImportLabels"), XXO("&Labels..."), OnImportLabels,
                AudioIONotBusyFlag() ),
             Command( wxT("ImportRaw"), XXO("&Raw Data..."), OnImportRaw,

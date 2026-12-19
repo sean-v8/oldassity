@@ -21,9 +21,11 @@ Paul Licameli -- split from SampleBlock.cpp and SampleBlock.h
 #include "Sequence.h"
 #include "WaveClip.h"
 #include "wxFileNameWrapper.h"
+#include "wxArrayStringEx.h"
 
 #include <wx/file.h>
 #include <climits>
+#include <set>
 #include <iterator>
 #include <locale>
 #include <optional>
@@ -56,15 +58,15 @@ struct WavReference
 [[noreturn]] void LinkedWavError(const FilePath &path)
 {
    throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
-      XO("Cannot read linked WAV: %s. Check that the original file is available at this path and has not changed.")
+      XO("Cannot read linked audio: %s. Check that the original file is available at this path and has not changed.")
          .Format(path), XO("Linked WAV")};
 }
 
-bool IsSupportedWav(const SF_INFO &info)
+bool IsSupportedLinkedAudio(const SF_INFO &info)
 {
    const int type = info.format & SF_FORMAT_TYPEMASK;
    return (type == SF_FORMAT_WAV || type == SF_FORMAT_WAVEX
-      || type == SF_FORMAT_RF64 || type == SF_FORMAT_W64)
+      || type == SF_FORMAT_RF64 || type == SF_FORMAT_W64 || type == SF_FORMAT_FLAC)
       && info.channels >= 1 && info.channels <= 2 && info.frames > 0
       && info.samplerate > 0 && info.seekable;
 }
@@ -125,7 +127,7 @@ public:
          mReader.emplace(reference);
 
       const auto &info = mReader->info;
-      if (!IsSupportedWav(info)
+      if (!IsSupportedLinkedAudio(info)
           || reference.channel >= static_cast<unsigned>(info.channels)
           || reference.start > info.frames
           || blockSize > static_cast<unsigned long long>(info.frames - reference.start))
@@ -337,6 +339,8 @@ public:
    SampleBlockIDs GetActiveBlockIDs() override;
    SampleBlockPtr CreateLinked(const WavReference &reference,
       const float *samples, size_t count);
+   SampleBlockPtr RelinkBlock(const SampleBlock &block, WavReference replacement,
+      LinkedWavReader &reader);
 
    SampleBlockPtr DoCreate(constSamplePtr src,
       size_t numsamples,
@@ -425,8 +429,8 @@ SampleBlockPtr SqliteSampleBlockFactory::CreateLinked(
    return block;
 }
 
-TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
-   std::optional<double> peakTargetDb, const std::function<bool(double)> &progress)
+namespace {
+WavReference ReadLinkedFileIdentity(const FilePath &path)
 {
    wxFileName name{path};
    if (!name.MakeAbsolute() || !name.FileExists())
@@ -437,12 +441,19 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
        || bytes.GetValue() > static_cast<unsigned long long>(LLONG_MAX))
       LinkedWavError(path);
 
-   WavReference reference{name.GetFullPath(),
+   return {name.GetFullPath(),
       static_cast<long long>(bytes.GetValue()), modified.GetValue().GetValue()};
+}
+}
+
+TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
+   std::optional<double> peakTargetDb, const std::function<bool(double)> &progress)
+{
+   auto reference = ReadLinkedFileIdentity(path);
    LinkedWavReader reader{reference};
-   if (!IsSupportedWav(reader.info))
+   if (!IsSupportedLinkedAudio(reader.info))
       throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
-         XO("Import by reference requires a seekable mono or stereo WAV, RF64, or Wave64 file: %s").Format(path),
+         XO("Import by reference requires a seekable mono or stereo WAV, RF64, Wave64, or FLAC file: %s").Format(path),
          XO("Linked WAV")};
    auto &trackFactory = WaveTrackFactory::Get(project);
    auto &blockFactory = dynamic_cast<SqliteSampleBlockFactory &>(
@@ -460,7 +471,7 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
 
    for (auto *clip : clips) {
       auto &sequence = *clip->GetSequence(0);
-      sequence.SetImportedFileName(name.GetFullName());
+      sequence.SetImportedFileName(wxFileName(reference.path).GetFullName());
       sequence.SetImportedAudioSource({reference.path, reference.bytes, reference.modified,
          static_cast<long long>(reader.info.frames), reader.info.samplerate, reader.info.channels});
    }
@@ -510,6 +521,221 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
       clip->MarkChanged();
    }
    return tracks;
+}
+
+TrackListHolder ImportLinkedAudioClips(AudacityProject &project,
+   const std::vector<LinkedAudioClipPlacement> &files, std::optional<double> peakTargetDb,
+   const std::function<bool(double)> &progress)
+{
+   TrackListHolder result;
+   double previousEnd{};
+   for (size_t index = 0; index < files.size(); ++index) {
+      const auto &file = files[index];
+      auto imported = ImportLinkedWav(project, file.path, peakTargetDb, [&](double fraction) {
+         return progress((index + fraction) / files.size());
+      });
+      if (!imported)
+         return {};
+      auto *input = *imported->Any<WaveTrack>().begin();
+      if (!result)
+         result = WaveTrackFactory::Get(project).Create(
+            input->NChannels(), floatSample, input->GetRate());
+      auto *output = *result->Any<WaveTrack>().begin();
+      if (input->GetRate() != output->GetRate() || input->NChannels() != output->NChannels())
+         throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+            XO("Audio on one linked track must have the same sample rate and channel count."),
+            XO("Linked Audio")};
+
+      const auto rate = output->GetRate();
+      const auto start = std::round(file.start.value_or(previousEnd) * rate) / rate;
+      if (index > 0 && std::llround(start * rate) < std::llround(previousEnd * rate))
+         throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+            XO("The exported regions overlap and cannot fit on one reference track."),
+            XO("Linked Audio")};
+
+      for (size_t channel = 0; channel < output->NChannels(); ++channel) {
+         auto &source = input->GetChannel(channel)->GetTrack();
+         auto clip = source.RemoveAndReturnClip(source.GetClips().front().get());
+         clip->SetSequenceStartTime(start);
+         clip->SetName(wxFileName(file.path).GetName());
+         if (!output->GetChannel(channel)->GetTrack().AddClip(clip))
+            THROW_INCONSISTENCY_EXCEPTION;
+      }
+      previousEnd = output->GetEndTime();
+   }
+   return result;
+}
+
+namespace {
+
+template<typename Clip, typename Visitor>
+void VisitLinkedSequences(Clip &clip, const Visitor &visit)
+{
+   for (size_t channel = 0; channel < clip.GetWidth(); ++channel)
+      visit(*clip.GetSequence(channel), clip.GetRate());
+   for (const auto &cut : clip.GetCutLines())
+      VisitLinkedSequences(*cut, visit);
+}
+
+template<typename Track, typename Visitor>
+void VisitTrackSequences(Track &leader, const Visitor &visit)
+{
+   for (const auto channel : leader.Channels())
+      for (const auto &clip : channel->GetTrack().GetClips())
+         VisitLinkedSequences(*clip, visit);
+}
+
+[[noreturn]] void ReplacementMismatch(const FilePath &path)
+{
+   throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+      XO("The replacement does not match the source audio's rate, channels or length: %s")
+         .Format(path), XO("Locate Linked Audio")};
+}
+
+}
+
+FilePaths GetLinkedAudioPaths(const AudacityProject &project)
+{
+   std::set<FilePath> paths;
+   for (const auto *track : TrackList::Get(project).Any<const WaveTrack>())
+      VisitTrackSequences(*track, [&](const Sequence &sequence, int) {
+         for (const auto &entry : sequence.GetBlockArray()) {
+            auto path = entry.sb->GetExternalAudioPath();
+            if (!path.empty())
+               paths.insert(std::move(path));
+         }
+      });
+   FilePaths result;
+   for (const auto &path : paths)
+      result.Add(path);
+   return result;
+}
+
+SampleBlockPtr SqliteSampleBlockFactory::RelinkBlock(const SampleBlock &block,
+   WavReference replacement, LinkedWavReader &reader)
+{
+   const auto &old = static_cast<const SqliteSampleBlock &>(block).mWav;
+   assert(old);
+   const auto count = block.GetSampleCount();
+   if (old->channel >= static_cast<unsigned>(reader.info.channels) ||
+       old->start > reader.info.frames ||
+       count > static_cast<unsigned long long>(reader.info.frames - old->start))
+      ReplacementMismatch(replacement.path);
+   replacement.start = old->start;
+   replacement.channel = old->channel;
+   std::vector<float> samples(count * reader.info.channels);
+   if (!reader.Seek(old->start) || reader.Read(samples.data(), count) != static_cast<sf_count_t>(count))
+      LinkedWavError(replacement.path);
+   for (size_t index = 0; index < count; ++index)
+      samples[index] = samples[index * reader.info.channels + old->channel];
+   return CreateLinked(replacement, samples.data(), count);
+}
+
+bool RelinkAudioSources(AudacityProject &project,
+   const std::vector<std::pair<FilePath, FilePath>> &replacements,
+   const std::function<bool(double)> &progress)
+{
+   if (replacements.empty())
+      return false;
+
+   auto &tracks = TrackList::Get(project);
+   auto &factory = static_cast<SqliteSampleBlockFactory &>(
+      *WaveTrackFactory::Get(project).GetSampleBlockFactory());
+   std::map<FilePath, size_t> sourceIndices;
+   for (size_t index = 0; index < replacements.size(); ++index)
+      sourceIndices.emplace(replacements[index].first, index);
+
+   struct SequenceMatch {
+      Sequence *sequence;
+      int rate;
+      ExternalAudioSource originalSource;
+      BlockPtrArray blocks;
+   };
+   std::vector<std::vector<SequenceMatch>> matches(replacements.size());
+   std::vector<std::pair<TrackId, TrackListHolder>> staged;
+   for (auto *track : tracks.Any<WaveTrack>()) {
+      bool affected = false;
+      VisitTrackSequences(*track, [&](const Sequence &sequence, int) {
+         for (const auto &entry : sequence.GetBlockArray())
+            affected |= sourceIndices.count(entry.sb->GetExternalAudioPath()) != 0;
+      });
+      if (!affected)
+         continue;
+
+      auto copy = track->Duplicate();
+      VisitTrackSequences(**copy->Any<WaveTrack>().begin(), [&](Sequence &sequence, int rate) {
+         std::map<size_t, BlockPtrArray> matched;
+         for (auto &entry : sequence.GetBlockArray()) {
+            const auto found = sourceIndices.find(entry.sb->GetExternalAudioPath());
+            if (found != sourceIndices.end())
+               matched[found->second].push_back(&entry);
+         }
+         for (auto &[index, blocks] : matched)
+            matches[index].push_back({&sequence, rate, sequence.GetImportedAudioSource(),
+               std::move(blocks)});
+      });
+      staged.emplace_back(track->GetId(), std::move(copy));
+   }
+   if (staged.empty())
+      return false;
+
+   for (size_t index = 0; index < replacements.size(); ++index) {
+      const auto &[oldPath, newPath] = replacements[index];
+      const auto replacement = ReadLinkedFileIdentity(newPath);
+      LinkedWavReader reader{replacement};
+      if (!IsSupportedLinkedAudio(reader.info))
+         ReplacementMismatch(replacement.path);
+
+      const ExternalAudioSource newSource{replacement.path, replacement.bytes,
+         replacement.modified, static_cast<long long>(reader.info.frames),
+         reader.info.samplerate, reader.info.channels};
+      size_t total{};
+      for (const auto &match : matches[index]) {
+         const auto &old = match.originalSource;
+         const bool hasMetadata = old.path == oldPath && old.frames > 0 &&
+            old.sampleRate > 0 && old.channels > 0;
+         if ((hasMetadata && (old.frames != newSource.frames ||
+                old.sampleRate != newSource.sampleRate || old.channels != newSource.channels)) ||
+             (!hasMetadata && match.rate != newSource.sampleRate))
+            ReplacementMismatch(replacement.path);
+         total += match.blocks.size();
+      }
+
+      size_t completed{};
+      std::map<SampleBlockID, SampleBlockPtr> relinked;
+      for (const auto &match : matches[index]) {
+         auto &sequence = *match.sequence;
+         for (auto *entry : match.blocks) {
+            auto &block = relinked[entry->sb->GetBlockID()];
+            if (!block)
+               block = factory.RelinkBlock(*entry->sb, replacement, reader);
+            entry->sb = block;
+            ++completed;
+            if (!progress((index + static_cast<double>(completed) / total) / replacements.size()))
+               return false;
+         }
+         if (match.originalSource.path == oldPath) {
+            sequence.SetImportedAudioSource(newSource);
+            sequence.SetImportedFileName(wxFileName(newSource.path).GetFullName());
+         }
+      }
+      if (!SourceMatches(replacement))
+         LinkedWavError(replacement.path);
+   }
+
+   // Replaced tracks need fresh waveform caches even though their clip lengths
+   // and timeline positions stayed the same.
+   for (const auto &[id, copy] : staged)
+      if (!tracks.FindById(id))
+         return false;
+   for (auto &[id, copy] : staged) {
+      auto *leader = *copy->Any<WaveTrack>().begin();
+      for (const auto channel : leader->Channels())
+         for (const auto &clip : channel->GetTrack().GetClips())
+            clip->MarkChanged();
+      tracks.ReplaceOne(*tracks.FindById(id), std::move(*copy));
+   }
+   return true;
 }
 
 auto SqliteSampleBlockFactory::GetActiveBlockIDs() -> SampleBlockIDs

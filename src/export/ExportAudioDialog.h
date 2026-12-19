@@ -22,6 +22,8 @@ class ExportFilePanel;
 class AudacityProject;
 class ShuttleGui;
 
+struct LinkedAudioClipPlacement;
+
 class Exporter;
 class ExportPlugin;
 class ExportTaskBuilder;
@@ -90,7 +92,8 @@ private:
                                       int formatIndex,
                                       const ExportProcessor::Parameters& parameters,
                                       FilePaths& exporterFiles,
-                                      AudacityProject *processedProject);
+                                      AudacityProject *processedProject,
+                                      std::vector<LinkedAudioClipPlacement> &referenceFiles);
    
    ExportResult DoExportSplitByTracks(const ExportPlugin& plugin,
                                       int formatIndex,
@@ -128,6 +131,7 @@ private:
    wxRadioButton* mSplitUseNumAndName{};
    wxRadioButton* mSplitUseNumAndPrefix{};
    wxCheckBox* mOverwriteExisting{};
+   wxCheckBox* mReimportReference{};
    wxCheckBox* mSkipSilenceAtBeginning{};
 
    std::vector<ExportSetting> mExportSettings;
