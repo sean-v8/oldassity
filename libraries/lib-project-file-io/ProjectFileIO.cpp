@@ -807,7 +807,7 @@ bool ProjectFileIO::CheckVersion()
    const auto id = wxStrtoul<char **>(result, nullptr, 10);
    if (id != ProjectFileID && id != LinkedProjectFileID)
    {
-      SetError(XO("This is not an Audacity project file"));
+      SetError(XO("This file is not a supported project file."));
       return false;
    }
 
@@ -825,7 +825,7 @@ bool ProjectFileIO::CheckVersion()
    if (SupportedProjectFormatVersion < version)
    {
       SetError(
-         XO("This project was created with a newer version of Audacity.\n\nYou will need to upgrade to open it.")
+         XO("This project uses a newer file format.\n\nYou will need to upgrade to open it.")
       );
       return false;
    }
@@ -1772,7 +1772,7 @@ bool ProjectFileIO::HandleXMLTag(const std::string_view& tag, const AttributesLi
    if (codeVer<fileVer)
    {
       /* i18n-hint: %s will be replaced by the version number.*/
-      auto msg = XO("This file was saved using Audacity %s.\nYou are using Audacity %s. You may need to upgrade to a newer version to open this file.")
+      auto msg = XO("This file was saved by version %s.\nYou are using Oldassity %s. You may need to upgrade to a newer version to open this file.")
          .Format(audacityVersion, AUDACITY_VERSION_STRING);
 
       ShowError( *ProjectFramePlacement(&project),
