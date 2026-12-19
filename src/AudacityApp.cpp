@@ -45,7 +45,10 @@ It handles initialization and termination by subclassing wxApp.
 #include <wx/fs_zip.h>
 
 #include <wx/dir.h>
+#include <algorithm>
 #include <cstring>
+#include <deque>
+#include <map>
 
 #include <wx/file.h>
 #include <wx/filename.h>
@@ -140,6 +143,7 @@ It handles initialization and termination by subclassing wxApp.
 #include "PluginHost.h"
 
 #include "Import.h"
+#include "MemoryX.h"
 
 #if defined(USE_BREAKPAD)
 #include "BreakpadConfigurer.h"
@@ -788,6 +792,14 @@ GnomeShutdown GnomeShutdownInstance;
 // the timer routine gets around to picking them up.
 static wxArrayString ofqueue;
 
+#ifdef __WXGTK__
+// A socket carries one desktop launch. Keep its arguments together until
+// the empty terminator so overlapping launches cannot mix their file lists.
+static constexpr auto desktopOpenMessage = wxT("oldassity:desktop-open");
+static std::map<wxSocketBase *, wxArrayString> desktopOpenSockets;
+static std::deque<wxArrayString> desktopOpenQueue;
+#endif
+
 //
 // DDE support for opening multiple files with one instance
 // of Audacity.
@@ -1085,12 +1097,57 @@ void AudacityApp::OnMRUFile(wxCommandEvent& event) {
       history.Remove(n);
 }
 
+#ifdef __WXGTK__
+void AudacityApp::OpenDesktopFiles(const wxArrayString &paths)
+{
+   const auto types = Importer::Get().GetFileTypes(
+      {XO("Linked Audio"), {wxT("wav"), wxT("rf64"), wxT("w64"), wxT("flac")}, true});
+   wxArrayString audio;
+   for (const auto &path : paths) {
+      const auto extension = wxFileName{path}.GetExt().Lower();
+      const auto lower = path.Lower();
+      const auto &supported = types[1].extensions;
+      if (!lower.EndsWith(wxT(".olp")) && !lower.EndsWith(wxT(".aup3")) &&
+          !lower.EndsWith(wxT(".aup")) && !lower.EndsWith(wxT(".lof")) &&
+          !FileNames::IsMidi(path) &&
+          std::find(supported.begin(), supported.end(), extension) != supported.end())
+         audio.Add(path);
+      else
+         SafeMRUOpen(path);
+   }
+   if (audio.empty())
+      return;
+
+   GuardedCall([&] {
+      auto active = GetActiveProject().lock();
+      auto *project = active && TrackList::Get(*active).empty() &&
+         ProjectFileIO::Get(*active).IsTemporary()
+         ? active.get() : ProjectManager::New();
+      if (project) {
+         GetProjectFrame(*project).Raise();
+         ProjectFileManager::ImportAudioWithOptions(*project, std::move(audio));
+      }
+   });
+}
+#endif
+
 void AudacityApp::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
    // Filenames are queued when Audacity receives a few of the
    // AppleEvent messages (via wxWidgets).  So, open any that are
    // in the queue and clean the queue.
    if (gInited) {
+#ifdef __WXGTK__
+      static bool importingDesktopFiles{};
+      if (importingDesktopFiles)
+         return;
+      if (!desktopOpenQueue.empty()) {
+         auto paths = std::move(desktopOpenQueue.front());
+         desktopOpenQueue.pop_front();
+         auto guard = valueRestorer(importingDesktopFiles, true);
+         OpenDesktopFiles(paths);
+      }
+#endif
       if (ofqueue.size()) {
          // Load each file on the queue
          while (ofqueue.size()) {
@@ -1669,12 +1726,17 @@ bool AudacityApp::InitPart2()
             QuitAudacity(true);
          }
 
-         for (size_t i = 0, cnt = parser->GetParamCount(); i < cnt; i++)
-         {
-            // PRL: Catch any exceptions, don't try this file again, continue to
-            // other files.
-            SafeMRUOpen(parser->GetParam(i));
+#ifdef __WXGTK__
+         if (parser->Found(wxT("desktop-open")) && parser->GetParamCount()) {
+            wxArrayString paths;
+            for (size_t i = 0; i < parser->GetParamCount(); ++i)
+               paths.Add(parser->GetParam(i));
+            desktopOpenQueue.push_back(std::move(paths));
          }
+         else
+#endif
+            for (size_t i = 0; i < parser->GetParamCount(); ++i)
+               SafeMRUOpen(parser->GetParam(i));
 
          if(!failedPlugins.empty())
          {
@@ -2300,6 +2362,14 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
    }
 #endif
 
+#ifdef __WXGTK__
+   if (parser->Found(wxT("desktop-open")) && parser->GetParamCount()) {
+      const wxString message{desktopOpenMessage};
+      auto text = message.c_str().AsWChar();
+      sock->WriteMsg(text, (message.length() + 1) * sizeof(*text));
+   }
+#endif
+
    // On macOS and Linux, forward any file names found in the command
    // line arguments.
    for (size_t j = 0, cnt = parser->GetParamCount(); j < cnt; ++j)
@@ -2344,6 +2414,9 @@ void AudacityApp::OnSocketEvent(wxSocketEvent & evt)
 
    if (evt.GetSocketEvent() == wxSOCKET_LOST)
    {
+#ifdef __WXGTK__
+      desktopOpenSockets.erase(sock);
+#endif
       sock->Destroy();
       return;
    }
@@ -2355,6 +2428,23 @@ void AudacityApp::OnSocketEvent(wxSocketEvent & evt)
    {
       // Add the filename to the queue.  It will be opened by
       // the OnTimer() event when it is safe to do so.
+#ifdef __WXGTK__
+      const wxString message{name};
+      const auto batch = desktopOpenSockets.find(sock);
+      if (batch != desktopOpenSockets.end()) {
+         if (message.empty()) {
+            desktopOpenQueue.push_back(std::move(batch->second));
+            desktopOpenSockets.erase(batch);
+         }
+         else
+            batch->second.Add(message);
+         return;
+      }
+      if (message == desktopOpenMessage) {
+         desktopOpenSockets.try_emplace(sock);
+         return;
+      }
+#endif
       ofqueue.push_back(name);
    }
 }
@@ -2391,6 +2481,9 @@ std::unique_ptr<wxCmdLineParser> AudacityApp::ParseCommandLine()
 
    /*i18n-hint: This displays the Audacity version */
    parser->AddSwitch(wxT("v"), wxT("version"), _("display Oldassity version"));
+#ifdef __WXGTK__
+   parser->AddSwitch({}, wxT("desktop-open"), _("open a desktop file selection"));
+#endif
 
    /*i18n-hint: This is a list of one or more files that Audacity
     *           should open upon startup */

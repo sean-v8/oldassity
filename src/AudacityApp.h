@@ -73,6 +73,9 @@ class AudacityApp final : public wxApp {
    bool MRUOpen(const FilePath &fileName);
    // A wrapper of the above that does not throw
    bool SafeMRUOpen(const wxString &fileName);
+#ifdef __WXGTK__
+   void OpenDesktopFiles(const wxArrayString &paths);
+#endif
 
    void OnReceiveCommand(AppCommandEvent &event);
 
