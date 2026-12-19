@@ -8,7 +8,13 @@
 #include <cstdint>
 #include <vector>
 
+struct EffectSettings;
+
 namespace LegacyLimiter {
+
+// Zero for other effects. Restart after a silent lead-in at this sample phase.
+std::size_t PreviewSilencePeriod(const EffectSettings &settings, double rate);
+
 
 enum class Mode { SoftLimit, HardLimit, SoftClip, HardClip };
 

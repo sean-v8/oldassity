@@ -2,6 +2,7 @@
 
 #include "BasicUI.h"
 #include "AudacityException.h"
+#include "effects/LegacyLimiterDSP.h"
 #include "effects/EBUR128.h"
 #include "effects/BassTreble.h"
 #include "effects/FourBand.h"
@@ -36,6 +37,7 @@
 #include <chrono>
 #include <limits>
 #include <map>
+#include <numeric>
 
 namespace {
 constexpr size_t levelRatio = 16;
@@ -270,8 +272,13 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
       auto *leader = *audio->Any<WaveTrack>().begin();
       const auto channel = Attribute<unsigned>(attrs, "channel");
       const auto id = Attribute<long long>(attrs, "blockid");
-      if (channel >= leader->NChannels() || id <= 0)
+      if (channel >= leader->NChannels() || !id)
          return false;
+      auto &clip = *leader->GetChannel(channel)->GetTrack().GetClips().front();
+      if (id < -static_cast<long long>(clip.GetSequence(0)->GetMaxBlockSize())) {
+         output.signature.clear();
+         return false;
+      }
       try {
          const AttributesList blockAttrs{{"blockid", XMLAttributeValueView{id}}};
          auto block = WaveTrackFactory::Get(project).GetSampleBlockFactory()
@@ -281,7 +288,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
          // The previously saved manifest can still refer to this block
          // until a new project document is committed or Compact prunes it.
          block->CloseLock();
-         leader->GetChannel(channel)->GetTrack().GetClips().front()->AppendSharedBlock(block);
+         clip.AppendSharedBlock(block);
          return true;
       }
       catch (const AudacityException &) {
@@ -624,6 +631,111 @@ TrackWaveformPreview::GetProgress(const WaveTrack &track)
    return cache && cache->previewing == track.GetId() ? cache->progress : std::nullopt;
 }
 
+namespace {
+
+struct PreviewSpan
+{
+   size_t start, end;
+};
+
+std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stages &effects,
+   size_t limit, size_t frames)
+{
+   const auto rate = track.GetRate();
+   constexpr double settledSeconds = 10.0;
+   const auto guard = static_cast<size_t>(std::ceil(settledSeconds * rate));
+   const std::vector<PreviewSpan> whole{{0, frames}};
+   size_t period = 1;
+   for (size_t index = 0; index < limit; ++index) {
+      const auto &settings = effects[index].settings;
+      if (PreviewPeakGain::Read(settings) ||
+          (rate >= 16000 && settings.cast<EffectBassTrebleSettings>()))
+         continue;
+      if (const auto *eq = settings.cast<EffectFourBandSettings>()) {
+         const auto safeFrequency = [rate](bool enabled, double gain, double frequency) {
+            return !enabled || gain == 0 || (frequency >= 20 && frequency <= 0.45 * rate);
+         };
+         if (safeFrequency(eq->mBassEnabled, eq->mBass, eq->mBassHz) &&
+             safeFrequency(eq->mTrebleEnabled, eq->mTreble, eq->mTrebleHz) &&
+             safeFrequency(eq->mLowMidEnabled, eq->mLowMid, eq->mLowMidHz) &&
+             safeFrequency(eq->mHighMidEnabled, eq->mHighMid, eq->mHighMidHz) &&
+             eq->mLowMidQ <= 4 && eq->mHighMidQ <= 4)
+            continue;
+         return whole;
+      }
+      const auto effectPeriod = LegacyLimiter::PreviewSilencePeriod(settings, rate);
+      if (!effectPeriod)
+         return whole;
+      const auto multiplier = effectPeriod / std::gcd(period, effectPeriod);
+      if (multiplier > guard / period)
+         return whole;
+      period *= multiplier;
+   }
+
+   const auto origin = std::llround(track.GetStartTime() * rate);
+   const auto toFrame = [&](double time) {
+      return static_cast<size_t>(std::clamp(std::llround(time * rate) - origin,
+         0LL, static_cast<long long>(frames)));
+   };
+   std::vector<PreviewSpan> clips;
+   for (const auto channel : track.Channels())
+      for (const auto &clip : channel->GetTrack().GetClips()) {
+         const auto first = toFrame(clip->GetPlayStartTime());
+         const auto last = toFrame(clip->GetPlayEndTime());
+         if (first < last)
+            clips.push_back({first, last});
+      }
+   std::sort(clips.begin(), clips.end(),
+      [](const auto &a, const auto &b) { return a.start < b.start; });
+
+   std::vector<PreviewSpan> spans{{0, 0}};
+   for (const auto clip : clips) {
+      const auto paddedStart = clip.start > guard ? clip.start - guard : 0;
+      const auto first = paddedStart - paddedStart % period;
+      const auto last = clip.end + std::min(guard, frames - clip.end);
+      if (first > spans.back().end && first - spans.back().end >= guard)
+         spans.push_back({first, last});
+      else
+         spans.back().end = std::max(spans.back().end, last);
+   }
+   spans.back().end = frames;
+   return spans;
+}
+
+void AppendPreviewSilence(WaveTrack &rendered, SampleBlockFactory &factory, size_t count)
+{
+   rendered.Flush();
+   for (const auto channel : rendered.Channels()) {
+      auto &clip = *channel->GetTrack().GetClips().front();
+      const auto maxBlock = clip.GetSequence(0)->GetMaxBlockSize();
+      for (auto remaining = count; remaining > 0;) {
+         const auto length = std::min(remaining, maxBlock);
+         clip.AppendSharedBlock(factory.CreateSilent(length, floatSample));
+         remaining -= length;
+      }
+   }
+}
+
+void IncludePreviewSilence(TrackWaveformPreview &output, size_t count)
+{
+   for (auto &levels : output.channels) {
+      auto &buckets = levels.front();
+      size_t frame = output.frames;
+      for (auto remaining = count; remaining > 0;) {
+         const auto within = frame % output.resolution;
+         if (!within)
+            buckets.emplace_back();
+         const auto length = std::min(remaining, output.resolution - within);
+         Include(buckets.back(), {0, 0, 0, length});
+         frame += length;
+         remaining -= length;
+      }
+   }
+   output.frames += count;
+}
+
+}
+
 bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    std::optional<size_t> throughRow, const std::function<void()> &onUpdate)
 {
@@ -725,6 +837,16 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    for (size_t index = firstStage; index < limit; ++index)
       if (!measuredGain(index) && (index + 1 == limit || measuredGain(index + 1)))
          ++totalPasses;
+   const auto timelineFrames = static_cast<size_t>(
+      std::llround(result.end * result.rate) - std::llround(result.start * result.rate));
+   const auto spans = PreviewSpans(*source, effects, limit, timelineFrames);
+   const bool skipGaps = spans.size() > 1;
+   size_t workFrames = expected;
+   if (skipGaps) {
+      workFrames = 0;
+      for (const auto span : spans)
+         workFrames += span.end - span.start;
+   }
    size_t pass{};
    for (size_t begin = firstStage; begin < limit; ) {
       auto boundary = begin;
@@ -750,20 +872,40 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          const auto *input = sourceStage
             ? *stages.audio[sourceStage - 1]->Any<const WaveTrack>().begin()
             : source;
-         Mixer::Inputs inputs;
-         inputs.emplace_back(StretchingSequence::Create(*input, input->GetClipInterfaces()),
-            Mixer::Stages(effects.begin() + sourceStage, effects.begin() + boundary));
-         inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
+         std::vector<size_t> pendingSilence(boundary - begin);
+         constexpr double meterSettleSeconds = 2.0;
+         auto &factory = *WaveTrackFactory::Get(*project).GetSampleBlockFactory();
+         const auto observe = [&](size_t stage, const AudioGraph::Buffers &buffers,
                                         size_t count) {
             stage += sourceStage;
             if (stage < begin)
                return;
             auto *rendered = *stages.audio[stage]->Any<WaveTrack>().begin();
-            for (size_t channel = 0; channel < result.channels.size(); ++channel)
-               rendered->GetChannel(channel)->Append(
-                  reinterpret_cast<constSamplePtr>(buffers.Positions()[channel]), floatSample, count);
+            auto &pending = pendingSilence[stage - begin];
+            bool silent = true;
+            for (size_t channel = 0; channel < result.channels.size() && silent; ++channel) {
+               const auto *samples = buffers.Positions()[channel];
+               silent = std::all_of(samples, samples + count, [](float sample) { return sample == 0; });
+            }
+            const auto fastMeter = silent && pending >= meterSettleSeconds * result.rate;
+            if (silent)
+               pending += count;
+            else {
+               if (pending) {
+                  AppendPreviewSilence(*rendered, factory, pending);
+                  pending = 0;
+               }
+               for (size_t channel = 0; channel < result.channels.size(); ++channel)
+                  rendered->GetChannel(channel)->Append(
+                     reinterpret_cast<constSamplePtr>(buffers.Positions()[channel]), floatSample, count);
+            }
             auto &output = stages.outputs[stage];
             auto &meter = *meters[stage - begin];
+            if (fastMeter) {
+               IncludePreviewSilence(output, count);
+               meter.SkipSettledSilence(count);
+               return;
+            }
             for (size_t frame = 0; frame < count; ++frame) {
                for (size_t channel = 0; channel < output.channels.size(); ++channel) {
                   auto &buckets = output.channels[channel].front();
@@ -778,24 +920,47 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
             }
             output.frames += count;
          };
-         Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0}, result.start, result.end,
-            static_cast<unsigned>(result.channels.size()), 8192, false,
-            result.rate, floatSample, true, nullptr, false};
-         size_t frames{};
-         while (const auto count = mixer.Process()) {
-            frames += count;
-            const auto completed = pass * expected + std::min<unsigned long long>(frames, expected);
-            const auto total = totalPasses * expected;
-            activity.fraction = total ? static_cast<double>(completed) / total : 0.0;
-            const auto elapsed = std::chrono::duration<double>(
-               std::chrono::steady_clock::now() - started).count();
-            if (elapsed >= 1.0 && activity.fraction > 0.0)
-               activity.etaSeconds = static_cast<int>(std::min(86400.0,
-                  elapsed * (1.0 - activity.fraction) / activity.fraction));
-            if (progress->Poll(completed, total) != BasicUI::ProgressResult::Success)
+         size_t frames{}, worked{};
+         for (const auto span : spans) {
+            const auto gap = span.start > frames ? span.start - frames : 0;
+            if (gap) {
+               for (auto index = begin; index < boundary; ++index) {
+                  pendingSilence[index - begin] += gap;
+                  IncludePreviewSilence(stages.outputs[index], gap);
+                  meters[index - begin]->SkipSettledSilence(gap);
+               }
+               frames += gap;
+            }
+            const auto toTime = [&](size_t frame) {
+               return (std::llround(result.start * result.rate) + static_cast<double>(frame)) /
+                  result.rate;
+            };
+            Mixer::Inputs inputs;
+            inputs.emplace_back(StretchingSequence::Create(*input, input->GetClipInterfaces()),
+               Mixer::Stages(effects.begin() + sourceStage, effects.begin() + boundary));
+            inputs.back().observeStage = observe;
+            Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0},
+               skipGaps ? toTime(span.start) : result.start, skipGaps ? toTime(span.end) : result.end,
+               static_cast<unsigned>(result.channels.size()), 8192, false,
+               result.rate, floatSample, true, nullptr, false};
+            while (const auto count = mixer.Process()) {
+               frames += count;
+               worked += count;
+               const auto completed = pass * workFrames + std::min(worked, workFrames);
+               const auto total = totalPasses * workFrames;
+               activity.fraction = total ? static_cast<double>(completed) / total : 0.0;
+               const auto elapsed = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now() - started).count();
+               if (elapsed >= 1.0 && activity.fraction > 0.0)
+                  activity.etaSeconds = static_cast<int>(std::min(86400.0,
+                     elapsed * (1.0 - activity.fraction) / activity.fraction));
+               if (progress->Poll(completed, total) != BasicUI::ProgressResult::Success)
+                  return false;
+               if (onUpdate)
+                  onUpdate();
+            }
+            if (skipGaps && frames != span.end)
                return false;
-            if (onUpdate)
-               onUpdate();
          }
          ++pass;
          if (!frames || frames + 1 < expected)
@@ -805,6 +970,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
             if (output.frames != frames)
                return false;
             auto *rendered = *stages.audio[index]->Any<WaveTrack>().begin();
+            if (pendingSilence[index - begin])
+               AppendPreviewSilence(*rendered, factory, pendingSilence[index - begin]);
             rendered->Flush();
             output.row = stages.rows[index];
             // Match Loudness Normalization's default dual-mono convention.
