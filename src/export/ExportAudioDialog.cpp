@@ -818,7 +818,7 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
          if (!imported)
             return;
          auto *track = *imported->Any<WaveTrack>().begin();
-         const auto referenceName = XO("Export Reference").Translation();
+         const auto referenceName = XO("Export").Translation();
          if (mRangeSplit->GetValue() && mSplitByLabels->GetValue()) {
             const auto clips = track->SortedClipArray();
             const auto rate = track->GetRate();
