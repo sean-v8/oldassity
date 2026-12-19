@@ -466,18 +466,16 @@ bool ProjectFileManager::SaveAs(bool allowOverwrite /* = false */)
    FilePath defaultSavePath = FileNames::FindDefaultPath(FileNames::Operation::Save);
 
    if (projectFileIO.IsTemporary()) {
-      auto directory = defaultSavePath;
-      const auto sources = GetLinkedAudioPaths(project);
-      if (!sources.empty()) {
-         const auto linkedDirectory = wxFileName{sources[0]}.GetPath();
-         bool sameDirectory = wxFileName::DirExists(linkedDirectory);
-         for (const auto &source : sources)
-            sameDirectory = sameDirectory &&
-               wxFileName{source}.GetPath() == linkedDirectory;
-         if (sameDirectory)
+      auto directory = mFirstSaveImportDirectory;
+      for (const auto &source : GetLinkedAudioPaths(project)) {
+         const auto linkedDirectory = wxFileName{source}.GetPath();
+         if (!directory)
             directory = linkedDirectory;
+         else if (*directory != linkedDirectory)
+            directory = FilePath{};
       }
-      filename.SetPath(directory);
+      filename.SetPath(directory && !directory->empty() &&
+            wxFileName::DirExists(*directory) ? *directory : defaultSavePath);
       filename.SetName(project.GetProjectName());
    }
    else {
@@ -1228,6 +1226,17 @@ ProjectFileManager::AddImportedTracks(const FilePath &fileName,
       tracks.Append(std::move(*group));
    }
    newTracks.clear();
+
+   if (projectFileIO.IsTemporary() && !results.empty()) {
+      wxFileName importedFile{fileName};
+      if (importedFile.MakeAbsolute()) {
+         const auto directory = importedFile.GetPath();
+         if (initiallyEmpty || !mFirstSaveImportDirectory)
+            mFirstSaveImportDirectory = directory;
+         else if (*mFirstSaveImportDirectory != directory)
+            mFirstSaveImportDirectory = FilePath{};
+      }
+   }
       
    // Now name them
 
