@@ -36,7 +36,7 @@
    #include <Carbon/Carbon.h>
 #endif
 
-#define AudacityKaraokeTitle XO("Audacity Karaoke%s")
+#define AudacityKaraokeTitle XO("Oldassity Karaoke%s")
 
 enum {
    kID_RadioButton_BouncingBall = 10101,

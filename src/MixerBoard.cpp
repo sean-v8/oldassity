@@ -67,7 +67,7 @@
 
 #include <numeric> // accumulate
 
-#define AudacityMixerBoardTitle XO("Audacity Mixer%s")
+#define AudacityMixerBoardTitle XO("Oldassity Mixer%s")
 
 // class MixerTrackSlider
 

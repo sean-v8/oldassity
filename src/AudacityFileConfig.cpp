@@ -142,7 +142,7 @@ bool AudacityFileConfig::Flush(bool bCurrentOnly)
 
 void AudacityFileConfig::Warn() const
 {
-   wxDialogWrapper dlg(nullptr, wxID_ANY, XO("Audacity Configuration Error"));
+   wxDialogWrapper dlg(nullptr, wxID_ANY, XO("Oldassity Configuration Error"));
 
    ShuttleGui S(&dlg, eIsCreating);
 
@@ -179,7 +179,7 @@ void AudacityFileConfig::Warn() const
          b->SetToolTip( XO("Help").Translation() );
          b->SetLabel(XO("Help").Translation());       // for screen readers
 
-         b = S.Id(wxID_CANCEL).AddButton(XXO("&Quit Audacity"));
+         b = S.Id(wxID_CANCEL).AddButton(XXO("&Quit Oldassity"));
          b = S.Id(wxID_OK).AddButton(XXO("&Retry"));
          dlg.SetAffirmativeId(wxID_OK);
 

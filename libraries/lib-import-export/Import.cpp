@@ -703,7 +703,7 @@ bool Importer::Import( AudacityProject &project,
    {
       if( unusableImportPlugin->SupportsExtension(extension) )
       {
-         errorMessage = XO("This version of Audacity was not compiled with %s support.")
+         errorMessage = XO("This version of Oldassity was not compiled with %s support.")
             .Format( unusableImportPlugin->GetPluginFormatDescription() );
          return false;
       }

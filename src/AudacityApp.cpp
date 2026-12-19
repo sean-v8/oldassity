@@ -262,7 +262,7 @@ void PopulatePreferences()
 "Reset Preferences?\n\nThis is a one-time question, after an 'install' where you asked to have the Preferences reset.");
       int action = AudacityMessageBox(
          prompt,
-         XO("Reset Audacity Preferences"),
+         XO("Reset Oldassity Preferences"),
          wxYES_NO, NULL);
       if (action == wxYES)   // reset
       {
@@ -1334,7 +1334,7 @@ void AudacityApp::OnInit0()
    if ( !ProjectFileIO::InitializeSQL() )
       this->CallAfter([]{
          ::AudacityMessageBox(
-            XO("SQLite library failed to initialize.  Audacity cannot continue.") );
+            XO("SQLite library failed to initialize.  Oldassity cannot continue.") );
          QuitAudacity( true );
       });
 
@@ -1592,7 +1592,7 @@ bool AudacityApp::InitPart2()
       temporarywindow.SetPosition( wndRect.GetTopLeft() );
       // Centered on whichever screen it is on.
       temporarywindow.Center();
-      temporarywindow.SetTitle(_("Audacity is starting up..."));
+      temporarywindow.SetTitle(_("Oldassity is starting up..."));
       SetTopWindow(&temporarywindow);
       temporarywindow.Raise();
 
@@ -1620,7 +1620,7 @@ bool AudacityApp::InitPart2()
       fileMenu->Append(wxID_NEW, wxString(_("&New")) + wxT("\tCtrl+N"));
       fileMenu->Append(wxID_OPEN, wxString(_("&Open...")) + wxT("\tCtrl+O"));
       fileMenu->AppendSubMenu(urecentMenu.release(), _("Open &Recent..."));
-      fileMenu->Append(wxID_ABOUT, _("&About Audacity..."));
+      fileMenu->Append(wxID_ABOUT, _("&About Oldassity..."));
       fileMenu->Append(wxID_PREFERENCES, wxString(_("&Preferences...")) + wxT("\tCtrl+,"));
 
       {
@@ -1983,7 +1983,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
    mChecker.reset();
    auto checker = std::make_unique<wxSingleInstanceChecker>();
 
-   auto runningTwoCopiesStr = XO("Running two copies of Audacity simultaneously may cause\ndata loss or cause your system to crash.\n\n");
+   auto runningTwoCopiesStr = XO("Running two copies of Oldassity simultaneously may cause\ndata loss or cause your system to crash.\n\n");
 
    if (!checker->Create(name, dir))
    {
@@ -1993,7 +1993,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
       auto prompt = XO(
 "Audacity was not able to lock the temporary files directory.\nThis folder may be in use by another copy of Audacity.\n")
          + runningTwoCopiesStr
-         + XO("Do you still want to start Audacity?");
+         + XO("Do you still want to start Oldassity?");
       int action = AudacityMessageBox(
          prompt,
          XO("Error Locking Temporary Folder"),
@@ -2085,7 +2085,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
          + XO(
 "Use the New or Open commands in the currently running Audacity\nprocess to open multiple projects simultaneously.\n");
       AudacityMessageBox(
-         prompt, XO("Audacity is already running"),
+         prompt, XO("Oldassity is already running"),
          wxOK | wxICON_ERROR);
 
       return false;
@@ -2131,7 +2131,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
       AudacityMessageBox(
          XO("Unable to create shared memory segment.\n\n"
             "error code=%d : \"%s\".").Format(errno, strerror(errno)),
-         XO("Audacity Startup Failure"),
+         XO("Oldassity Startup Failure"),
          wxOK | wxICON_ERROR);
 
       return false;
@@ -2170,7 +2170,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
             XO("Unable to acquire semaphores.\n\n"
                "This is likely due to a resource shortage\n"
                "and a reboot may be required."),
-            XO("Audacity Startup Failure"),
+            XO("Oldassity Startup Failure"),
             wxOK | wxICON_ERROR);
 
          return false;
@@ -2186,7 +2186,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
          XO("Unable to create semaphores.\n\n"
             "This is likely due to a resource shortage\n"
             "and a reboot may be required."),
-         XO("Audacity Startup Failure"),
+         XO("Oldassity Startup Failure"),
          wxOK | wxICON_ERROR);
 
       return false;
@@ -2209,7 +2209,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
             XO("Unable to acquire lock semaphore.\n\n"
                "This is likely due to a resource shortage\n"
                "and a reboot may be required."),
-            XO("Audacity Startup Failure"),
+            XO("Oldassity Startup Failure"),
             wxOK | wxICON_ERROR);
 
          return false;
@@ -2231,7 +2231,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
             XO("Unable to acquire server semaphore.\n\n"
                "This is likely due to a resource shortage\n"
                "and a reboot may be required."),
-            XO("Audacity Startup Failure"),
+            XO("Oldassity Startup Failure"),
             wxOK | wxICON_ERROR);
 
          return false;
@@ -2271,10 +2271,10 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
       if (mIPCServ == nullptr)
       {
          AudacityMessageBox(
-            XO("The Audacity IPC server failed to initialize.\n\n"
+            XO("The Oldassity IPC server failed to initialize.\n\n"
                "This is likely due to a resource shortage\n"
                "and a reboot may be required."),
-            XO("Audacity Startup Failure"),
+            XO("Oldassity Startup Failure"),
             wxOK | wxICON_ERROR);
 
          return false;
@@ -2310,10 +2310,10 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
    {
       // All attempts to become the server or connect to one have failed.  Not
       // sure what we can say about the error, but it's probably not because
-      // Audacity is already running.
+      // Oldassity is already running.
       AudacityMessageBox(
          XO("An unrecoverable error has occurred during startup"),
-         XO("Audacity Startup Failure"),
+         XO("Oldassity Startup Failure"),
          wxOK | wxICON_ERROR);
 
       return false;

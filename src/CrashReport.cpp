@@ -47,7 +47,7 @@ void Generate(wxDebugReport::Context ctx)
       // Provides a progress dialog with indeterminate mode
       using namespace BasicUI;
       auto pd = MakeGenericProgress({},
-         XO("Audacity Support Data"), XO("This may take several seconds"));
+         XO("Oldassity Support Data"), XO("This may take several seconds"));
       wxASSERT(pd);
 
       std::atomic_bool done = {false};
@@ -104,7 +104,7 @@ void Generate(wxDebugReport::Context ctx)
    {
       AudacityTextEntryDialog dlg(nullptr,
          XO("Report generated to:"),
-         XO("Audacity Support Data"),
+         XO("Oldassity Support Data"),
          rpt.GetCompressedFileName(),
          wxOK | wxCENTER);
       dlg.SetName(dlg.GetTitle());
