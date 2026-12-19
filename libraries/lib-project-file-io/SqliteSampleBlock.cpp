@@ -1370,6 +1370,21 @@ void SqliteSampleBlock::Load(SampleBlockID sbid)
       }
       if (!wxFileName{ref.path}.IsAbsolute())
          THROW_INCONSISTENCY_EXCEPTION;
+
+      // A project and its original media may have been moved together.
+      // Keep an existing source authoritative and only accept the nearby
+      // file when it matches the same identity as the stored source.
+      const wxFileName original{ref.path};
+      if (!original.FileExists()) {
+         const auto directory = wxFileName{
+            ProjectFileIO::Get(mpFactory->mProject).GetFileName()}.GetPath();
+         if (!directory.empty()) {
+            auto candidate = ref;
+            candidate.path = wxFileName{directory, original.GetFullName()}.GetFullPath();
+            if (SourceMatches(candidate))
+               ref.path = std::move(candidate.path);
+         }
+      }
       mWavSource = mpFactory->GetWavSource(ref);
       mWav = std::move(ref);
       mSampleBytes = count * SAMPLE_SIZE(mSampleFormat);

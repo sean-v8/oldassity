@@ -27,6 +27,10 @@ Paul Licameli split from ProjectManager.cpp
 #include "Project.h"
 #include "ProjectAudioIO.h"
 #include "ProjectFileIO.h"
+#include "LinkedWav.h"
+#include "commands/CommandContext.h"
+#include "commands/CommandManager.h"
+#include <wx/filefn.h>
 #include "ProjectHistory.h"
 #include "ProjectRate.h"
 #include "ProjectSettings.h"
@@ -407,6 +411,23 @@ int ProjectAudioManager::PlayPlayRegion(const SelectedRegion &selectedRegion,
    int token = -1;
 
    if (t1 != t0) {
+      // The playback mixer can read muted tracks so their audio is
+      // immediately available when mute or solo changes mid-playback.
+      const auto sources = GetLinkedAudioPaths(*p);
+      for (const auto &source : sources) {
+         if (wxFileExists(source))
+            continue;
+         if (AudacityMessageBox(
+                XO("Playback could not start because linked audio is missing. Locate replacement files now?"),
+                XO("Missing Linked Audio"), wxYES_NO | wxYES_DEFAULT | wxICON_WARNING,
+                &GetProjectFrame(*p)) == wxYES) {
+            const CommandContext context{*p};
+            CommandManager::Get(*p).HandleTextualCommand(
+               wxT("LocateLinkedAudio"), context, AlwaysEnabledFlag, true);
+         }
+         return -1;
+      }
+
       if (cutpreview) {
          const double tless = std::min(t0, t1);
          const double tgreater = std::max(t0, t1);
