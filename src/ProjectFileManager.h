@@ -80,6 +80,7 @@ public:
       const FileNames::FileType &extraType = {});
 
    static bool IsAlreadyOpen(const FilePath &projPathName);
+   static void ImportAudioWithOptions(AudacityProject &project, wxArrayString paths);
 
    //! A function that returns a project to use for opening a file; argument is true if opening a project file
    using ProjectChooserFn = std::function<AudacityProject&(bool)>;

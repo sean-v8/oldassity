@@ -440,30 +440,37 @@ private:
    wxSpinCtrlDouble *mTarget{};
 };
 
-void OnImport(const CommandContext &context)
+void ImportAudioWithOptions(AudacityProject &project, wxArrayString paths)
 {
-   auto &project = context.project;
    auto &parent = GetProjectFrame(project);
-   const auto fileTypes = Importer::Get().GetFileTypes(
-      {XO("WAV, RF64, Wave64 and FLAC"), {wxT("wav"), wxT("rf64"), wxT("w64"), wxT("flac")}, true});
-   FileDialogWrapper picker(&parent, XO("Select one or more files"),
-      FileNames::FindDefaultPath(FileNames::Operation::Import), {},
-      fileTypes, wxFD_OPEN | wxFD_MULTIPLE | wxRESIZE_BORDER);
-   picker.SetFilterIndex(Importer::SelectDefaultOpenType(fileTypes));
+   std::unique_ptr<FileDialogWrapper> filePicker;
    LinkedImportOptions *options = nullptr;
-   picker.SetUserPaneCreator([](wxWindow *window, wxUIntPtr data) {
-      auto &panel = *reinterpret_cast<LinkedImportOptions **>(data);
-      panel = new LinkedImportOptions(window);
-      auto *layout = new wxBoxSizer(wxVERTICAL);
-      layout->Add(panel, 0, wxALL, 6);
-      window->SetSizerAndFit(layout);
-   }, reinterpret_cast<wxUIntPtr>(&options));
-   if (picker.ShowModal() != wxID_OK)
-      return;
-   wxArrayString paths;
-   picker.GetPaths(paths);
-   if (paths.empty())
-      return;
+   if (paths.empty()) {
+      const auto fileTypes = Importer::Get().GetFileTypes(
+         {XO("WAV, RF64, Wave64 and FLAC"), {wxT("wav"), wxT("rf64"), wxT("w64"), wxT("flac")}, true});
+      filePicker = std::make_unique<FileDialogWrapper>(
+         &parent, XO("Select one or more files"),
+         FileNames::FindDefaultPath(FileNames::Operation::Import), wxString{},
+         fileTypes, wxFD_OPEN | wxFD_MULTIPLE | wxRESIZE_BORDER);
+      auto &picker = *filePicker;
+      picker.SetFilterIndex(Importer::SelectDefaultOpenType(fileTypes));
+      picker.SetUserPaneCreator([](wxWindow *window, wxUIntPtr data) {
+         auto &panel = *reinterpret_cast<LinkedImportOptions **>(data);
+         panel = new LinkedImportOptions(window);
+         auto *layout = new wxBoxSizer(wxVERTICAL);
+         layout->Add(panel, 0, wxALL, 6);
+         window->SetSizerAndFit(layout);
+      }, reinterpret_cast<wxUIntPtr>(&options));
+      if (picker.ShowModal() != wxID_OK)
+         return;
+      picker.GetPaths(paths);
+      if (paths.empty())
+         return;
+
+      const auto &type = fileTypes[picker.GetFilterIndex()];
+      Importer::SetDefaultOpenType(type);
+      Importer::SetLastOpenType(type);
+   }
 
    bool reference = true;
    bool oneTrack = false, labelStarts = false;
@@ -488,9 +495,7 @@ void OnImport(const CommandContext &context)
       labelStarts = optionsPanel->LabelStarts();
       peakTarget = optionsPanel->Target();
    }
-   const auto &type = fileTypes[picker.GetFilterIndex()];
-   Importer::SetDefaultOpenType(type);
-   Importer::SetLastOpenType(type);
+   filePicker.reset();
    auto resetType = finally([] { Importer::SetLastOpenType({}); });
    NewImportingSession.Write(false);
    auto &window = ProjectWindow::Get(project);
@@ -582,6 +587,11 @@ void OnImport(const CommandContext &context)
       gPrefs->Write(wxT("/Directories/LastLinkedWavImport"), directory);
       gPrefs->Flush();
    }
+}
+
+void OnImport(const CommandContext &context)
+{
+   ImportAudioWithOptions(context.project, {});
 }
 
 void OnLocateLinkedAudio(const CommandContext &context)
@@ -909,4 +919,10 @@ AttachedItem sAttachment3{
    Indirect( ExtraExportMenu() )
 };
 
+}
+
+void ProjectFileManager::ImportAudioWithOptions(AudacityProject &project, wxArrayString paths)
+{
+   if (!paths.empty())
+      ::ImportAudioWithOptions(project, std::move(paths));
 }
