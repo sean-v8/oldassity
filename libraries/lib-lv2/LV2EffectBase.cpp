@@ -25,6 +25,9 @@
 #include "LV2Wrapper.h"
 #include "ConfigInterface.h"
 
+#include <cmath>
+#include <limits>
+
 LV2EffectBase::LV2EffectBase(const LilvPlugin &plug) : mPlug{ plug }
 {
 }
@@ -219,46 +222,47 @@ std::shared_ptr<EffectInstance> LV2EffectBase::MakeInstance() const
 bool LV2EffectBase::SaveSettings(
    const EffectSettings &settings, CommandParameters & parms) const
 {
-   auto &values = GetSettings(settings).values;
-   size_t index = 0;
-   for (auto & port : mPorts.mControlPorts) {
-      if (port->mIsInput)
-         if (!parms.Write(port->mName, values[index]))
-            return false;
-      ++index;
+   const auto &values = GetSettings(settings).values;
+   for (size_t index = 0; index < mPorts.mControlPorts.size(); ++index) {
+      const auto &port = mPorts.mControlPorts[index];
+      if (port->mIsInput &&
+          !parms.Write(wxT("lv2_port_") + port->mSymbol,
+             wxString::Format(wxT("%.9g"), static_cast<double>(values[index]))))
+         return false;
    }
    return true;
 }
 
 bool LV2EffectBase::LoadSettings(
-   const CommandParameters & parms, EffectSettings &settings) const
+   const CommandParameters &parms, EffectSettings &settings) const
 {
-   // First pass validates values
-   for (auto & port : mPorts.mControlPorts) {
-      if (port->mIsInput) {
-         double d = 0.0;
-         if (!parms.Read(port->mName, &d))
-            return false;
-         // Use unscaled range here
-         if (d < port->mMin || d > port->mMax)
-            return false;
-      }
-   }
-
-   // Second pass actually sets the values
    auto &values = GetSettings(settings).values;
-   size_t index = 0;
-   for (auto & port : mPorts.mControlPorts) {
-      if (port->mIsInput) {
-         double d = 0.0;
-         if (!parms.Read(port->mName, &d))
-            return false;
-         values[index] = d;
-      }
-      ++index;
-   }
+   bool loaded = false;
+   bool hasInputs = false;
+   for (size_t index = 0; index < mPorts.mControlPorts.size(); ++index) {
+      const auto &port = mPorts.mControlPorts[index];
+      if (!port->mIsInput)
+         continue;
+      hasInputs = true;
 
-   return true;
+      // Older projects and presets used display names, which need not be unique.
+      const auto key = wxT("lv2_port_") + port->mSymbol;
+      double number{};
+      if (!parms.Read(parms.HasEntry(key) ? key : port->mName, &number) ||
+          !std::isfinite(number) ||
+          std::abs(number) > std::numeric_limits<float>::max())
+         continue;
+
+      // LV2 control ports are floats. Compare in the port's precision so
+      // rounding in an older preset doesn't reject a value at a range limit.
+      const auto value = static_cast<float>(number);
+      if ((port->mHasLo && value < port->mMin) ||
+          (port->mHasHi && value > port->mMax))
+         continue;
+      values[index] = value;
+      loaded = true;
+   }
+   return loaded || !hasInputs;
 }
 
 OptionalMessage LV2EffectBase::LoadUserPreset(

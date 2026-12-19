@@ -797,6 +797,8 @@ void RealtimeEffectState::WriteXML(XMLWriter &xmlFile)
    if (!mPlugin)
       return;
 
+   CommitPendingSettings();
+
    xmlFile.StartTag(XMLTag());
    const auto active = mMainSettings.settings.extra.GetActive();
    xmlFile.WriteAttr(activeAttribute, active);
