@@ -34,6 +34,7 @@
 #include "ExportUtils.h"
 #include "ProjectSettings.h"
 #include "WaveTrack.h"
+#include "WaveClip.h"
 #include "LabelTrack.h"
 #include "Mix.h"
 #include "Prefs.h"
@@ -817,10 +818,38 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
          if (!imported)
             return;
          auto *track = *imported->Any<WaveTrack>().begin();
-         track->SetName(XO("Export Reference").Translation());
+         const auto referenceName = XO("Export Reference").Translation();
+         if (mRangeSplit->GetValue() && mSplitByLabels->GetValue()) {
+            const auto clips = track->SortedClipArray();
+            const auto rate = track->GetRate();
+            std::vector<std::pair<double, double>> joins;
+            for (size_t first = 0; first < clips.size();) {
+               auto next = first + 1;
+               // Join only adjacent clips. Keep any real gaps at their
+               // original positions without adding stored silence.
+               while (next < clips.size() &&
+                      std::llround(clips[next - 1]->GetPlayEndTime() * rate) ==
+                      std::llround(clips[next]->GetPlayStartTime() * rate))
+                  ++next;
+               if (next > first + 1)
+                  joins.emplace_back(clips[first]->GetPlayStartTime(),
+                     clips[next - 1]->GetPlayEndTime());
+               first = next;
+            }
+            for (const auto &[start, end] : joins)
+               track->Join(start, end, {});
+            for (auto *clip : track->SortedClipArray())
+               clip->SetName(referenceName);
+         }
+         track->SetName(referenceName);
          track->SetMute(true);
          track->OnProjectTempoChange(ProjectTimeSignature::Get(mProject).GetTempo());
-         TrackList::Get(mProject).Append(std::move(*imported));
+
+         auto &tracks = TrackList::Get(mProject);
+         const Track *lastLabels = nullptr;
+         for (const auto *labels : tracks.Any<const LabelTrack>())
+            lastLabels = labels;
+         tracks.Insert(lastLabels, std::move(*imported));
          ProjectHistory::Get(mProject).PushState(XO("Added exported audio reference"), XO("Export Reference"));
          ProjectWindow::Get(mProject).RedrawProject();
       });
