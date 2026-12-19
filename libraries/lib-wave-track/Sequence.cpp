@@ -909,6 +909,12 @@ bool Sequence::HandleXMLTag(const std::string_view& tag, const AttributesList &a
             value.TryGet(mImportedAudioSource.bytes);
          else if (attr == "importedAudioModified")
             value.TryGet(mImportedAudioSource.modified);
+         else if (attr == "importedAudioFrames")
+            value.TryGet(mImportedAudioSource.frames);
+         else if (attr == "importedAudioRate")
+            value.TryGet(mImportedAudioSource.sampleRate);
+         else if (attr == "importedAudioChannels")
+            value.TryGet(mImportedAudioSource.channels);
          else if (attr == "sampleformat")
          {
             // This attribute is a sample format, normal int
@@ -1028,6 +1034,12 @@ void Sequence::WriteXML(XMLWriter &xmlFile) const
       xmlFile.WriteAttr(wxT("importedAudioPath"), mImportedAudioSource.path);
       xmlFile.WriteAttr(wxT("importedAudioBytes"), mImportedAudioSource.bytes);
       xmlFile.WriteAttr(wxT("importedAudioModified"), mImportedAudioSource.modified);
+      if (mImportedAudioSource.frames > 0 && mImportedAudioSource.sampleRate > 0 &&
+          mImportedAudioSource.channels > 0) {
+         xmlFile.WriteAttr(wxT("importedAudioFrames"), mImportedAudioSource.frames);
+         xmlFile.WriteAttr(wxT("importedAudioRate"), mImportedAudioSource.sampleRate);
+         xmlFile.WriteAttr(wxT("importedAudioChannels"), mImportedAudioSource.channels);
+      }
    }
    xmlFile.WriteAttr(wxT("maxsamples"), mMaxSamples);
    xmlFile.WriteAttr(wxT("sampleformat"),

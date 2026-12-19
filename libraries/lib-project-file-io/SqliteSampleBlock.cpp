@@ -461,7 +461,8 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    for (auto *clip : clips) {
       auto &sequence = *clip->GetSequence(0);
       sequence.SetImportedFileName(name.GetFullName());
-      sequence.SetImportedAudioSource({reference.path, reference.bytes, reference.modified});
+      sequence.SetImportedAudioSource({reference.path, reference.bytes, reference.modified,
+         static_cast<long long>(reader.info.frames), reader.info.samplerate, reader.info.channels});
    }
 
    const auto chunkSize = clips.front()->GetSequence(0)->GetMaxBlockSize();

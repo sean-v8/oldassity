@@ -23,6 +23,14 @@ Joshua Haberman
 
 #include "FLAC++/encoder.h"
 
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+// These entry points are exported by libFLAC but omitted from its public headers.
+extern "C" FLAC_API FLAC__bool FLAC__stream_encoder_disable_constant_subframes(
+   FLAC__StreamEncoder *, FLAC__bool);
+extern "C" FLAC_API FLAC__bool FLAC__stream_encoder_disable_fixed_subframes(
+   FLAC__StreamEncoder *, FLAC__bool);
+#endif
+
 #include "float_cast.h"
 #include "Mix.h"
 #include "Prefs.h"
@@ -42,6 +50,10 @@ Joshua Haberman
 
 namespace
 {
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+constexpr long uncompressedLevel = 9;
+#endif
+
 enum : int {
    FlacOptionIDBitDepth = 0,
    FlacOptionIDLevel
@@ -72,6 +84,9 @@ const std::initializer_list<PlainExportOptionsEditor::OptionDesc> FlacOptions {
             std::string("6"),
             std::string("7"),
             std::string("8"),
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+            std::string("9"),
+#endif
          },
          {
             XO("0 (fastest)") ,
@@ -83,6 +98,9 @@ const std::initializer_list<PlainExportOptionsEditor::OptionDesc> FlacOptions {
             XO("6") ,
             XO("7") ,
             XO("8 (best)") ,
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+            XO("Uncompressed"),
+#endif
          }
       }, wxT("/FileFormats/FLACLevel")
    }
@@ -114,6 +132,9 @@ ChoiceSetting FLACLevel{
          XO("6") ,
          XO("7") ,
          XO("8 (best)") ,
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+         XO("Uncompressed"),
+#endif
       },
       {
          wxT("0") ,
@@ -125,6 +146,9 @@ ChoiceSetting FLACLevel{
          wxT("6") ,
          wxT("7") ,
          wxT("8") ,
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+         wxT("9"),
+#endif
       }
    },
    5 //"5"
@@ -172,6 +196,24 @@ using FLAC__StreamMetadataHandle = std::unique_ptr<
    FLAC__StreamMetadata, FLAC__StreamMetadataDeleter
 >;
 
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+class ExportFlacEncoder final : public FLAC::Encoder::File
+{
+public:
+   bool SetUncompressed()
+   {
+      return set_compression_level(0) &&
+         set_max_lpc_order(0) &&
+         set_do_mid_side_stereo(false) &&
+         set_loose_mid_side_stereo(false) &&
+         FLAC__stream_encoder_disable_constant_subframes(encoder_, true) &&
+         FLAC__stream_encoder_disable_fixed_subframes(encoder_, true);
+   }
+};
+#else
+using ExportFlacEncoder = FLAC::Encoder::File;
+#endif
+
 class FLACExportProcessor final : public ExportProcessor
 {
    struct
@@ -182,7 +224,7 @@ class FLACExportProcessor final : public ExportProcessor
       unsigned numChannels;
       wxFileNameWrapper fName;
       sampleFormat format;
-      FLAC::Encoder::File encoder;
+      ExportFlacEncoder encoder;
       wxFFile f;
       std::unique_ptr<Mixer> mixer;
    } context;
@@ -244,8 +286,8 @@ FormatInfo ExportFLAC::GetFormatInfo(int) const
 bool ExportFLAC::ParseConfig(int, const rapidjson::Value& config, ExportProcessor::Parameters& parameters) const
 {
    if(!config.IsObject() ||
-      !config.HasMember("level") || !config["level"].IsNumber() ||
-      !config.HasMember("bit_depth") || !config["bit_depth"].IsNumber())
+      !config.HasMember("level") || !config["level"].IsInt() ||
+      !config.HasMember("bit_depth") || !config["bit_depth"].IsInt())
       return false;
 
    const auto level = ExportValue(std::to_string(config["level"].GetInt()));
@@ -348,31 +390,39 @@ bool FLACExportProcessor::Initialize(AudacityProject& project,
    }
 
 
-   // Duplicate the flac command line compression levels
-   if (levelPref < 0 || levelPref > 8) {
-      levelPref = 5;
+#ifdef OLDASSITY_FLAC_VERBATIM_SUPPORTED
+   if (levelPref == uncompressedLevel) {
+      success = success && encoder.SetUncompressed();
    }
-   success = success &&
-   encoder.set_do_exhaustive_model_search(flacLevels[levelPref].do_exhaustive_model_search) &&
-   encoder.set_do_escape_coding(flacLevels[levelPref].do_escape_coding);
-
-   if (numChannels != 2) {
+   else
+#endif
+   {
+      // Duplicate the flac command line compression levels
+      if (levelPref < 0 || levelPref > 8) {
+         levelPref = 5;
+      }
       success = success &&
-      encoder.set_do_mid_side_stereo(false) &&
-      encoder.set_loose_mid_side_stereo(false);
-   }
-   else {
-      success = success &&
-      encoder.set_do_mid_side_stereo(flacLevels[levelPref].do_mid_side_stereo) &&
-      encoder.set_loose_mid_side_stereo(flacLevels[levelPref].loose_mid_side_stereo);
-   }
+      encoder.set_do_exhaustive_model_search(flacLevels[levelPref].do_exhaustive_model_search) &&
+      encoder.set_do_escape_coding(flacLevels[levelPref].do_escape_coding);
 
-   success = success &&
-   encoder.set_qlp_coeff_precision(flacLevels[levelPref].qlp_coeff_precision) &&
-   encoder.set_min_residual_partition_order(flacLevels[levelPref].min_residual_partition_order) &&
-   encoder.set_max_residual_partition_order(flacLevels[levelPref].max_residual_partition_order) &&
-   encoder.set_rice_parameter_search_dist(flacLevels[levelPref].rice_parameter_search_dist) &&
-   encoder.set_max_lpc_order(flacLevels[levelPref].max_lpc_order);
+      if (numChannels != 2) {
+         success = success &&
+         encoder.set_do_mid_side_stereo(false) &&
+         encoder.set_loose_mid_side_stereo(false);
+      }
+      else {
+         success = success &&
+         encoder.set_do_mid_side_stereo(flacLevels[levelPref].do_mid_side_stereo) &&
+         encoder.set_loose_mid_side_stereo(flacLevels[levelPref].loose_mid_side_stereo);
+      }
+
+      success = success &&
+      encoder.set_qlp_coeff_precision(flacLevels[levelPref].qlp_coeff_precision) &&
+      encoder.set_min_residual_partition_order(flacLevels[levelPref].min_residual_partition_order) &&
+      encoder.set_max_residual_partition_order(flacLevels[levelPref].max_residual_partition_order) &&
+      encoder.set_rice_parameter_search_dist(flacLevels[levelPref].rice_parameter_search_dist) &&
+      encoder.set_max_lpc_order(flacLevels[levelPref].max_lpc_order);
+   }
 
    if (!success) {
       // TODO: more precise message
