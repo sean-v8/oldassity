@@ -176,9 +176,19 @@ ExportAudioDialog::ExportAudioDialog(wxWindow* parent,
    const auto &projectFile = ProjectFileIO::Get(project);
    if (!projectFile.IsTemporary() && !projectFile.GetFileName().empty()) {
       const wxFileName savedProject{projectFile.GetFileName()};
-      auto destination = wxFileName::DirName(savedProject.GetPath());
-      destination.AppendDir(savedProject.GetName());
-      exportPath = destination.GetPath();
+      const auto projectDirectory = wxFileName::DirName(savedProject.GetPath());
+      const auto &directories = projectDirectory.GetDirs();
+      if (!directories.empty()) {
+         auto matchingFolder = projectDirectory;
+         matchingFolder.AppendDir(directories.back());
+         if (matchingFolder.DirExists())
+            exportPath = matchingFolder.GetPath();
+      }
+      if (exportPath.empty()) {
+         auto destination = projectDirectory;
+         destination.AppendDir(savedProject.GetName());
+         exportPath = destination.GetPath();
+      }
    }
    if (exportPath.empty())
       exportPath = ExportAudioDefaultPath.Read();
