@@ -6,6 +6,7 @@
 
 #include "Observer.h"
 #include "ExportPlugin.h"
+#include "TranslatableString.h"
 
 #include "wxPanelWrapper.h"
 
@@ -18,6 +19,7 @@ class ExportOptionsHandler;
 
 class wxWindow;
 class wxChoice;
+class wxCheckBox;
 class wxTextCtrl;
 class wxRadioButton;
 
@@ -32,10 +34,9 @@ public:
    ExportFilePanel(AudacityProject& project,
                       bool monoStereoMode = false,
                       wxWindow* parent = nullptr,
-                      wxWindowID winid = wxID_ANY);
+                      wxWindowID winid = wxID_ANY,
+                      const TranslatableStrings &exportMacros = {});
    ~ExportFilePanel() override; 
-
-   void PopulateOrExchange(ShuttleGui& S);
 
    /**
     * \brief Initializes panel with export settings provided as arguments.
@@ -63,13 +64,14 @@ public:
    const ExportPlugin* GetPlugin() const;
    int GetFormat() const;
    int GetSampleRate() const;
+   int GetExportMacroSelection() const;
    ExportProcessor::Parameters GetParameters() const;
    int GetChannels() const;
 
    MixerOptions::Downmix* GetMixerSpec() const;
 
 private:
-
+   void PopulateOrExchange(ShuttleGui& S, const TranslatableStrings &exportMacros);
    void ValidateAndFixExt();
 
    void OnFullNameFocusKill(wxFocusEvent& event);
@@ -95,6 +97,8 @@ private:
 
    wxChoice* mFormat{};
    wxChoice* mRates{};
+   wxChoice* mExportMacro{};
+   wxCheckBox* mUseExportMacro{};
    wxWindow* mAudioOptionsPanel{};
 
    wxTextCtrl* mFolder{};

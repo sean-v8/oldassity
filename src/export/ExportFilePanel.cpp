@@ -1,4 +1,6 @@
 #include "ExportFilePanel.h"
+#include "Prefs.h"
+#include <wx/checkbox.h>
 
 #include <numeric>
 #include <wx/stattext.h>
@@ -131,18 +133,19 @@ END_EVENT_TABLE()
 ExportFilePanel::ExportFilePanel(AudacityProject& project,
                                        bool monoStereoMode,
                                        wxWindow* parent,
-                                       wxWindowID winid)
+                                       wxWindowID winid,
+                                       const TranslatableStrings &exportMacros)
    : wxPanelWrapper(parent, winid)
    , mMonoStereoMode(monoStereoMode)
    , mProject(project)
 {
    ShuttleGui S(this, eIsCreating);
-   PopulateOrExchange(S);
+   PopulateOrExchange(S, exportMacros);
 }
 
 ExportFilePanel::~ExportFilePanel() = default;
 
-void ExportFilePanel::PopulateOrExchange(ShuttleGui& S)
+void ExportFilePanel::PopulateOrExchange(ShuttleGui& S, const TranslatableStrings &exportMacros)
 {
    TranslatableStrings formats;
    if(S.GetMode() == eIsCreating)
@@ -212,6 +215,43 @@ void ExportFilePanel::PopulateOrExchange(ShuttleGui& S)
             mRates = S.Id(SampleRateID).AddChoice({}, {});
          }
          S.EndHorizontalLay();
+
+         if (!exportMacros.empty()) {
+            S.AddPrompt(XO("Export Macro"));
+            S.StartHorizontalLay(wxALIGN_LEFT);
+            {
+               constexpr auto enabledKey = wxT("/ExportAudioDialog/UseMacro");
+               constexpr auto nameKey = wxT("/ExportAudioDialog/MacroName");
+
+               mUseExportMacro = S.AddCheckBox({}, false);
+               mUseExportMacro->SetName(XO("Enable Export Macro").Translation());
+               mExportMacro = S.AddChoice({}, exportMacros, 0);
+               mExportMacro->SetName(XO("Export Macro").Translation());
+               mExportMacro->SetMinSize(wxSize(FromDIP(175), -1));
+
+               const auto previous = gPrefs->Read(nameKey, wxString{});
+               const auto selection = mExportMacro->FindString(previous, true);
+               if (selection != wxNOT_FOUND)
+                  mExportMacro->SetSelection(selection);
+               const bool enabled = selection != wxNOT_FOUND &&
+                  gPrefs->Read(enabledKey, false);
+               mUseExportMacro->SetValue(enabled);
+               mExportMacro->Enable(enabled);
+
+               mUseExportMacro->Bind(wxEVT_CHECKBOX, [this, enabledKey, nameKey](wxCommandEvent &event) {
+                  const bool enabled = event.IsChecked();
+                  mExportMacro->Enable(enabled);
+                  gPrefs->Write(enabledKey, enabled);
+                  gPrefs->Write(nameKey, mExportMacro->GetStringSelection());
+                  gPrefs->Flush();
+               });
+               mExportMacro->Bind(wxEVT_CHOICE, [this, nameKey](wxCommandEvent &) {
+                  gPrefs->Write(nameKey, mExportMacro->GetStringSelection());
+                  gPrefs->Flush();
+               });
+            }
+            S.EndHorizontalLay();
+         }
       }
       S.EndTwoColumn();
       
@@ -334,6 +374,12 @@ const ExportPlugin* ExportFilePanel::GetPlugin() const
 int ExportFilePanel::GetFormat() const
 {
    return mSelectedFormatIndex;
+}
+
+int ExportFilePanel::GetExportMacroSelection() const
+{
+   return mUseExportMacro && mUseExportMacro->GetValue()
+      ? mExportMacro->GetSelection() : wxNOT_FOUND;
 }
 
 int ExportFilePanel::GetSampleRate() const
