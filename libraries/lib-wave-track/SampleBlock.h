@@ -36,6 +36,9 @@ struct ExternalAudioSource
    wxString path;
    long long bytes{};
    long long modified{};
+   long long frames{};
+   int sampleRate{};
+   int channels{};
 
    bool operator==(const ExternalAudioSource &other) const
    {
