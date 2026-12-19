@@ -29,6 +29,8 @@ public:
    static ArrayOf<Biquad> CalcWeightingFilter(double fs);
    void ProcessSampleFromChannel(float x_in, size_t channel) const;
    void NextSample();
+   // Advance over excluded silence after the weighting filters and window settle.
+   void SkipSettledSilence(size_t count);
    double IntegrativeLoudness();
    inline double IntegrativeLoudnessToLUFS(double loudness)
       { return 10 * log10(loudness); }

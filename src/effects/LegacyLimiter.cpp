@@ -9,6 +9,7 @@
 #include "StatelessPerTrackEffect.h"
 #include "../widgets/valnum.h"
 
+#include <numeric>
 #include <optional>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
@@ -281,3 +282,16 @@ std::unique_ptr<EffectEditor> EffectLegacyLimiter::MakeEditor(ShuttleGui &gui,
 }
 
 } // namespace
+
+std::size_t LegacyLimiter::PreviewSilencePeriod(const EffectSettings &settings, double rate)
+{
+   const auto *limiter = settings.cast<LimiterSettings>();
+   if (!limiter)
+      return 0;
+   const auto shape = limiter->GetShape(rate);
+   switch (shape.mode) {
+   case Mode::SoftLimit: return std::lcm(shape.hardHop, shape.softHop);
+   case Mode::HardLimit: return shape.hardHop;
+   default: return 1;
+   }
+}

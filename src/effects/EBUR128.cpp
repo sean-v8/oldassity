@@ -9,6 +9,7 @@ Max Maisel
 ***********************************************************************/
 
 #include "EBUR128.h"
+#include <algorithm>
 #include <cstring>
 
 EBUR128::EBUR128(double rate, size_t channels)
@@ -110,6 +111,18 @@ void EBUR128::NextSample()
    if(mBlockRingPos == mBlockSize)
       mBlockRingPos = 0;
    ++mSampleCount;
+}
+
+void EBUR128::SkipSettledSilence(size_t count)
+{
+   mBlockRingPos = (mBlockRingPos + count % mBlockSize) % mBlockSize;
+   mBlockRingSize = mBlockSize;
+   mSampleCount += count;
+   std::fill_n(mBlockRingBuffer.get(), mBlockSize, 0.0);
+   for (size_t channel = 0; channel < mChannelCount; ++channel) {
+      mWeightingFilter[channel][0].Reset();
+      mWeightingFilter[channel][1].Reset();
+   }
 }
 
 double EBUR128::IntegrativeLoudness()
