@@ -13,6 +13,7 @@ Paul Licameli split from AudacityProject.h
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "ClientData.h" // to inherit
@@ -138,6 +139,8 @@ private:
    bool DoSave(const FilePath & fileName, bool fromSaveAs);
 
    AudacityProject &mProject;
+   // An engaged but empty path means audio was imported from multiple folders.
+   std::optional<FilePath> mFirstSaveImportDirectory;
 
    std::shared_ptr<TrackList> mLastSavedTracks;
    
