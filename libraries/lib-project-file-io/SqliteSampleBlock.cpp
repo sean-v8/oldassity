@@ -71,6 +71,21 @@ bool IsSupportedLinkedAudio(const SF_INFO &info)
       && info.samplerate > 0 && info.seekable;
 }
 
+// Keep an absolute fallback for a project saved into a different folder.
+FilePath PortableLinkedPath(const FilePath &path, const FilePath &projectPath)
+{
+   const auto directory = wxFileName{projectPath}.GetPath();
+   wxFileName relative{path};
+   if (directory.empty() || !relative.MakeRelativeTo(directory) ||
+       relative.IsAbsolute())
+      return {};
+   for (const auto &part : relative.GetDirs())
+      if (part == wxT(".."))
+         return {};
+   const auto result = relative.GetFullPath();
+   return result.Contains(wxT("\n")) ? FilePath{} : result;
+}
+
 bool SourceMatches(const WavReference &ref)
 {
    const wxFileName name{ref.path};
@@ -1332,6 +1347,27 @@ void SqliteSampleBlock::Load(SampleBlockID sbid)
       const std::string path{std::istreambuf_iterator<char>{fields},
          std::istreambuf_iterator<char>{}};
       ref.path = wxString::FromUTF8(path.data(), path.size());
+      if (ref.path.StartsWith(wxT("@relative:"))) {
+         const auto newline = ref.path.Find(wxT('\n'));
+         if (newline == wxNOT_FOUND)
+            THROW_INCONSISTENCY_EXCEPTION;
+         const auto fallback = ref.path.Mid(newline + 1);
+         if (!wxFileName{fallback}.IsAbsolute())
+            THROW_INCONSISTENCY_EXCEPTION;
+         wxFileName local{ref.path.Mid(10, newline - 10)};
+         const auto directory = wxFileName{
+            ProjectFileIO::Get(mpFactory->mProject).GetFileName()}.GetPath();
+         ref.path = fallback;
+         if (!directory.empty() && !local.IsAbsolute() &&
+             local.MakeAbsolute(directory) &&
+             !PortableLinkedPath(local.GetFullPath(),
+                ProjectFileIO::Get(mpFactory->mProject).GetFileName()).empty()) {
+            auto candidate = ref;
+            candidate.path = local.GetFullPath();
+            if (SourceMatches(candidate))
+               ref.path = std::move(candidate.path);
+         }
+      }
       if (!wxFileName{ref.path}.IsAbsolute())
          THROW_INCONSISTENCY_EXCEPTION;
       mWavSource = mpFactory->GetWavSource(ref);
@@ -1361,9 +1397,14 @@ void SqliteSampleBlock::Commit(Sizes sizes)
    int samplesResult;
    if (mWav) {
       const auto &ref = *mWav;
+      const auto &projectFile = ProjectFileIO::Get(mpFactory->mProject);
+      const auto relative = projectFile.IsTemporary() ? FilePath{} :
+         PortableLinkedPath(ref.path, projectFile.GetFileName());
+      const auto path = relative.empty() ? ref.path :
+         wxT("@relative:") + relative + wxT("\n") + ref.path;
       const wxString descriptor = wxString::Format("%lld %lld %lld %u %llu\n",
          ref.bytes, ref.modified, ref.start, ref.channel,
-         static_cast<unsigned long long>(mSampleCount)) + ref.path;
+         static_cast<unsigned long long>(mSampleCount)) + path;
       const auto description = descriptor.utf8_str();
       samplesResult = sqlite3_bind_text(stmt, 7, description.data(),
          description.length(), SQLITE_TRANSIENT);
