@@ -6,6 +6,8 @@
 
 #include <functional>
 #include <optional>
+#include <utility>
+#include <vector>
 
 class AudacityProject;
 
@@ -13,6 +15,25 @@ class AudacityProject;
 // The callback returns false to cancel before the tracks enter the project.
 PROJECT_FILE_IO_API TrackListHolder ImportLinkedWav(AudacityProject &project,
    const FilePath &path, std::optional<double> peakTargetDb,
+   const std::function<bool(double)> &progress);
+
+struct LinkedAudioClipPlacement
+{
+   FilePath path;
+   // Empty places the clip immediately after the previous one.
+   std::optional<double> start;
+};
+
+PROJECT_FILE_IO_API TrackListHolder ImportLinkedAudioClips(AudacityProject &project,
+   const std::vector<LinkedAudioClipPlacement> &files, std::optional<double> peakTargetDb,
+   const std::function<bool(double)> &progress);
+
+PROJECT_FILE_IO_API FilePaths GetLinkedAudioPaths(const AudacityProject &project);
+
+// On success installs replacements together. On cancellation or an invalid
+// replacement leaves the original clips in place. Caller records undo history.
+PROJECT_FILE_IO_API bool RelinkAudioSources(AudacityProject &project,
+   const std::vector<std::pair<FilePath, FilePath>> &replacements,
    const std::function<bool(double)> &progress);
 
 #endif

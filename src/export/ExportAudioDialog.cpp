@@ -21,6 +21,11 @@
 #include "EffectAutomationParameters.h"
 #include "Effect.h"
 #include "ExportPluginHelpers.h"
+#include "AudacityException.h"
+#include "LinkedWav.h"
+#include "ProjectHistory.h"
+#include "ProjectTimeSignature.h"
+#include "../ProjectWindow.h"
 #include "PluginManager.h"
 #include "ProjectFileIO.h"
 #include "ProjectRate.h"
@@ -276,6 +281,7 @@ void ExportAudioDialog::PopulateOrExchange(ShuttleGui& S)
             mProject, false, this, ExportFilePanelID, choices);
          S.Id(ExportFilePanelID).AddWindow(mExportOptionsPanel, wxEXPAND);
       }
+      mReimportReference = S.AddCheckBox(XO("Re-import as reference"), false);
 
       S.StartPanel();
       {
@@ -618,6 +624,18 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
       return;
    }
    
+   const bool reimport = mReimportReference->GetValue();
+   if (reimport) {
+      const auto extension = wxFileName(mExportOptionsPanel->GetFullName()).GetExt().Lower();
+      if ((extension != "wav" && extension != "rf64" && extension != "w64" && extension != "flac") ||
+          (mRangeSplit->GetValue() && !mSplitByLabels->GetValue()) ||
+          (!mRangeSplit->GetValue() && mExportOptionsPanel->GetChannels() == 0)) {
+         AudacityMessageBox(XO("Re-import as reference requires a mono or stereo WAV or FLAC mix, with optional splitting by labels."),
+            XO("Export Audio"), wxOK | wxCENTRE, this);
+         return;
+      }
+   }
+   std::vector<LinkedAudioClipPlacement> referenceFiles;
    auto result = ExportResult::Error;
    const auto macroIndex = mExportOptionsPanel->GetExportMacroSelection();
    const auto macroName = macroIndex >= 0 ? mExportMacroNames[macroIndex] : wxString{};
@@ -658,7 +676,7 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
                return;
          }
          result = DoExportSplitByLabels(*selectedPlugin, selectedFormat, parameters,
-            exportedFiles, scratch ? &scratch->Project() : nullptr);
+            exportedFiles, scratch ? &scratch->Project() : nullptr, referenceFiles);
       }
       else if(mSplitByTracks->GetValue())
          result = DoExportSplitByTracks(*selectedPlugin, selectedFormat, parameters, exportedFiles);
@@ -781,8 +799,33 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
       {
          result = ExportProgressUI::Show(builder.Build(scratch ? scratch->Project() : mProject));
       });
+      if (result == ExportResult::Success && reimport)
+         referenceFiles.push_back({filename.GetFullPath(), t0});
    }
    
+   if (result == ExportResult::Success && reimport && !referenceFiles.empty()) {
+      // Release the export macro's scratch database before linking the files.
+      scratch.reset();
+      GuardedCall([&] {
+         std::stable_sort(referenceFiles.begin(), referenceFiles.end(),
+            [](const auto &a, const auto &b) { return a.start < b.start; });
+         auto progress = BasicUI::MakeProgress(XO("Export Reference"),
+            XO("Linking exported audio"), BasicUI::ProgressShowCancel);
+         auto imported = ImportLinkedAudioClips(mProject, referenceFiles, {}, [&](double fraction) {
+            return progress->Poll(fraction, 1.0) == BasicUI::ProgressResult::Success;
+         });
+         if (!imported)
+            return;
+         auto *track = *imported->Any<WaveTrack>().begin();
+         track->SetName(XO("Export Reference").Translation());
+         track->SetMute(true);
+         track->OnProjectTempoChange(ProjectTimeSignature::Get(mProject).GetTempo());
+         TrackList::Get(mProject).Append(std::move(*imported));
+         ProjectHistory::Get(mProject).PushState(XO("Added exported audio reference"), XO("Export Reference"));
+         ProjectWindow::Get(mProject).RedrawProject();
+      });
+   }
+
    if (result == ExportResult::Success || result == ExportResult::Stopped ||
        result == ExportResult::Cancelled)
    {
@@ -1051,9 +1094,11 @@ ExportResult ExportAudioDialog::DoExportSplitByLabels(const ExportPlugin& plugin
                                                       int formatIndex,
                                                       const ExportProcessor::Parameters& parameters,
                                                       FilePaths& exporterFiles,
-                                                      AudacityProject *processedProject)
+                                                      AudacityProject *processedProject,
+                                                      std::vector<LinkedAudioClipPlacement> &referenceFiles)
 {
    auto ok = ExportResult::Success;   // did it work?
+   bool allComplete = true;
    /* Go round again and do the exporting (so this run is slow but
     * non-interactive) */
    for(auto& activeSetting : mExportSettings)
@@ -1067,8 +1112,13 @@ ExportResult ExportAudioDialog::DoExportSplitByLabels(const ExportPlugin& plugin
       ok = DoExport(plugin, formatIndex, parameters, activeSetting.filename, activeSetting.channels,
          activeSetting.t0, activeSetting.t1, false, activeSetting.tags, exporterFiles,
          processedProject);
-      
+
+      if (allComplete && ok == ExportResult::Success && mReimportReference->GetValue())
+         referenceFiles.push_back({exporterFiles.back(), activeSetting.t0});
       if (ok == ExportResult::Stopped) {
+         referenceFiles.clear();
+         // Continue exporting if requested, but there is no full reference.
+         allComplete = false;
          AudacityMessageDialog dlgMessage(
             nullptr,
             XO("Continue to export remaining files?"),
