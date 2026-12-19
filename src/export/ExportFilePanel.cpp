@@ -216,50 +216,55 @@ void ExportFilePanel::PopulateOrExchange(ShuttleGui& S, const TranslatableString
          }
          S.EndHorizontalLay();
 
-         if (!exportMacros.empty()) {
-            S.AddPrompt(XO("Export Macro"));
-            S.StartHorizontalLay(wxALIGN_LEFT);
-            {
-               constexpr auto enabledKey = wxT("/ExportAudioDialog/UseMacro");
-               constexpr auto nameKey = wxT("/ExportAudioDialog/MacroName");
-
-               mUseExportMacro = S.AddCheckBox({}, false);
-               mUseExportMacro->SetName(XO("Enable Export Macro").Translation());
-               mExportMacro = S.AddChoice({}, exportMacros, 0);
-               mExportMacro->SetName(XO("Export Macro").Translation());
-               mExportMacro->SetMinSize(wxSize(FromDIP(175), -1));
-
-               const auto previous = gPrefs->Read(nameKey, wxString{});
-               const auto selection = mExportMacro->FindString(previous, true);
-               if (selection != wxNOT_FOUND)
-                  mExportMacro->SetSelection(selection);
-               const bool enabled = selection != wxNOT_FOUND &&
-                  gPrefs->Read(enabledKey, false);
-               mUseExportMacro->SetValue(enabled);
-               mExportMacro->Enable(enabled);
-
-               mUseExportMacro->Bind(wxEVT_CHECKBOX, [this, enabledKey, nameKey](wxCommandEvent &event) {
-                  const bool enabled = event.IsChecked();
-                  mExportMacro->Enable(enabled);
-                  gPrefs->Write(enabledKey, enabled);
-                  gPrefs->Write(nameKey, mExportMacro->GetStringSelection());
-                  gPrefs->Flush();
-               });
-               mExportMacro->Bind(wxEVT_CHOICE, [this, nameKey](wxCommandEvent &) {
-                  gPrefs->Write(nameKey, mExportMacro->GetStringSelection());
-                  gPrefs->Flush();
-               });
-            }
-            S.EndHorizontalLay();
-         }
       }
       S.EndTwoColumn();
-      
+
       mAudioOptionsPanel = S.StartPanel();
-      {
-         
-      }
       S.EndPanel();
+
+      if (!exportMacros.empty()) {
+         // Match the format options panel's inset and choice sizing.
+         S.StartPanel();
+         S.SetBorder(5);
+         S.StartMultiColumn(2, wxALIGN_LEFT);
+         {
+            constexpr auto enabledKey = wxT("/ExportAudioDialog/UseMacro");
+            constexpr auto nameKey = wxT("/ExportAudioDialog/MacroName");
+
+            S.StartHorizontalLay(wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL, 0);
+            {
+               S.GetSizer()->SetMinSize({150, -1});
+               S.GetSizer()->AddStretchSpacer();
+               mUseExportMacro = S.AddCheckBox(XO("Export Macro"), false);
+            }
+            S.EndHorizontalLay();
+            mExportMacro = S.AddChoice({}, exportMacros, 0);
+            mExportMacro->SetName(XO("Export Macro").Translation());
+
+            const auto previous = gPrefs->Read(nameKey, wxString{});
+            const auto selection = mExportMacro->FindString(previous, true);
+            if (selection != wxNOT_FOUND)
+               mExportMacro->SetSelection(selection);
+            const bool enabled = selection != wxNOT_FOUND &&
+               gPrefs->Read(enabledKey, false);
+            mUseExportMacro->SetValue(enabled);
+            mExportMacro->Enable(enabled);
+
+            mUseExportMacro->Bind(wxEVT_CHECKBOX, [this, enabledKey, nameKey](wxCommandEvent &event) {
+               const bool enabled = event.IsChecked();
+               mExportMacro->Enable(enabled);
+               gPrefs->Write(enabledKey, enabled);
+               gPrefs->Write(nameKey, mExportMacro->GetStringSelection());
+               gPrefs->Flush();
+            });
+            mExportMacro->Bind(wxEVT_CHOICE, [this, nameKey](wxCommandEvent &) {
+               gPrefs->Write(nameKey, mExportMacro->GetStringSelection());
+               gPrefs->Flush();
+            });
+         }
+         S.EndMultiColumn();
+         S.EndPanel();
+      }
    }
    S.EndStatic();
 }
