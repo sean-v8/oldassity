@@ -32,13 +32,20 @@ explicitly code all three.
 
 #include "SelectCommand.h"
 
+#include <algorithm>
+#include <cmath>
 #include <float.h>
+#include <utility>
+#include <vector>
 
 #include "CommandDispatch.h"
 #include "CommandManager.h"
 #include "../CommonCommandFlags.h"
 #include "EffectOutputTracks.h"
+#include "../effects/EffectManager.h"
+#include "../effects/EffectUI.h"
 #include "LoadCommands.h"
+#include "MemoryX.h"
 #include "../ProjectSelectionManager.h"
 #include "../TrackPanel.h"
 #include "SettingsVisitor.h"
@@ -46,8 +53,105 @@ explicitly code all three.
 #include "Track.h"
 #include "Effect.h"
 #include "ViewInfo.h"
+#include "WaveClip.h"
+#include "WaveTrack.h"
 #include "CommandContext.h"
 
+
+namespace {
+
+class FadeSelectedClipsCommand final : public AudacityCommand
+{
+public:
+   static const ComponentInterfaceSymbol Symbol;
+
+   ComponentInterfaceSymbol GetSymbol() const override { return Symbol; }
+
+   TranslatableString GetDescription() const override
+   {
+      return XO("Fades both ends of every clip on one selected audio track.");
+   }
+
+   bool VisitSettings(SettingsVisitor &visitor) override
+   {
+      visitor.Define(mSeconds, wxT("Seconds"), 0.5, 0.001, 60.0);
+      return true;
+   }
+
+   bool VisitSettings(ConstSettingsVisitor &visitor) override
+   {
+      visitor.Define(mSeconds, wxT("Seconds"), 0.5, 0.001, 60.0);
+      return true;
+   }
+
+   void PopulateOrExchange(ShuttleGui &gui) override
+   {
+      gui.TieTextBox(XXO("Fade length (seconds)"), mSeconds, 10);
+   }
+
+   bool Apply(const CommandContext &context) override
+   {
+      // Macro execution supplies the undo state and rolls back on failure.
+      if (!IsBatchProcessing() || !std::isfinite(mSeconds) ||
+          mSeconds < 0.001 || mSeconds > 60.0)
+         return false;
+
+      auto &project = context.project;
+      const auto tracks = TrackList::Get(project).Selected<const WaveTrack>();
+      auto it = tracks.begin();
+      if (it == tracks.end()) {
+         MessageBox(XO("Select one audio track before running this macro."));
+         return false;
+      }
+      const auto *track = *it;
+      if (++it != tracks.end()) {
+         MessageBox(XO("Select one audio track before running this macro."));
+         return false;
+      }
+
+      // Each effect can replace the track, so retain times instead of clip pointers.
+      std::vector<std::pair<double, double>> bounds;
+      for (const auto *clip : track->SortedClipArray())
+         bounds.emplace_back(clip->GetPlayStartTime(), clip->GetPlayEndTime());
+
+      auto &manager = EffectManager::Get();
+      const auto fadeIn = manager.GetEffectByIdentifier(wxT("FadeIn"));
+      const auto fadeOut = manager.GetEffectByIdentifier(wxT("FadeOut"));
+      if (fadeIn.empty() || fadeOut.empty())
+         return false;
+
+      auto &selection = ViewInfo::Get(project).selectedRegion;
+      const auto previousStart = selection.t0();
+      const auto previousEnd = selection.t1();
+      const auto restore = finally([&] {
+         selection.setTimes(previousStart, previousEnd);
+      });
+      constexpr unsigned flags = EffectManager::kConfigured |
+         EffectManager::kSkipState | EffectManager::kDontRepeatLast;
+      for (const auto &[start, end] : bounds) {
+         if (end <= start)
+            continue;
+         const auto midpoint = start + (end - start) / 2.0;
+         selection.setTimes(start, std::min(start + mSeconds, midpoint));
+         if (!EffectUI::DoEffect(fadeIn, context, flags))
+            return false;
+         selection.setTimes(std::max(end - mSeconds, midpoint), end);
+         if (!EffectUI::DoEffect(fadeOut, context, flags))
+            return false;
+      }
+      return true;
+   }
+
+private:
+   double mSeconds{ 0.5 };
+};
+
+const ComponentInterfaceSymbol FadeSelectedClipsCommand::Symbol
+{ XO("Fade Selected Clips") };
+
+BuiltinCommandsModule::Registration<FadeSelectedClipsCommand> fadeSelectedClips;
+
+} // namespace
 
 const ComponentInterfaceSymbol SelectTimeCommand::Symbol
 { XO("Select Time") };
