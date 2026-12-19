@@ -420,7 +420,25 @@ std::unique_ptr<Sequence> Sequence::Copy( const SampleBlockFactoryPtr &pFactory,
    const auto format = mSampleFormats.Stored();
    SampleBuffer buffer(bufferSize, format);
 
-   int blocklen;
+   const auto appendPartial = [&](int index, sampleCount start, size_t length) {
+      const auto &block = mBlock[index];
+      if (!pUseFactory) {
+         if (auto slice = block.sb->SliceLinked((start - block.start).as_size_t(), length)) {
+            AppendBlock(nullptr, format, dest->mBlock, dest->mNumSamples, SeqBlock(slice, 0));
+            return;
+         }
+      }
+      ensureSampleBufferSize(buffer, format, bufferSize, length);
+      Get(index, buffer.ptr(), format, start, length, true);
+      if (!dest->mBlock.empty() && !dest->mBlock.back().sb->GetExternalAudioPath().empty()) {
+         const auto part = pFactory->Create(buffer.ptr(), length, format);
+         AppendBlock(nullptr, format, dest->mBlock, dest->mNumSamples, SeqBlock(part, 0));
+      }
+      else {
+         dest->Append(buffer.ptr(), format, length, 1, mSampleFormats.Effective());
+         dest->Flush();
+      }
+   };
 
    // Do any initial partial block
 
@@ -428,15 +446,10 @@ std::unique_ptr<Sequence> Sequence::Copy( const SampleBlockFactoryPtr &pFactory,
    if (s0 != block0.start) {
       const auto &sb = block0.sb;
       // Nonnegative result is length of block0 or less:
-      blocklen =
-         ( std::min(s1, block0.start + sb->GetSampleCount()) - s0 ).as_size_t();
-      wxASSERT(blocklen <= (int)mMaxSamples); // Vaughan, 2012-02-29
-      ensureSampleBufferSize(buffer, format, bufferSize, blocklen);
-      Get(b0, buffer.ptr(), format, s0, blocklen, true);
-
-      dest->Append(
-         buffer.ptr(), format, blocklen, 1, mSampleFormats.Effective());
-      dest->Flush();
+      const auto blocklen =
+         (std::min(s1, block0.start + sb->GetSampleCount()) - s0).as_size_t();
+      wxASSERT(blocklen <= mMaxSamples);
+      appendPartial(b0, s0, blocklen);
    }
    else
       --b0;
@@ -453,15 +466,10 @@ std::unique_ptr<Sequence> Sequence::Copy( const SampleBlockFactoryPtr &pFactory,
       const SeqBlock &block = mBlock[b1];
       const auto &sb = block.sb;
       // s1 is within block:
-      blocklen = (s1 - block.start).as_size_t();
-      wxASSERT(blocklen <= (int)mMaxSamples); // Vaughan, 2012-02-29
-      if (blocklen < (int)sb->GetSampleCount()) {
-         ensureSampleBufferSize(buffer, format, bufferSize, blocklen);
-         Get(b1, buffer.ptr(), format, block.start, blocklen, true);
-         dest->Append(
-            buffer.ptr(), format, blocklen, 1, mSampleFormats.Effective());
-         dest->Flush();
-      }
+      const auto blocklen = (s1 - block.start).as_size_t();
+      wxASSERT(blocklen <= mMaxSamples);
+      if (blocklen < sb->GetSampleCount())
+         appendPartial(b1, block.start, blocklen);
       else
          // Special case of a whole block
          AppendBlock(pUseFactory, format,
@@ -570,6 +578,25 @@ void Sequence::Paste(sampleCount s, const Sequence *src)
    const int b = (s == mNumSamples) ? mBlock.size() - 1 : FindBlock(s);
    wxASSERT((b >= 0) && (b < (int)numBlocks));
    SeqBlock *const pBlock = &mBlock[b];
+   const auto linked = [](const SeqBlock &block) { return !block.sb->GetExternalAudioPath().empty(); };
+   if (linked(*pBlock) ||
+       (!pUseFactory && std::any_of(srcBlock.begin(), srcBlock.end(), linked))) {
+      // Coalescing a linked block with edited PCM would store the whole
+      // block. Keep the parts separate when one of them can stay linked.
+      auto before = Copy(mpFactory, 0, s);
+      auto after = Copy(mpFactory, s, mNumSamples);
+      auto &replacement = before->mBlock;
+      replacement.reserve(replacement.size() + srcNumBlocks + after->mBlock.size());
+      auto samples = before->mNumSamples;
+      for (const auto &block : srcBlock)
+         AppendBlock(pUseFactory, format, replacement, samples, block);
+      for (const auto &block : after->mBlock)
+         AppendBlock(nullptr, format, replacement, samples, block);
+      CommitChangesIfConsistent(replacement, samples, wxT("Paste with linked audio"));
+      mSampleFormats.UpdateEffective(src->mSampleFormats.Effective());
+      return;
+   }
+
    const auto length = pBlock->sb->GetSampleCount();
    const auto largerBlockLen = addedLen + length;
    // PRL: when insertion point is the first sample of a block,
@@ -1291,7 +1318,26 @@ void Sequence::SetSamples(constSamplePtr buffer, sampleFormat format,
       // we copy the old block entirely into memory, dereference it,
       // make the change, and then write the NEW block to disk.
 
-      if ( bstart > 0 || blen < fileLength ) {
+      if (blen > 0 && (bstart > 0 || blen < fileLength) &&
+          !block.sb->GetExternalAudioPath().empty()) {
+         const auto original = block.sb;
+         auto position = block.start;
+         auto appendPart = [&](SampleBlockPtr part) {
+            if (!part)
+               THROW_INCONSISTENCY_EXCEPTION;
+            newBlock.emplace_back(part, position);
+            position += part->GetSampleCount();
+         };
+         newBlock.pop_back();
+         if (bstart)
+            appendPart(original->SliceLinked(0, bstart));
+         appendPart(useBuffer ? factory.Create(useBuffer, blen, dstFormat)
+                              : factory.CreateSilent(blen, dstFormat));
+         const auto suffix = bstart + blen;
+         if (suffix < fileLength)
+            appendPart(original->SliceLinked(suffix, fileLength - suffix));
+      }
+      else if ( bstart > 0 || blen < fileLength ) {
          // First or last block is only partially overwritten
          Read(scratch.ptr(), dstFormat, block, 0, fileLength, true);
 
@@ -1605,6 +1651,19 @@ void Sequence::Delete(sampleCount start, sampleCount len)
 
    const auto format = mSampleFormats.Stored();
    auto sampleSize = SAMPLE_SIZE(format);
+   const auto linked = [&](unsigned int block) {
+      return !mBlock[block].sb->GetExternalAudioPath().empty();
+   };
+   if (linked(b0) || linked(b1) || (b0 > 0 && linked(b0 - 1)) ||
+       (b1 + 1 < numBlocks && linked(b1 + 1))) {
+      auto before = Copy(mpFactory, 0, start);
+      auto after = Copy(mpFactory, start + len, mNumSamples);
+      auto samples = before->mNumSamples;
+      for (const auto &block : after->mBlock)
+         AppendBlock(nullptr, format, before->mBlock, samples, block);
+      CommitChangesIfConsistent(before->mBlock, samples, wxT("Delete with linked audio"));
+      return;
+   }
 
    SeqBlock *pBlock;
    decltype(pBlock->sb->GetSampleCount()) length;
