@@ -268,13 +268,13 @@ void ExportAudioDialog::PopulateOrExchange(ShuttleGui& S)
    {
       if(S.GetMode() == eIsCreating)
       {
-         mExportOptionsPanel = safenew ExportFilePanel(mProject, false, this, ExportFilePanelID);
-         S.Id(ExportFilePanelID).AddWindow(mExportOptionsPanel, wxEXPAND);
          mExportMacroNames = MacroCommands::GetNames();
-         TranslatableStrings choices{XO("None")};
+         TranslatableStrings choices;
          for (const auto &name : mExportMacroNames)
             choices.push_back(Verbatim(name));
-         mExportMacro = S.AddChoice(XO("Export Macro"), choices, 0);
+         mExportOptionsPanel = safenew ExportFilePanel(
+            mProject, false, this, ExportFilePanelID, choices);
+         S.Id(ExportFilePanelID).AddWindow(mExportOptionsPanel, wxEXPAND);
       }
 
       S.StartPanel();
@@ -619,8 +619,8 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
    }
    
    auto result = ExportResult::Error;
-   const auto macroIndex = mExportMacro->GetSelection();
-   const auto macroName = macroIndex > 0 ? mExportMacroNames[macroIndex - 1] : wxString{};
+   const auto macroIndex = mExportOptionsPanel->GetExportMacroSelection();
+   const auto macroName = macroIndex >= 0 ? mExportMacroNames[macroIndex] : wxString{};
    if (!macroName.empty() &&
        ((mRangeSplit->GetValue() && !mSplitByLabels->GetValue()) ||
         (!mRangeSplit->GetValue() && mExportOptionsPanel->GetChannels() == 0))) {

@@ -110,7 +110,6 @@ private:
    AudacityProject& mProject;
 
    ExportFilePanel* mExportOptionsPanel{};
-   wxChoice *mExportMacro{};
    wxArrayString mExportMacroNames;
 
    wxWindow* mSplitsPanel{};
