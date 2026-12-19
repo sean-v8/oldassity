@@ -480,6 +480,15 @@ sqlite3_stmt *DBConnection::Prepare(enum StatementID id, const char *sql)
    return stmt;
 }
 
+void DBConnection::TrimWriteJournal()
+{
+   std::lock_guard<std::mutex> guard(mCheckpointWriteMutex);
+   const auto rc = sqlite3_wal_checkpoint_v2(
+      mDB, "main", SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);
+   if (rc != SQLITE_OK)
+      wxLogDebug("Unable to trim the project write journal between macro steps (%d).", rc);
+}
+
 void DBConnection::CheckpointThread(sqlite3 *db, const FilePath &fileName)
 {
    int rc = SQLITE_OK;
@@ -510,6 +519,7 @@ void DBConnection::CheckpointThread(sqlite3 *db, const FilePath &fileName)
       // And kick off the checkpoint. This may not checkpoint ALL frames
       // in the WAL.  They'll be gotten the next time around.
       do {
+         std::lock_guard<std::mutex> guard(mCheckpointWriteMutex);
          rc = giveUp ? SQLITE_OK :
             sqlite3_wal_checkpoint_v2(
                db, nullptr, SQLITE_CHECKPOINT_PASSIVE, nullptr, nullptr);

@@ -675,6 +675,12 @@ void MacrosWindow::PopulateOrExchange(ShuttleGui & S)
             S.EndVerticalLay();
          }
          S.EndHorizontalLay();
+         mReuseDiskSpace = S.AddCheckBox(XO("Reuse disk space between steps"), false);
+         mReuseDiskSpace->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &event) {
+            mMacroCommands.SetReuseDiskSpace(event.IsChecked());
+            mChanged = true;
+            mSave->Enable();
+         });
       }
       S.EndStatic();
    }
@@ -789,6 +795,7 @@ void MacrosWindow::UpdateDisplay( bool bExpanded )
    // inappropriately, we need to crash rather than (sometimes) silently 
    // succeed.
    mSave = nullptr;
+   mReuseDiskSpace = nullptr;
 
    DestroyChildren();
    SetSizer( nullptr );
@@ -872,6 +879,7 @@ void MacrosWindow::ShowActiveMacro()
    mMacroCommands.ReadMacro(mActiveMacro);
    if( !mbExpanded )
       return;
+   mReuseDiskSpace->SetValue(mMacroCommands.ReuseDiskSpace());
    
    if (mMacroCommands.IsFixed(mActiveMacro)) {
       mRemove->Disable();
@@ -1097,6 +1105,7 @@ void MacrosWindow::OnRename(wxCommandEvent & WXUNUSED(event))
 void MacrosWindow::OnRestore(wxCommandEvent & WXUNUSED(event))
 {
    mMacroCommands.RestoreMacro(mActiveMacro);
+   mReuseDiskSpace->SetValue(mMacroCommands.ReuseDiskSpace());
 
    mChanged = true;
    mSave->Enable( mChanged );

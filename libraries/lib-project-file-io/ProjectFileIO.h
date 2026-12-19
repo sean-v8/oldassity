@@ -110,6 +110,7 @@ public:
 
    bool AutoSave(bool recording = false);
    bool AutoSaveDelete(sqlite3 *db = nullptr);
+   void TrimWriteJournal();
 
    bool OpenProject();
    bool CloseProject();

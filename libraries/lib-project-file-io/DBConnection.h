@@ -53,6 +53,7 @@ public:
 
    int Open(const FilePath fileName);
    bool Close();
+   void TrimWriteJournal();
 
    //! throw and show appropriate message box
    [[noreturn]] void ThrowException(
@@ -114,6 +115,7 @@ private:
    std::thread mCheckpointThread;
    std::condition_variable mCheckpointCondition;
    std::mutex mCheckpointMutex;
+   std::mutex mCheckpointWriteMutex;
    std::atomic_bool mCheckpointStop{ false };
    std::atomic_bool mCheckpointPending{ false };
    std::atomic_bool mCheckpointActive{ false };

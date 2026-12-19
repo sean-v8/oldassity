@@ -20,6 +20,7 @@ processing.  See also MacrosWindow and ApplyMacroDialog.
 
 #include "BatchCommands.h"
 
+#include <optional>
 #include <wx/defs.h>
 #include <wx/datetime.h>
 #include <wx/dir.h>
@@ -29,6 +30,7 @@ processing.  See also MacrosWindow and ApplyMacroDialog.
 
 #include "Project.h"
 #include "ProjectHistory.h"
+#include "ProjectFileIO.h"
 #include "ProjectSettings.h"
 #include "ProjectWindow.h"
 #include "commands/CommandManager.h"
@@ -170,6 +172,10 @@ wxString MacroCommands::ReadMacro(const wxString & macro, wxWindow *parent)
       return wxEmptyString;
    }
 
+   // Older builds ignore this metadata line because it has no command separator.
+   constexpr auto reuseSpaceMarker = wxT("# Oldassity ReuseDiskSpace=1");
+   mReuseDiskSpace = tf.GetLineCount() > 0 && tf[0] == reuseSpaceMarker;
+
    // Load commands from the file
    int lines = tf.GetLineCount();
    if (lines > 0) {
@@ -245,6 +251,9 @@ wxString MacroCommands::WriteMacro(const wxString & macro, wxWindow *parent)
    // Start with a clean slate
    tf.Clear();
 
+   if (mReuseDiskSpace)
+      tf.AddLine(wxT("# Oldassity ReuseDiskSpace=1"));
+
    // Copy over the commands
    int lines = mCommandMacro.size();
    for (int i = 0; i < lines; i++) {
@@ -253,7 +262,8 @@ wxString MacroCommands::WriteMacro(const wxString & macro, wxWindow *parent)
    }
 
    // Write the macro
-   tf.Write();
+   if (!tf.Write())
+      return wxEmptyString;
 
    // Done with the file
    tf.Close();
@@ -618,13 +628,18 @@ bool MacroCommands::ApplyMacro(
 
    AudacityProject *proj = &mProject;
    bool res = false;
+   const bool reuseSpace = mReuseDiskSpace && MacroReentryCount == 1;
+   auto &undo = UndoManager::Get(mProject);
+   auto &history = ProjectHistory::Get(mProject);
+   size_t macroState{};
+   std::optional<UndoState> beforeMacro;
+   TranslatableString longDesc, shortDesc;
 
    // Only perform this group on initial entry.  They should not be done
    // while recursing.
    if (MacroReentryCount == 1) {
       mFileName = filename;
 
-      TranslatableString longDesc, shortDesc;
       wxString name = gPrefs->Read(wxT("/Batch/ActiveMacro"), wxEmptyString);
       if (name.empty()) {
          /* i18n-hint: active verb in past tense */
@@ -642,8 +657,12 @@ bool MacroCommands::ApplyMacro(
       // It also causes any calls to ModifyState (such as by simple
       // view-changing commands) to append changes to this state, not to the
       // previous state in history.  See Bug 2076
-      if (proj) {
-         ProjectHistory::Get(*proj).PushState(longDesc, shortDesc);
+      history.PushState(longDesc, shortDesc);
+      if (reuseSpace) {
+         macroState = undo.GetCurrentState();
+         undo.VisitStates([&](const UndoStackElem &elem) {
+            beforeMacro = elem.state;
+         }, macroState, macroState + 1);
       }
    }
 
@@ -652,8 +671,15 @@ bool MacroCommands::ApplyMacro(
       if (macroReentryCount == 1 && !res && proj) {
          // Be sure that exceptions do not escape this destructor
          GuardedCall([&]{
+            if (beforeMacro && macroState > 0 && macroState <= undo.GetNumStates()) {
+               history.PopState(*beforeMacro, false);
+               undo.SetStateTo(macroState - 1, [](const UndoStackElem &) {});
+               ProjectHistory::AutoSave::Call(*proj);
+               undo.AbandonRedo();
+               ProjectFileIO::Get(*proj).TrimWriteJournal();
+               return;
+            }
             // Macro failed or was cancelled; revert to the previous state
-            auto &history = ProjectHistory::Get(*proj);
             history.RollbackState();
             // The added undo state is now vacuous.  Remove it (Bug 2759)
             auto &undoManager = UndoManager::Get(*proj);
@@ -707,6 +733,23 @@ bool MacroCommands::ApplyMacro(
 
       if (!success || mAbort)
          break;
+
+      if (reuseSpace) {
+         const auto current = undo.GetCurrentState();
+         if (current < macroState || current >= undo.GetNumStates()) {
+            AudacityMessageBox(XO("This macro changed the undo history while reusing disk space."));
+            break;
+         }
+
+         // Publish the new recovery state before releasing audio from the
+         // previous step. Keep only the final macro state in the undo stack.
+         history.ModifyState(true);
+         if (current > macroState)
+            undo.RemoveStates(macroState, current);
+         undo.SetRealtimeSettingsAction({});
+         undo.StopConsolidating();
+         ProjectFileIO::Get(*proj).TrimWriteJournal();
+      }
    }
 
    // Restore message level
@@ -721,8 +764,10 @@ bool MacroCommands::ApplyMacro(
    if (MacroReentryCount == 1) {
       mFileName.Empty();
 
-      if (proj)
-         ProjectHistory::Get(*proj).ModifyState(true);
+      if (reuseSpace)
+         undo.RenameState(static_cast<int>(macroState), longDesc, shortDesc);
+      else
+         history.ModifyState(true);
    }
 
    return true;
@@ -761,6 +806,7 @@ void MacroCommands::DeleteFromMacro(int index)
 
 void MacroCommands::ResetMacro()
 {
+   mReuseDiskSpace = false;
    mCommandMacro.clear();
    mParamsMacro.clear();
 }
