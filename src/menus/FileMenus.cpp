@@ -605,37 +605,63 @@ void OnLocateLinkedAudio(const CommandContext &context)
    if (choose.ShowModal() != wxID_OK || choose.GetSelections().empty())
       return;
 
-   wxFileDialog picker(&parent, _("Choose replacement audio files"), {}, {},
-      _("Linked audio files (*.wav;*.rf64;*.w64;*.flac)|*.wav;*.rf64;*.w64;*.flac|All files|*"),
-      wxFD_OPEN | wxFD_MULTIPLE | wxFD_FILE_MUST_EXIST);
-   if (picker.ShowModal() != wxID_OK)
-      return;
-   wxArrayString paths;
-   picker.GetPaths(paths);
    auto selected = choose.GetSelections();
    std::sort(selected.begin(), selected.end());
-   if (paths.size() != selected.size()) {
-      AudacityMessageBox(XO("Choose one replacement file for each selected linked source."),
-         XO("Locate Linked Audio"));
-      return;
+   const auto directory = wxFileName{ProjectFileIO::Get(project).GetFileName()}.GetPath();
+   std::vector<std::pair<FilePath, FilePath>> replacements;
+   wxArrayString proposed;
+   for (const auto index : selected) {
+      const auto &source = sources[index];
+      const auto sibling = wxFileName{directory, wxFileName{source}.GetFullName()}.GetFullPath();
+      if (directory.empty() || wxFileExists(source) || !wxFileExists(sibling) ||
+          proposed.Index(sibling) != wxNOT_FOUND) {
+         replacements.clear();
+         break;
+      }
+      proposed.Add(sibling);
+      replacements.emplace_back(source, sibling);
    }
 
-   paths.Sort(FileNames::CompareNoCase);
-   std::vector<std::pair<FilePath, FilePath>> replacements;
-   wxString mapping;
-   for (size_t index = 0; index < paths.size(); ++index) {
-      const auto &source = sources[selected[index]];
-      replacements.emplace_back(source, paths[index]);
-      mapping += wxFileName(source).GetFullName() + wxT(" → ") +
-         wxFileName(paths[index]).GetFullName() + wxT("\n");
-   }
-   if (AudacityMessageBox(XO("Use these replacements?\n\n%s").Format(mapping),
+   auto describe = [&] {
+      wxString mapping;
+      for (const auto &[source, replacement] : replacements)
+         mapping += wxFileName(source).GetFullName() + wxT(" → ") +
+            replacement + wxT("\n");
+      return mapping;
+   };
+
+   if (!replacements.empty() &&
+       AudacityMessageBox(XO("Use these audio files beside the project?\n\n%s").Format(describe()),
           XO("Locate Linked Audio"), wxYES_NO | wxNO_DEFAULT, &parent) != wxYES)
-      return;
+      replacements.clear();
+
+   if (replacements.empty()) {
+      wxFileDialog picker(&parent, _("Choose replacement audio files"), directory, {},
+         _("Linked audio files (*.wav;*.rf64;*.w64;*.flac)|*.wav;*.rf64;*.w64;*.flac|All files|*"),
+         wxFD_OPEN | wxFD_MULTIPLE | wxFD_FILE_MUST_EXIST);
+      if (picker.ShowModal() != wxID_OK)
+         return;
+
+      wxArrayString paths;
+      picker.GetPaths(paths);
+      if (paths.size() != selected.size()) {
+         AudacityMessageBox(XO("Choose one replacement file for each selected linked source."),
+            XO("Locate Linked Audio"));
+         return;
+      }
+
+      paths.Sort(FileNames::CompareNoCase);
+      for (size_t index = 0; index < paths.size(); ++index)
+         replacements.emplace_back(sources[selected[index]], paths[index]);
+      if (AudacityMessageBox(XO("Use these replacements?\n\n%s").Format(describe()),
+             XO("Locate Linked Audio"), wxYES_NO | wxNO_DEFAULT, &parent) != wxYES)
+         return;
+   }
 
    GuardedCall([&] {
       auto progress = BasicUI::MakeProgress(XO("Locate Linked Audio"),
-         XO("Checking replacement files"), BasicUI::ProgressShowCancel);
+         XO("Checking replacement files"),
+         BasicUI::ProgressShowCancel | BasicUI::ProgressHideTime);
       if (!RelinkAudioSources(project, replacements, [&](double fraction) {
              return progress->Poll(fraction, 1.0) == BasicUI::ProgressResult::Success;
           }))
