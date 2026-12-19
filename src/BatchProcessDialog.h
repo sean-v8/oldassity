@@ -70,6 +70,8 @@ protected:
    DECLARE_EVENT_TABLE()
 };
 
+class wxCheckBox;
+
 class MacrosWindow final : public ApplyMacroDialog,
                            public PrefsListener
 {
@@ -140,6 +142,7 @@ private:
    wxButton *mImport;
    wxButton *mExport;
    wxButton *mSave;
+   wxCheckBox *mReuseDiskSpace{};
 
    int mSelectedCommand;
    bool mChanged;

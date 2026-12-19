@@ -1878,6 +1878,12 @@ bool ProjectFileIO::AutoSave(bool recording)
    return false;
 }
 
+void ProjectFileIO::TrimWriteJournal()
+{
+   if (auto &connection = CurrConn())
+      connection->TrimWriteJournal();
+}
+
 bool ProjectFileIO::AutoSaveDelete(sqlite3 *db /* = nullptr */)
 {
    int rc;

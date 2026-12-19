@@ -86,6 +86,8 @@ class MacroCommands final {
 
    // These commands do depend on the command list.
    void ResetMacro();
+   bool ReuseDiskSpace() const { return mReuseDiskSpace; }
+   void SetReuseDiskSpace(bool value) { mReuseDiskSpace = value; }
 
    void RestoreMacro(const wxString & name);
    wxString ReadMacro(const wxString & macro, wxWindow *parent = nullptr);
@@ -115,6 +117,7 @@ private:
    CommandIDs mCommandMacro;
    wxArrayString mParamsMacro;
    bool mAbort;
+   bool mReuseDiskSpace{};
    wxString mMessage;
    
    wxString mFileName;
