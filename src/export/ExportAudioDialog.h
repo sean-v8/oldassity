@@ -12,6 +12,7 @@
 
 #include "wxPanelWrapper.h"
 #include "ExportTypes.h"
+#include <wx/arrstr.h>
 #include <wx/filename.h>
 
 #include "ExportPlugin.h"
@@ -88,7 +89,8 @@ private:
    ExportResult DoExportSplitByLabels(const ExportPlugin& plugin,
                                       int formatIndex,
                                       const ExportProcessor::Parameters& parameters,
-                                      FilePaths& exporterFiles);
+                                      FilePaths& exporterFiles,
+                                      AudacityProject *processedProject);
    
    ExportResult DoExportSplitByTracks(const ExportPlugin& plugin,
                                       int formatIndex,
@@ -102,11 +104,14 @@ private:
                          int channels,
                          double t0, double t1, bool selectedOnly,
                          const Tags& tags,
-                         FilePaths& exportedFiles);
+                         FilePaths& exportedFiles,
+                         AudacityProject *processedProject = nullptr);
    
    AudacityProject& mProject;
 
    ExportFilePanel* mExportOptionsPanel{};
+   wxChoice *mExportMacro{};
+   wxArrayString mExportMacroNames;
 
    wxWindow* mSplitsPanel{};
    wxCheckBox* mIncludeAudioBeforeFirstLabel{};

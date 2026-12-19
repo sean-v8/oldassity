@@ -12,7 +12,18 @@
 
 #include "ExportAudioDialog.h"
 
+#include <cmath>
 #include <numeric>
+
+#include "../BatchCommands.h"
+#include "../effects/EffectManager.h"
+#include "BasicUI.h"
+#include "EffectAutomationParameters.h"
+#include "Effect.h"
+#include "ExportPluginHelpers.h"
+#include "PluginManager.h"
+#include "ProjectFileIO.h"
+#include "ProjectRate.h"
 
 #include "Export.h"
 #include "ExportUtils.h"
@@ -27,6 +38,7 @@
 
 #include <wx/log.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/textctrl.h>
 #include <wx/button.h>
 #include <wx/radiobut.h>
@@ -258,6 +270,11 @@ void ExportAudioDialog::PopulateOrExchange(ShuttleGui& S)
       {
          mExportOptionsPanel = safenew ExportFilePanel(mProject, false, this, ExportFilePanelID);
          S.Id(ExportFilePanelID).AddWindow(mExportOptionsPanel, wxEXPAND);
+         mExportMacroNames = MacroCommands::GetNames();
+         TranslatableStrings choices{XO("None")};
+         for (const auto &name : mExportMacroNames)
+            choices.push_back(Verbatim(name));
+         mExportMacro = S.AddChoice(XO("Export Macro"), choices, 0);
       }
 
       S.StartPanel();
@@ -459,6 +476,126 @@ void ExportAudioDialog::OnHelp(wxCommandEvent &event)
    HelpSystem::ShowHelp(wxGetTopLevelParent(this), L"File_Export_Dialog", true);
 }
 
+namespace {
+
+// Apply only configured audio processing effects to the temporary mix.
+ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratch,
+   const wxString &name, bool selectedOnly, double t0, double t1,
+   unsigned channels, double rate)
+{
+   MacroCommands macro{scratch};
+   if (macro.ReadMacro(name).empty() || !macro.GetCount()) {
+      AudacityMessageBox(XO("The export macro is empty or could not be read."), XO("Export Macro"));
+      return ExportResult::Error;
+   }
+
+   auto &manager = EffectManager::Get();
+   std::vector<PluginID> effects;
+   for (int index = 0; index < macro.GetCount(); ++index) {
+      const auto id = manager.GetEffectByIdentifier(macro.GetCommand(index));
+      const auto *plugin = PluginManager::Get().GetPlugin(id);
+      if (!plugin || !PluginManager::IsPluginAvailable(*plugin) ||
+          plugin->GetPluginType() != PluginTypeEffect ||
+          plugin->GetEffectType() != EffectTypeProcess ||
+          plugin->GetPath() == NYQUIST_PROMPT_ID ||
+          !dynamic_cast<Effect *>(manager.GetEffect(id)) ||
+          !manager.GetDefaultSettings(id)) {
+         AudacityMessageBox(XO("Export Macro requires audio processing effects. Check step %d.")
+            .Format(index + 1), XO("Export Macro"));
+         return ExportResult::Error;
+      }
+      effects.push_back(id);
+   }
+
+   if (!(t1 > t0) ||
+       ExportUtils::FindExportWaveTracks(TrackList::Get(source), selectedOnly).empty()) {
+      AudacityMessageBox(XO("There is no audio in the export range."), XO("Export Macro"));
+      return ExportResult::Error;
+   }
+   auto &file = ProjectFileIO::Get(scratch);
+   if (!file.OpenProject())
+      return ExportResult::Error;
+
+   ProjectRate::Get(scratch).SetRate(rate);
+   auto &tracks = TrackList::Get(scratch);
+   auto &factory = WaveTrackFactory::Get(scratch);
+   {
+      auto output = factory.Create(channels, floatSample, rate);
+      auto *mix = *output->Any<WaveTrack>().begin();
+      auto mixer = ExportPluginHelpers::CreateMixer(TrackList::Get(source), selectedOnly,
+         t0, t1, channels, 8192, false, rate, floatSample, nullptr);
+      auto progress = BasicUI::MakeProgress(XO("Export Macro"), XO("Mixing audio"),
+         BasicUI::ProgressShowCancel);
+      size_t frames{};
+      while (const auto count = mixer->Process()) {
+         for (const auto channel : mix->Channels())
+            channel->AppendBuffer(mixer->GetBuffer(channel->ReallyGetChannelIndex()),
+               floatSample, count, 1, floatSample);
+         frames += count;
+         if (progress->Poll(mixer->MixGetCurrentTime() - t0, t1 - t0) !=
+               BasicUI::ProgressResult::Success)
+            return ExportResult::Cancelled;
+      }
+      if (!frames) {
+         AudacityMessageBox(XO("There is no audio in the export range."), XO("Export Macro"));
+         return ExportResult::Error;
+      }
+      mix->Flush();
+      tracks.Append(std::move(*output));
+   }
+   file.TrimWriteJournal();
+
+   const auto *initial = *tracks.Any<const WaveTrack>().begin();
+   const auto originalSamples = initial->GetVisibleSampleCount();
+   const auto duration = initial->GetEndTime();
+   auto &selection = ViewInfo::Get(scratch).selectedRegion;
+   ++scratch.mBatchMode;
+   auto restoreBatch = finally([&]{ --scratch.mBatchMode; });
+   const auto skipState = manager.GetSkipStateFlag();
+   auto restoreSkipState = finally([&]{ manager.SetSkipStateFlag(skipState); });
+
+   for (size_t index = 0; index < effects.size(); ++index) {
+      const auto &id = effects[index];
+      auto batch = manager.SetBatchProcessing(id);
+      auto *effect = static_cast<Effect *>(manager.GetEffect(id));
+      auto settings = *manager.GetDefaultSettings(id);
+      const CommandParameters params(macro.GetParams(static_cast<int>(index)));
+      const auto parameters = params.HasEntry(wxT("Use Preset"))
+         ? params.Read(wxT("Use Preset")) : macro.GetParams(static_cast<int>(index));
+      if (!effect->LoadSettingsFromString(parameters, settings)) {
+         AudacityMessageBox(XO("Could not load the settings for export macro step %d.")
+            .Format(static_cast<int>(index) + 1), XO("Export Macro"));
+         return ExportResult::Error;
+      }
+
+      auto *track = *tracks.Any<WaveTrack>().begin();
+      track->SetSelected(true);
+      selection.setTimes(0.0, duration);
+      const auto configured = [](EffectSettings &) -> std::optional<EffectPlugin::InstancePointer> {
+         return EffectPlugin::InstancePointer{};
+      };
+      if (!effect->DoEffect(settings, configured, rate, &tracks, &factory, selection,
+             EffectManager::kConfigured | EffectManager::kSkipState |
+                EffectManager::kDontRepeatLast, {}))
+         return ExportResult::Cancelled;
+
+      const auto audio = tracks.Any<WaveTrack>();
+      if (audio.size() != 1 || (*audio.begin())->NChannels() != channels ||
+          (*audio.begin())->GetRate() != rate || (*audio.begin())->GetStartTime() != 0 ||
+          (*audio.begin())->GetVisibleSampleCount() != originalSamples) {
+         AudacityMessageBox(XO("Export macro step %d changed the mix layout or duration.")
+            .Format(static_cast<int>(index) + 1), XO("Export Macro"));
+         return ExportResult::Error;
+      }
+      // No undo snapshots refer to the previous step in this project.
+      file.TrimWriteJournal();
+   }
+   (*tracks.Any<WaveTrack>().begin())->MoveTo(t0);
+   return ExportResult::Success;
+}
+
+}
+
 void ExportAudioDialog::OnExport(wxCommandEvent &event)
 {
    auto selectedPlugin = mExportOptionsPanel->GetPlugin();
@@ -482,15 +619,47 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
    }
    
    auto result = ExportResult::Error;
-   
+   const auto macroIndex = mExportMacro->GetSelection();
+   const auto macroName = macroIndex > 0 ? mExportMacroNames[macroIndex - 1] : wxString{};
+   if (!macroName.empty() &&
+       ((mRangeSplit->GetValue() && !mSplitByLabels->GetValue()) ||
+        (!mRangeSplit->GetValue() && mExportOptionsPanel->GetChannels() == 0))) {
+      AudacityMessageBox(XO("Export Macro supports mono or stereo mix export and splitting by labels."),
+         XO("Export Macro"));
+      return;
+   }
+
+   std::unique_ptr<InvisibleTemporaryProject> scratch;
+   const auto prepare = [&](bool selectedOnly, double t0, double t1, unsigned channels) {
+      auto prepared = ExportResult::Error;
+      ExportProgressUI::ExceptionWrappedCall([&] {
+         scratch = std::make_unique<InvisibleTemporaryProject>();
+         prepared = PrepareExportMacro(mProject, scratch->Project(), macroName, selectedOnly,
+            t0, t1, channels, mExportOptionsPanel->GetSampleRate());
+      });
+      return prepared == ExportResult::Success;
+   };
+
    if(mRangeSplit->GetValue())
    {
       FilePaths exportedFiles;
 
       UpdateExportSettings();
 
-      if(mSplitByLabels->GetValue())
-         result = DoExportSplitByLabels(*selectedPlugin, selectedFormat, parameters, exportedFiles);
+      if(mSplitByLabels->GetValue()) {
+         if (!macroName.empty() && !mExportSettings.empty()) {
+            auto start = mExportSettings.front().t0;
+            auto end = mExportSettings.front().t1;
+            for (const auto &setting : mExportSettings) {
+               start = std::min(start, setting.t0);
+               end = std::max(end, setting.t1);
+            }
+            if (!prepare(false, start, end, mExportSettings.front().channels))
+               return;
+         }
+         result = DoExportSplitByLabels(*selectedPlugin, selectedFormat, parameters,
+            exportedFiles, scratch ? &scratch->Project() : nullptr);
+      }
       else if(mSplitByTracks->GetValue())
          result = DoExportSplitByTracks(*selectedPlugin, selectedFormat, parameters, exportedFiles);
       
@@ -603,9 +772,14 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
       else
          builder.SetNumChannels(channels);
       
+      if (!macroName.empty()) {
+         if (!prepare(selectedOnly, t0, t1, channels))
+            return;
+         builder.SetRange(t0, t1, false).SetTags(&Tags::Get(mProject));
+      }
       ExportProgressUI::ExceptionWrappedCall([&]
       {
-         result = ExportProgressUI::Show(builder.Build(mProject));
+         result = ExportProgressUI::Show(builder.Build(scratch ? scratch->Project() : mProject));
       });
    }
    
@@ -876,7 +1050,8 @@ void ExportAudioDialog::UpdateTrackExportSettings(const ExportPlugin& plugin, in
 ExportResult ExportAudioDialog::DoExportSplitByLabels(const ExportPlugin& plugin,
                                                       int formatIndex,
                                                       const ExportProcessor::Parameters& parameters,
-                                                      FilePaths& exporterFiles)
+                                                      FilePaths& exporterFiles,
+                                                      AudacityProject *processedProject)
 {
    auto ok = ExportResult::Success;   // did it work?
    /* Go round again and do the exporting (so this run is slow but
@@ -890,7 +1065,8 @@ ExportResult ExportAudioDialog::DoExportSplitByLabels(const ExportPlugin& plugin
 
       // Export it
       ok = DoExport(plugin, formatIndex, parameters, activeSetting.filename, activeSetting.channels,
-         activeSetting.t0, activeSetting.t1, false, activeSetting.tags, exporterFiles);
+         activeSetting.t0, activeSetting.t1, false, activeSetting.tags, exporterFiles,
+         processedProject);
       
       if (ok == ExportResult::Stopped) {
          AudacityMessageDialog dlgMessage(
@@ -982,7 +1158,8 @@ ExportResult ExportAudioDialog::DoExport(const ExportPlugin& plugin,
                                          int channels,
                                          double t0, double t1, bool selectedOnly,
                                          const Tags& tags,
-                                         FilePaths& exportedFiles)
+                                         FilePaths& exportedFiles,
+                                         AudacityProject *processedProject)
 {
    wxFileName name;
 
@@ -1047,7 +1224,7 @@ ExportResult ExportAudioDialog::DoExport(const ExportPlugin& plugin,
                                     .SetNumChannels(channels)
                                     .SetFileName(fullPath)
                                     .SetSampleRate(mExportOptionsPanel->GetSampleRate())
-                                    .Build(mProject));
+                                    .Build(processedProject ? *processedProject : mProject));
    });
 
    success = result == ExportResult::Success || result == ExportResult::Stopped;
