@@ -35,6 +35,7 @@ Paul Licameli split from AudacityProject.cpp
 #include "ProjectTimeSignature.h"
 #include "ProjectWindow.h"
 #include "SelectFile.h"
+#include "FileDialog/FileDialog.h"
 #include "SelectUtilities.h"
 #include "SelectionState.h"
 #include "Tags.h"
@@ -463,6 +464,7 @@ bool ProjectFileManager::SaveAs(bool allowOverwrite /* = false */)
    auto &window = GetProjectFrame( project );
    TitleRestorer Restorer( window, project ); // RAII
    wxFileName filename;
+   bool preferSourceFolder = false;
    FilePath defaultSavePath = FileNames::FindDefaultPath(FileNames::Operation::Save);
 
    if (projectFileIO.IsTemporary()) {
@@ -474,8 +476,9 @@ bool ProjectFileManager::SaveAs(bool allowOverwrite /* = false */)
          else if (*directory != linkedDirectory)
             directory = FilePath{};
       }
-      filename.SetPath(directory && !directory->empty() &&
-            wxFileName::DirExists(*directory) ? *directory : defaultSavePath);
+      preferSourceFolder = directory && !directory->empty() &&
+         wxFileName::DirExists(*directory);
+      filename.SetPath(preferSourceFolder ? *directory : defaultSavePath);
       filename.SetName(project.GetProjectName());
    }
    else {
@@ -508,14 +511,20 @@ For an audio file that will open in other apps, use 'Export'.\n");
       if (bPrompt) {
          // JKC: I removed 'wxFD_OVERWRITE_PROMPT' because we are checking
          // for overwrite ourselves later, and we disallow it.
-         fName = SelectFile(FileNames::Operation::Save,
-            title,
-            filename.GetPath(),
-            filename.GetFullName(),
-            filename.GetExt().IsSameAs(wxT("aup3"), false) ? wxT("aup3") : wxT("olp"),
-            { FileNames::AudacityProjects },
-            wxFD_SAVE | wxRESIZE_BORDER,
-            &window);
+         const auto extension = filename.GetExt().IsSameAs(wxT("aup3"), false)
+            ? wxT("aup3") : wxT("olp");
+         if (preferSourceFolder) {
+            fName = FileSelector(title.Translation(), filename.GetPath(),
+               filename.GetFullName(), wxString(wxT("*.")) + extension,
+               FileNames::FormatWildcard({FileNames::AudacityProjects}),
+               wxFD_SAVE | wxRESIZE_BORDER, &window);
+            FileNames::UpdateDefaultPath(FileNames::Operation::Save, ::wxPathOnly(fName));
+         }
+         else {
+            fName = SelectFile(FileNames::Operation::Save,
+               title, filename.GetPath(), filename.GetFullName(), extension,
+               { FileNames::AudacityProjects }, wxFD_SAVE | wxRESIZE_BORDER, &window);
+         }
 
          if (fName.empty())
             return false;
