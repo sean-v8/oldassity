@@ -1213,11 +1213,28 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       auto *rendered = *next->Any<WaveTrack>().begin();
       const auto passStart = std::chrono::steady_clock::now();
       size_t completed{};
+      auto *input = source;
+      TrackListHolder padded;
+      if (!spans.empty() && std::llround(toTime(spans.back().end) * rate) >
+            std::llround(source->GetEndTime() * rate)) {
+         // The mixer stops at the source end. Extend the temporary input
+         // with a silent marker so it also processes the settling window.
+         padded = source->Duplicate();
+         auto *extended = *padded->Any<WaveTrack>().begin();
+         const float zero = 0.0f;
+         constSamplePtr samples[]{reinterpret_cast<constSamplePtr>(&zero)};
+         for (const auto channel : extended->Channels()) {
+            auto *marker = channel->GetTrack().CreateClip(toTime(spans.back().end - 1));
+            marker->Append(samples, floatSample, 1, 1, floatSample);
+            marker->Flush();
+         }
+         input = extended;
+      }
       for (const auto &span : spans) {
          if (span.start == span.end)
             continue;
          Mixer::Inputs inputs;
-         inputs.emplace_back(StretchingSequence::Create(*source, source->GetClipInterfaces()),
+         inputs.emplace_back(StretchingSequence::Create(*input, input->GetClipInterfaces()),
             pass.stages);
          Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0},
             toTime(span.start), toTime(span.end), static_cast<unsigned>(track.NChannels()),
