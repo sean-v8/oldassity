@@ -565,7 +565,11 @@ void TimeToolBar::OnSize(wxSizeEvent &evt)
 void TimeToolBar::OnIdle(wxIdleEvent &evt)
 {
    evt.Skip();
+   UpdateAudioTime();
+}
 
+void TimeToolBar::UpdateAudioTime()
+{
    double audioTime;
 
    auto &projectAudioIO = ProjectAudioIO::Get(mProject);

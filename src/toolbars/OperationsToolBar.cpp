@@ -278,8 +278,14 @@ struct OperationsToolBar::EffectProgress final
       if (now - lastPaint >= std::chrono::milliseconds{50}) {
          lastPaint = now;
          toolbar.UpdateDisplay();
-         if (auto *loop = wxEventLoopBase::GetActive(); loop && !loop->IsYielding())
-            loop->YieldFor(wxEVT_CATEGORY_UI | wxEVT_CATEGORY_USER_INPUT);
+         if (auto *loop = wxEventLoopBase::GetActive(); loop && !loop->IsYielding()) {
+            // Nonmodal operations can run during playback. Let the transport
+            // and playhead timers keep updating while this work is in progress.
+            auto categories = wxEVT_CATEGORY_UI | wxEVT_CATEGORY_USER_INPUT;
+            if (allowEdits)
+               categories |= wxEVT_CATEGORY_TIMER;
+            loop->YieldFor(categories);
+         }
       }
       return result;
    }
