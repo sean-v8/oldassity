@@ -10,6 +10,9 @@
 
 #include "WaveTrackAffordanceControls.h"
 
+#include <map>
+#include <set>
+
 #include <wx/dc.h>
 #include <wx/frame.h>
 #include <wx/checkbox.h>
@@ -728,6 +731,7 @@ struct ClipGainJob
    std::vector<unsigned> revisions;
    std::vector<std::pair<double, double>> timing;
    std::vector<double> result;
+   bool sharedNormalization{};
 
    bool IsCurrent(const AudacityProject &project) const
    {
@@ -799,13 +803,16 @@ void RegisterClipGainRepeat(AudacityProject &project,
 }
 
 bool ApplyFixedClipGain(AudacityProject &project, const std::vector<ClipGainJob> &jobs,
-   double gain, const TranslatableString &description)
+   double gain, const TranslatableString &description, bool relative = false)
 {
+   if (relative && gain == 1.0)
+      return false;
+
    bool changed = false;
    for (const auto &job : jobs)
       for (size_t channel = 0; channel < job.clips.size(); ++channel) {
          auto &clip = *job.clips[channel];
-         clip.SetClipGain(gain);
+         clip.SetClipGain(relative ? clip.GetClipGain() * gain : gain);
          changed |= clip.GetAudioRevision() != job.revisions[channel];
       }
    if (changed) {
@@ -829,7 +836,11 @@ void SetFixedClipGain(const CommandContext &context, bool repeat)
    if (jobs.empty())
       return;
    constexpr auto key = wxT("/ClipGain/ManualDb");
-   auto db = gPrefs->ReadDouble(key, 0.0);
+   constexpr auto adjustmentKey = wxT("/ClipGain/AdjustmentDb");
+   constexpr auto relativeKey = wxT("/ClipGain/Relative");
+   const bool multiple = jobs.size() > 1;
+   bool relative = multiple && gPrefs->ReadBool(relativeKey, true);
+   auto db = gPrefs->ReadDouble(relative ? adjustmentKey : key, 0.0);
    if (!repeat) {
       wxDialog dialog{&GetProjectFrame(project), wxID_ANY, XO("Set Clip Gain").Translation()};
       auto *layout = new wxBoxSizer(wxVERTICAL);
@@ -839,16 +850,29 @@ void SetFixedClipGain(const CommandContext &context, bool repeat)
       gain->SetName(XO("Gain (dB)").Translation());
       layout->Add(new wxStaticText(&dialog, wxID_ANY, XO("Gain (dB)").Translation()), 0, wxALL, 8);
       layout->Add(gain, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
+      if (multiple) {
+         auto *adjust = new wxCheckBox(&dialog, wxID_ANY,
+            XO("Adjust each clip’s existing gain by this amount").Translation());
+         adjust->SetValue(relative);
+         adjust->Bind(wxEVT_CHECKBOX, [&, gain](wxCommandEvent &event) {
+            relative = event.IsChecked();
+            gain->SetValue(gPrefs->ReadDouble(relative ? adjustmentKey : key, 0.0));
+         });
+         layout->Add(adjust, 0, wxALL, 8);
+      }
       layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
       dialog.SetSizerAndFit(layout);
       gain->SetFocus();
       if (dialog.ShowModal() != wxID_OK)
          return;
       db = gain->GetValue();
-      gPrefs->Write(key, db);
+      gPrefs->Write(relative ? adjustmentKey : key, db);
+      if (multiple)
+         gPrefs->Write(relativeKey, relative);
       gPrefs->Flush();
    }
-   ApplyFixedClipGain(project, jobs, std::pow(10.0, db / 20.0), XO("Set clip gain"));
+   ApplyFixedClipGain(project, jobs, std::pow(10.0, db / 20.0),
+      relative ? XO("Adjusted selected clip gains") : XO("Set clip gain"), relative);
    RegisterClipGainRepeat(project,
       [](const CommandContext &next) { SetFixedClipGain(next, true); },
       XO("Repeat Set Clip Gain"));
@@ -869,6 +893,15 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
    const auto key = loudness ? wxT("/ClipGain/Loudness") : wxT("/ClipGain/Peak");
    const wxString independentKey = wxString(key) + "Independent";
    const auto dualMonoKey = wxT("/ClipGain/DualMono");
+   const wxString togetherKey = wxString(key) + "Together";
+   const bool canGroup = [&] {
+      std::set<const WaveTrack *> tracks;
+      for (const auto &job : jobs)
+         if (!tracks.insert(job.track.get()).second)
+            return true;
+      return false;
+   }();
+   bool together = canGroup && gPrefs->ReadBool(togetherKey, true);
 
    auto targetDb = gPrefs->ReadDouble(key, loudness ? -22.0 : -0.02);
    auto independentChannels = gPrefs->ReadBool(independentKey, false);
@@ -888,8 +921,20 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
       layout->Add(target, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
       auto *independent = new wxCheckBox(&dialog, wxID_ANY,
          XO("Normalize stereo channels independently").Translation());
-      independent->Enable(hasStereo);
+      independent->Enable(hasStereo && !together);
       independent->SetValue(independentChannels);
+      if (canGroup) {
+         auto *group = new wxCheckBox(&dialog, wxID_ANY,
+            XO("Apply one gain adjustment to selected clips on each track").Translation());
+         group->SetValue(together);
+         if (loudness)
+            group->SetToolTip(XO("Measure the clips in timeline order without the gaps between them.").Translation());
+         group->Bind(wxEVT_CHECKBOX, [&, independent](wxCommandEvent &event) {
+            together = event.IsChecked();
+            independent->Enable(hasStereo && !together);
+         });
+         layout->Add(group, 0, wxALL, 8);
+      }
       layout->Add(independent, 0, wxALL, 8);
       auto *dualMono = new wxCheckBox(&dialog, wxID_ANY,
          XO("Treat mono as dual mono").Translation());
@@ -908,7 +953,9 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
       targetDb = target->GetValue();
       useDualMono = dualMono->GetValue();
       gPrefs->Write(key, targetDb);
-      if (hasStereo)
+      if (canGroup)
+         gPrefs->Write(togetherKey, together);
+      if (hasStereo && !together)
          gPrefs->Write(independentKey, independentChannels);
       if (loudness && hasMono)
          gPrefs->Write(dualMonoKey, useDualMono);
@@ -929,6 +976,31 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
       total += length.as_long_long();
    }
 
+   std::vector<std::vector<ClipGainJob *>> groups;
+   if (together) {
+      std::map<WaveTrack *, size_t> indices;
+      for (auto &job : jobs) {
+         const auto [it, inserted] = indices.try_emplace(job.track.get(), groups.size());
+         if (inserted)
+            groups.emplace_back();
+         groups[it->second].push_back(&job);
+      }
+      for (auto &group : groups) {
+         std::stable_sort(group.begin(), group.end(), [](const auto *a, const auto *b) {
+            return a->timing.front().first < b->timing.front().first;
+         });
+         if (loudness && std::any_of(group.begin(), group.end(), [&](const auto *job) {
+               return job->clips.front()->GetRate() != group.front()->clips.front()->GetRate();
+            })) {
+            AudacityMessageBox(XO("Clips measured together for loudness must have the same sample rate. Uncheck the shared adjustment to normalize them individually."));
+            return;
+         }
+      }
+   }
+   else
+      for (auto &job : jobs)
+         groups.push_back({&job});
+
    auto *toolbar = OperationsToolBar::Get(project);
    auto progress = toolbar ? toolbar->StartEffectProgress(XO("Analyzing clips"), {},
       BasicUI::ProgressShowCancel, true) : nullptr;
@@ -943,53 +1015,58 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
 
    constexpr size_t blockSize = 65536;
    unsigned long long done{};
-   for (auto &job : jobs) {
-      const auto &clips = job.clips;
-      const auto channels = clips.size();
-      const bool perChannel = independentChannels && channels > 1;
-      const size_t groups = perChannel ? channels : 1;
-      const auto rate = clips.front()->GetRate();
-      const auto length = clips.front()->GetVisibleSampleCount();
+   for (const auto &members : groups) {
+      const auto channels = members.front()->clips.size();
+      const bool perChannel = !together && independentChannels && channels > 1;
+      const size_t meterCount = perChannel ? channels : 1;
+      const auto rate = members.front()->clips.front()->GetRate();
       std::vector<std::unique_ptr<EBUR128>> meters;
-      std::vector<double> peaks(groups), multipliers(groups);
+      std::vector<double> peaks(meterCount), multipliers(meterCount);
       std::vector<std::vector<float>> buffer(channels, std::vector<float>(blockSize));
-      std::vector<double> existing;
-      for (const auto &clip : clips)
-         existing.push_back(clip->GetClipGain());
       if (loudness)
-         for (size_t group = 0; group < groups; ++group)
+         for (size_t group = 0; group < meterCount; ++group)
             meters.push_back(std::make_unique<EBUR128>(rate, perChannel ? 1 : channels));
 
-      for (sampleCount start = 0; start < length;) {
-         if (!job.IsCurrent(project)) {
-            abortChanged();
-            return;
-         }
-         const auto size = limitSampleBufferSize(blockSize, length - start);
-         for (size_t channel = 0; channel < channels; ++channel)
-            if (!clips[channel]->GetSamples(0, reinterpret_cast<samplePtr>(buffer[channel].data()),
-                  floatSample, start, size))
+      // Feed the meter continuously across clip boundaries without creating
+      // joined audio or passing any samples for gaps between clips.
+      for (const auto *item : members) {
+         const auto &job = *item;
+         const auto &clips = job.clips;
+         const auto length = clips.front()->GetVisibleSampleCount();
+         std::vector<double> existing;
+         for (const auto &clip : clips)
+            existing.push_back(clip->GetClipGain());
+         for (sampleCount start = 0; start < length;) {
+            if (!job.IsCurrent(project)) {
+               abortChanged();
                return;
-         for (size_t sample = 0; sample < size; ++sample) {
-            for (size_t channel = 0; channel < channels; ++channel) {
-               const auto group = perChannel ? channel : 0;
-               const auto value = buffer[channel][sample] * existing[channel];
-               if (loudness)
-                  meters[group]->ProcessSampleFromChannel(value, perChannel ? 0 : channel);
-               else
-                  peaks[group] = std::max(peaks[group], std::abs(value));
             }
-            if (loudness)
-               for (auto &meter : meters)
-                  meter->NextSample();
+            const auto size = limitSampleBufferSize(blockSize, length - start);
+            for (size_t channel = 0; channel < channels; ++channel)
+               if (!clips[channel]->GetSamples(0, reinterpret_cast<samplePtr>(buffer[channel].data()),
+                     floatSample, start, size))
+                  return;
+            for (size_t sample = 0; sample < size; ++sample) {
+               for (size_t channel = 0; channel < channels; ++channel) {
+                  const auto group = perChannel ? channel : 0;
+                  const auto value = buffer[channel][sample] * existing[channel];
+                  if (loudness)
+                     meters[group]->ProcessSampleFromChannel(value, perChannel ? 0 : channel);
+                  else
+                     peaks[group] = std::max(peaks[group], std::abs(value));
+               }
+               if (loudness)
+                  for (auto &meter : meters)
+                     meter->NextSample();
+            }
+            start += size;
+            done += size;
+            if (progress->Poll(done, total) != BasicUI::ProgressResult::Success)
+               return;
          }
-         start += size;
-         done += size;
-         if (progress->Poll(done, total) != BasicUI::ProgressResult::Success)
-            return;
       }
 
-      for (size_t group = 0; group < groups; ++group) {
+      for (size_t group = 0; group < meterCount; ++group) {
          if (loudness) {
             const auto extent = meters[group]->IntegrativeLoudness();
             const auto monoWeight = perChannel || (channels == 1 && useDualMono) ? 2.0 : 1.0;
@@ -1000,8 +1077,12 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
          else if (peaks[group] > 0.0)
             multipliers[group] = std::pow(10.0, targetDb / 20.0) / peaks[group];
       }
-      for (size_t channel = 0; channel < channels; ++channel)
-         job.result.push_back(existing[channel] * multipliers[perChannel ? channel : 0]);
+      for (auto *job : members) {
+         job->sharedNormalization = members.size() > 1;
+         for (size_t channel = 0; channel < channels; ++channel)
+            job->result.push_back(job->clips[channel]->GetClipGain() *
+               multipliers[perChannel ? channel : 0]);
+      }
    }
 
    if (std::any_of(jobs.begin(), jobs.end(),
@@ -1016,7 +1097,9 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
          const auto gain = job.result[channel];
          auto &clip = *job.clips[channel];
          if (std::isfinite(gain) && gain > 0.0) {
-            clip.SetClipGain(gain, targetDb, loudness);
+            // The target describes the group, not the level of an individual clip.
+            clip.SetClipGain(gain, job.sharedNormalization
+               ? std::nullopt : std::optional<double>{targetDb}, loudness);
             changed |= clip.GetAudioRevision() != job.revisions[channel];
          }
       }
