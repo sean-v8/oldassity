@@ -26,6 +26,8 @@
 
 #include <wx/app.h>
 #include <wx/scrolbar.h>
+#include <wx/timer.h>
+#include <chrono>
 
 #include <algorithm>
 #include <array>
@@ -409,13 +411,115 @@ void ZoomFramedWaveform(const CommandContext &context, double factor)
 void OnFramedZoomIn(const CommandContext &context) { ZoomFramedWaveform(context, 0.5); }
 void OnFramedZoomOut(const CommandContext &context) { ZoomFramedWaveform(context, 2.0); }
 
+// A key repeat can enqueue several zoom steps before the waveform is drawn.
+// Keep the existing per-step anchoring and let wxWidgets merge the repaint
+// requests from those steps into a single paint.
+class HorizontalZoomRepeats final : public ClientData::Base, private wxTimer
+{
+public:
+   static HorizontalZoomRepeats &Get(AudacityProject &project)
+   {
+      static const AudacityProject::AttachedObjects::RegisteredFactory key{
+         [](AudacityProject &parent) {
+            return std::make_unique<HorizontalZoomRepeats>(parent);
+         }
+      };
+      return project.AttachedObjects::Get<HorizontalZoomRepeats>(key);
+   }
+
+   explicit HorizontalZoomRepeats(AudacityProject &project) : mProject(project) {}
+
+   void Handle(bool zoomIn, const wxEvent *event)
+   {
+      const auto *key = dynamic_cast<const wxKeyEvent *>(event);
+      if (!key) {
+         mHeldDirection.reset();
+         Notify();
+         Apply(zoomIn, 1);
+         return;
+      }
+      if (key->GetEventType() == wxEVT_KEY_UP) {
+         if (mHeldDirection && *mHeldDirection == zoomIn) {
+            mHeldDirection.reset();
+            Notify();
+         }
+         return;
+      }
+
+      const auto now = std::chrono::steady_clock::now();
+      // Releasing Ctrl first or moving focus can swallow the shortcut's key-up.
+      const bool continued = mHeldDirection && *mHeldDirection == zoomIn &&
+         now - mLastKeyDown < std::chrono::milliseconds{750};
+      mHeldDirection = zoomIn;
+      mLastKeyDown = now;
+      if (!continued) {
+         Notify();
+         Apply(zoomIn, 1);
+         return;
+      }
+
+      const auto &view = ViewInfo::Get(mProject);
+      if (mCount && mZoomIn != zoomIn)
+         Notify();
+      if (mCount && !ViewMatches(view)) {
+         Stop();
+         mCount = 0;
+      }
+      if (mCount == 0) {
+         mZoomIn = zoomIn;
+         mZoom = view.GetZoom();
+         mStart = view.selectedRegion.t0();
+         mEnd = view.selectedRegion.t1();
+      }
+      ++mCount;
+      if (!IsRunning() && !StartOnce(100))
+         Notify();
+   }
+
+private:
+   void Notify() override
+   {
+      Stop();
+      const auto count = mCount;
+      mCount = 0;
+      if (count && ViewMatches(ViewInfo::Get(mProject)))
+         Apply(mZoomIn, count);
+   }
+
+   bool ViewMatches(const ViewInfo &view) const
+   {
+      return view.GetZoom() == mZoom && view.selectedRegion.t0() == mStart &&
+         view.selectedRegion.t1() == mEnd;
+   }
+
+   void Apply(bool zoomIn, unsigned count)
+   {
+      auto *window = ProjectWindow::Find(&mProject);
+      if (!window || window->IsBeingDeleted() || TrackList::Get(mProject).Any().empty())
+         return;
+
+      const auto &view = ViewInfo::Get(mProject);
+      while (count-- && (zoomIn ? view.ZoomInAvailable() : view.ZoomOutAvailable())) {
+         if (zoomIn)
+            window->ZoomInByFactor(2.0);
+         else
+            window->ZoomOutByFactor(0.5);
+      }
+      if (zoomIn)
+         TrackPanel::Get(mProject).Refresh(false);
+   }
+
+   AudacityProject &mProject;
+   std::optional<bool> mHeldDirection;
+   std::chrono::steady_clock::time_point mLastKeyDown{};
+   unsigned mCount{};
+   bool mZoomIn{};
+   double mZoom{}, mStart{}, mEnd{};
+};
+
 void OnZoomIn(const CommandContext &context)
 {
-   auto &project = context.project;
-   auto &trackPanel = TrackPanel::Get( project );
-   auto &window = ProjectWindow::Get( project );
-   window.ZoomInByFactor( 2.0 );
-   trackPanel.Refresh(false);
+   HorizontalZoomRepeats::Get(context.project).Handle(true, context.pEvt);
 }
 
 void OnZoomNormal(const CommandContext &context)
@@ -430,9 +534,7 @@ void OnZoomNormal(const CommandContext &context)
 
 void OnZoomOut(const CommandContext &context)
 {
-   auto &project = context.project;
-   auto &window = ProjectWindow::Get( project );
-   window.ZoomOutByFactor( 1 /2.0 );
+   HorizontalZoomRepeats::Get(context.project).Handle(false, context.pEvt);
 }
 
 void OnZoomSel(const CommandContext &context)
@@ -696,7 +798,7 @@ BaseItemSharedPtr ViewMenu()
          Menu( wxT("Zoom"), XXO("&Zoom"),
             Section( "",
                Command( wxT("ZoomIn"), XXO("Zoom &In"), FN(OnZoomIn),
-                  ZoomInAvailableFlag(), wxT("Ctrl+1") ),
+                  ZoomInAvailableFlag(), Options{wxT("Ctrl+1")}.WantKeyUp() ),
                Command( wxT("ZoomNormal"), XXO("Zoom &Normal"), FN(OnZoomNormal),
                   TracksExistFlag() ),
                Command( wxT("CloseSampleView"), XXO("Toggle Close Sample View"), FN(OnCloseSampleView),
@@ -708,7 +810,7 @@ BaseItemSharedPtr ViewMenu()
                Command( wxT("FramedWaveformZoomOut"), XXO("Zoom Out on Framed Waveform"), FN(OnFramedZoomOut),
                   WaveTracksExistFlag(), wxT("Shift+3") ),
                Command( wxT("ZoomOut"), XXO("Zoom &Out"), FN(OnZoomOut),
-                  ZoomOutAvailableFlag(), wxT("Ctrl+3") ),
+                  ZoomOutAvailableFlag(), Options{wxT("Ctrl+3")}.WantKeyUp() ),
                Command( wxT("ZoomSel"), XXO("&Zoom to Selection"), FN(OnZoomSel),
                   TimeSelectedFlag(), wxT("Ctrl+E") ),
                Command( wxT("ZoomToggle"), XXO("Zoom &Toggle"), FN(OnZoomToggle),
