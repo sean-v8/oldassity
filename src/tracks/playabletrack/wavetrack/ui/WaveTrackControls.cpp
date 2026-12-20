@@ -25,6 +25,7 @@ Paul Licameli split from TrackPanel.cpp
 #include "../../../../CellularPanel.h"
 #include "../../../../HitTestResult.h"
 #include <cmath>
+#include "MemoryX.h"
 #include "Project.h"
 #include "ProjectAudioIO.h"
 #include "ProjectHistory.h"
@@ -55,6 +56,7 @@ Paul Licameli split from TrackPanel.cpp
 #include <wx/spinctrl.h>
 #include <wx/stattext.h>
 #include <wx/frame.h>
+#include <wx/msgdlg.h>
 #include <wx/sizer.h>
 
 #include "MixAndRender.h"
@@ -1042,32 +1044,42 @@ void WaveTrackMenuTable::OnMergeStereo(wxCommandEvent &)
       return true;
    };
 
-   const bool canLink =
-      left->GetRate() == right->GetRate() &&
-      left->GetSampleFormat() == right->GetSampleFormat() &&
-      left->GetGain() == right->GetGain() &&
-      left->GetMute() == right->GetMute() &&
-      left->GetSolo() == right->GetSolo() &&
-      RealtimeEffectList::Get(*left).GetStatesCount() == 0 &&
-      RealtimeEffectList::Get(*right).GetStatesCount() == 0 &&
-      checkAligned(*left, *right) && checkAligned(*right, *left);
+   const bool sameRate = left->GetRate() == right->GetRate();
+   const bool sameFormat = left->GetSampleFormat() == right->GetSampleFormat();
+   const bool aligned = sameRate && checkAligned(*left, *right) && checkAligned(*right, *left);
+   bool keepReferences = sameRate && sameFormat && aligned;
 
-   if (!canLink)
-   {
+   if (keepReferences) {
+      const bool differentControls =
+         left->GetGain() != right->GetGain() ||
+         left->GetMute() != right->GetMute() ||
+         left->GetSolo() != right->GetSolo() ||
+         RealtimeEffectList::Get(*left).GetStatesCount() != 0 ||
+         RealtimeEffectList::Get(*right).GetStatesCount() != 0;
+      if (differentControls) {
+         wxMessageDialog dialog(&GetProjectFrame(*project),
+            XO("Keep References uses the upper track’s effect stack, gain, mute and solo settings for both channels. Render Both Channels applies each track’s effects and gain to new audio.").Translation(),
+            XO("Combine Mono to Stereo").Translation(),
+            wxYES_NO | wxCANCEL | wxYES_DEFAULT | wxICON_QUESTION);
+         dialog.SetYesNoCancelLabels(XO("Keep References").Translation(),
+            XO("Render Both Channels").Translation(), XO("Cancel").Translation());
+         const auto choice = dialog.ShowModal();
+         if (choice != wxID_YES && choice != wxID_NO)
+            return;
+         keepReferences = choice == wxID_YES;
+      }
+   }
+   else {
+      const auto reason = !sameRate ? XO("The tracks have different sample rates.")
+         : !sameFormat ? XO("The tracks have different sample formats.")
+         : XO("The clips differ in position, length, hidden trims or stretch ratio.");
       const auto answer = BasicUI::ShowMessageBox(
-         XO(
-"The tracks you are attempting to merge to stereo contain clips at\n"
-"different positions, or otherwise mismatching clips. Merging them\n"
-"will render the tracks.\n\n"
-"This causes any realtime effects to be applied to the waveform and\n"
-"hidden data to be removed. Additionally, the entire track will\n"
-"become one large clip.\n\n"
-"Do you wish to continue?"
-         ),
+         XO("%s Combining these tracks requires rendering them into one new stereo clip. Realtime effects will be applied and hidden clip audio will be removed.\n\nRender both channels?")
+            .Format(reason),
          BasicUI::MessageBoxOptions{}
             .ButtonStyle(BasicUI::Button::YesNo)
-            .Caption(XO("Combine mono to stereo")));
-      if(answer != BasicUI::MessageBoxResult::Yes)
+            .Caption(XO("Combine Mono to Stereo")));
+      if (answer != BasicUI::MessageBoxResult::Yes)
          return;
    }
 
@@ -1079,28 +1091,38 @@ void WaveTrackMenuTable::OnMergeStereo(wxCommandEvent &)
       WaveChannelView::Get(*right).GetHeight()) / 2;
 
    Track *newTrack = left;
-   if (canLink) {
+   if (keepReferences) {
       if (!tracks.MakeMultiChannelTrack(*left, 2))
          return;
       left->SetPan(0.0f);
       left->SetStereoPan({});
    }
    else {
-      left->SetPan(-1.0f);
-      right->SetPan(1.0f);
-      auto mix = MixAndRender(
-         TrackIterRange {
-            tracks.Any<const WaveTrack>().find(left),
-            ++tracks.Any<const WaveTrack>().find(right)
-         },
-         Mixer::WarpOptions{ tracks.GetOwner() },
-         (*first)->GetName(),
-         &WaveTrackFactory::Get(*project),
-         //use highest sample rate
-         std::max(left->GetRate(), right->GetRate()),
-         //use widest sample format
-         std::max(left->GetSampleFormat(), right->GetSampleFormat()),
-         0.0, 0.0);
+      auto mix = [&] {
+         const auto leftPan = left->GetPan();
+         const auto rightPan = right->GetPan();
+         const auto restorePan = finally([&] {
+            left->SetPan(leftPan);
+            right->SetPan(rightPan);
+         });
+         left->SetPan(-1.0f);
+         right->SetPan(1.0f);
+         return MixAndRender(
+            TrackIterRange {
+               tracks.Any<const WaveTrack>().find(left),
+               ++tracks.Any<const WaveTrack>().find(right)
+            },
+            Mixer::WarpOptions{ tracks.GetOwner() },
+            (*first)->GetName(),
+            &WaveTrackFactory::Get(*project),
+            //use highest sample rate
+            std::max(left->GetRate(), right->GetRate()),
+            //use widest sample format
+            std::max(left->GetSampleFormat(), right->GetSampleFormat()),
+            0.0, 0.0);
+      }();
+      if (!mix || mix->empty())
+         return;
 
       newTrack = *mix->begin();
 

@@ -495,7 +495,7 @@ private:
 
       control.text->Bind(wxEVT_KILL_FOCUS, [this, index](wxFocusEvent& event) {
          const auto& changed = mControls[index];
-         if (!changed.text->GetValue().empty() && !ReadValue(changed))
+         if (!changed.text->GetValue().empty())
             UpdateText(changed);
          event.Skip();
       });
