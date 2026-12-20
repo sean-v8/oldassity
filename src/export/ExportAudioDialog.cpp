@@ -30,6 +30,7 @@
 #include "ProjectFileIO.h"
 #include "../TrackWaveformPreview.h"
 #include "TimeTrack.h"
+#include "MixAndRender.h"
 #include <wx/utils.h>
 #include "ProjectRate.h"
 
@@ -45,6 +46,7 @@
 #include "Project.h"
 #include "SelectionState.h"
 
+#include <chrono>
 #include <wx/log.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
@@ -562,16 +564,24 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
       const auto &sourceTracks = TrackList::Get(source);
       std::vector<TrackListHolder> preparedTracks;
       bool cancelled = false;
+      const auto prepareStart = std::chrono::steady_clock::now();
       ExportPluginHelpers::PreparedInput prepare;
       if (sourceTracks.Any<const TimeTrack>().empty()) {
          prepare = [&](const WaveTrack &track, size_t &processed) -> const WaveTrack * {
-            if (cancelled || track.GetRate() != rate)
+            if (cancelled)
                return nullptr;
+            const auto stages = GetEffectStages(track).size();
+            if (track.GetRate() != rate) {
+               wxLogMessage("Export Macro: %s leaves all %zu stages to the mixer: track and export sample rates differ",
+                  track.GetName(), stages);
+               return nullptr;
+            }
             TrackListHolder prepared;
             // A checkpoint ending earlier than this export may omit a tail.
             if (t1 == track.GetEndTime() &&
                 !wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr))
                prepared = TrackWaveformPreview::MakeRenderSource(track, t0, processed);
+            const bool checkpoint = static_cast<bool>(prepared);
             if (!prepared && !wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr)) {
                std::unique_ptr<BasicUI::ProgressDialog> progress;
                prepared = TrackWaveformPreview::RenderSparseExportSource(
@@ -584,16 +594,29 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
                      return !cancelled;
                   });
             }
-            if (!prepared)
+            if (cancelled)
                return nullptr;
+            if (!prepared) {
+               wxLogMessage("Export Macro: %s prepared 0/%zu stages; all %zu run in the mixer",
+                  track.GetName(), stages, stages);
+               return nullptr;
+            }
+            wxLogMessage("Export Macro: %s prepared %zu/%zu stages via %s; %zu run in the mixer",
+               track.GetName(), processed, stages, checkpoint ? wxT("Preview checkpoint") : wxT("export preparation"),
+               stages - std::min(stages, processed));
             preparedTracks.push_back(std::move(prepared));
             return *preparedTracks.back()->Any<const WaveTrack>().begin();
          };
       }
+      else
+         wxLogMessage("Export Macro: a time track is active; all track effects run in the mixer");
       auto mixer = ExportPluginHelpers::CreateMixer(sourceTracks, selectedOnly,
          t0, t1, channels, 8192, false, rate, floatSample, nullptr, prepare);
       if (cancelled)
          return ExportResult::Cancelled;
+      const auto mixStart = std::chrono::steady_clock::now();
+      wxLogMessage("Export Macro: preparation took %.2f s; mixing %.2f s of audio",
+         std::chrono::duration<double>(mixStart - prepareStart).count(), t1 - t0);
       auto progress = BasicUI::MakeProgress(XO("Export Macro"), XO("Mixing audio"),
          BasicUI::ProgressShowCancel);
       size_t frames{};
@@ -611,6 +634,8 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
          return ExportResult::Error;
       }
       mix->Flush();
+      wxLogMessage("Export Macro: mixing finished in %.2f s",
+         std::chrono::duration<double>(std::chrono::steady_clock::now() - mixStart).count());
       tracks.Append(std::move(*output));
    }
    file.TrimWriteJournal();
