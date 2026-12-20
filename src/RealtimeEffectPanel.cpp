@@ -549,6 +549,9 @@ namespace
          const auto parent = chain.GetStateAt(index);
          if (PreviewPeakGain::Read(parent->GetSettings()))
             continue;
+         const auto *preview = TrackWaveformPreview::FindRow(track, index);
+         if (!preview || preview->IsStale(track))
+            continue;
          const auto next = chain.GetStateAt(index + 1);
          if (IsPreviewNormalization(next))
             continue;
@@ -690,8 +693,22 @@ namespace
             RemoveFromList();
          });
 
-         auto dragArea = safenew wxStaticBitmap(this, wxID_ANY, theTheme.Bitmap(bmpDragArea));
-         dragArea->Disable();
+         auto *dragArea = safenew wxWindow(this, wxID_ANY);
+         const auto gripSize = theTheme.ImageSize(bmpDragArea);
+         dragArea->SetMinSize(wxSize(gripSize.x + FromDIP(4), FromDIP(24)));
+         dragArea->SetCursor(wxCursor(wxCURSOR_SIZENS));
+         dragArea->SetToolTip(XO("Drag to reorder effect").Translation());
+         dragArea->SetBackgroundStyle(wxBG_STYLE_PAINT);
+         dragArea->Bind(wxEVT_PAINT, [this, dragArea](wxPaintEvent &) {
+            wxAutoBufferedPaintDC dc(dragArea);
+            dc.SetBackground(wxBrush(GetBackgroundColour()));
+            dc.Clear();
+            const auto bitmap = theTheme.Bitmap(bmpDragArea);
+            const auto size = dragArea->GetClientSize();
+            dc.DrawBitmap(bitmap, (size.x - bitmap.GetWidth()) / 2,
+               (size.y - bitmap.GetHeight()) / 2, true);
+         });
+         SetDragHandle(*dragArea);
          sizer->Add(dragArea, 0, wxLEFT | wxCENTER, 5);
          sizer->Add(enableButton, 0, wxLEFT | wxCENTER, 5);
          sizer->Add(optionsButton, 1, wxLEFT | wxCENTER, 5);
@@ -856,6 +873,7 @@ namespace
                mShowingNormalization = true;
                GetSizer()->Show(mNormalControls, false);
                GetSizer()->Show(mNormalizationControls, true);
+               SetMinSize({-1, GetSizer()->CalcMin().y});
                InvalidateBestSize();
                GetParent()->InvalidateBestSize();
             }
@@ -1232,7 +1250,11 @@ public:
                window->Raise();
          }
 
-         auto item = sizer->GetItem(event.GetTargetIndex());
+         auto target = event.GetTargetIndex();
+         if (mStack && target > event.GetSourceIndex() &&
+             IsPreviewNormalization(mStack->GetStateAt(target + 1)))
+            ++target;
+         auto item = sizer->GetItem(target);
          dropHintLine->SetSize(item->GetSize().x, DropHintLineHeight);
 
          if(event.GetTargetIndex() > event.GetSourceIndex())
@@ -1244,7 +1266,7 @@ public:
       {
          dropHintLine->Hide();
 
-         if(mProject == nullptr)
+         if (!mProject || !mStack)
             return;
 
          auto& effectList = *mStack;

@@ -44,8 +44,6 @@ class MovableControl : public wxWindow
 {
    bool mDragging { false };
    bool mMovable { true };
-   wxPoint mInitialPosition;
-
    int mTargetIndex { -1 };
    int mSourceIndex { -1 };
 public:
@@ -70,6 +68,7 @@ public:
 
    int FindIndexInParent() const;
    void SetMovable(bool movable) { mMovable = movable; }
+   void SetDragHandle(wxWindow &handle);
 
 private:
 
@@ -77,7 +76,8 @@ private:
    
    void OnMouseCaptureLost(wxMouseCaptureLostEvent& event);
 
-   void DragFinished();
+   void DragFinished(bool cancelled);
+   bool IsMovableItem(int index) const;
 
    void OnMouseDown(wxMouseEvent& evt);
 
