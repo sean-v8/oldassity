@@ -49,10 +49,14 @@ class RealtimeEffectPanel : public wxPanel
    std::weak_ptr<SampleTrack> mCurrentTrack;
    wxButton *mPreviewButton{};
    wxPanel *mPreviewStage{};
+   wxPanel *mSourceNormalization{};
+   AButton *mSourcePeak{}, *mSourceLoudness{};
+   wxStaticText *mSourcePeakTarget{}, *mSourceLoudnessTarget{}, *mSourceMixed{};
    wxTimer mPreviewTimer{this};
    wxStaticText *mPreviewDetails{};
    WaveTrack *PreviewTrack() const;
    void UpdatePreviewStage();
+   void ChangeSourceNormalization(bool loudness, bool editTarget);
    void InsertPreviewPeakGain();
    std::vector<std::pair<size_t, int>> PreviewStops() const;
    void SelectPreviewAt(int y, bool renderMissing = false);

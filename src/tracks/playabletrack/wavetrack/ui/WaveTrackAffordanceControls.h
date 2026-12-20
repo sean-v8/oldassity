@@ -22,6 +22,9 @@
 
 struct TrackListEvent;
 
+void NormalizeTrackClips(AudacityProject &project, WaveTrack &track, bool loudness,
+   double target);
+
 class AffordanceHandle;
 class SelectHandle;
 class WaveClip;

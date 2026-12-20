@@ -1,4 +1,9 @@
 #include "TrackWaveformPreview.h"
+#include "effects/Invert.h"
+#include "effects/RealtimeNoiseReduction.h"
+#include "effects/RealtimeNoiseReductionDSP.h"
+#include "PluginDescriptor.h"
+#include "PluginManager.h"
 
 #include "BasicUI.h"
 #include "AudacityException.h"
@@ -54,6 +59,7 @@ struct TrackStages
 struct PreviewCache : ClientData::Base, XMLTagHandler
 {
    explicit PreviewCache(AudacityProject &project) : project{project} {}
+   std::optional<TrackId> beforeClipNormalization;
    bool HandleXMLTag(const std::string_view &tag, const AttributesList &attrs) override;
    XMLTagHandler *HandleXMLChild(const std::string_view &tag) override;
    void HandleXMLEndTag(const std::string_view &tag) override;
@@ -544,11 +550,28 @@ void TrackWaveformPreview::SelectStage(WaveTrack &track, size_t stage)
    const auto [cache, project] = GetCache(track);
    if (!cache)
       return;
+   if (cache->beforeClipNormalization == track.GetId())
+      cache->beforeClipNormalization.reset();
    const auto entry = cache->entries.find(track.GetId());
-   if (entry == cache->entries.end() || stage > entry->second.outputs.size())
-      return;
-   entry->second.selected = stage;
+   if (entry != cache->entries.end() && stage <= entry->second.outputs.size())
+      entry->second.selected = stage;
    TrackPanel::Get(*project).RefreshTrack(&track);
+}
+
+void TrackWaveformPreview::ShowBeforeClipNormalization(WaveTrack &track)
+{
+   SelectStage(track, 0);
+   const auto [cache, project] = GetCache(track);
+   if (cache) {
+      cache->beforeClipNormalization = track.GetId();
+      TrackPanel::Get(*project).RefreshTrack(&track);
+   }
+}
+
+bool TrackWaveformPreview::IsShowingBeforeClipNormalization(const WaveTrack &track)
+{
+   const auto *cache = FindCache(track);
+   return cache && cache->beforeClipNormalization == track.GetId();
 }
 
 bool TrackWaveformPreview::IsStale(const WaveTrack &track) const
@@ -638,11 +661,53 @@ struct PreviewSpan
    size_t start, end;
 };
 
+struct SilenceRule
+{
+   size_t period{};
+   double seconds{};
+};
+
+SilenceRule ExportSilenceRule(const RealtimeEffectState &state, const EffectSettings &settings)
+{
+   if (dynamic_cast<const EffectInvert *>(state.GetEffect()))
+      return {1, 0};
+   if (const auto *reverb = settings.cast<EffectReverbSettings>()) {
+      // Estimate decay to -180 dB from the longest comb, plus margin for
+      // damping and the all-pass filters. Keep the full pre-delay.
+      constexpr double scale = 1629.0 / 44100.0;
+      const auto feedback = 1.0 - 0.7 * std::exp(std::log(0.02 / 0.7) *
+         reverb->mReverberance / 100.0);
+      const auto longestComb = scale * (0.1 + 0.9 * reverb->mRoomSize / 100.0);
+      if (!(feedback > 0.0 && feedback < 1.0) || !std::isfinite(longestComb) ||
+          !std::isfinite(reverb->mPreDelay))
+         return {};
+      const auto decay = std::log(1e-9) / std::log(feedback) * longestComb;
+      return {1, 2 + 1.25 * decay + reverb->mPreDelay / 1000.0};
+   }
+
+   const auto *plugin = PluginManager::Get().GetPlugin(state.GetID());
+   wxString name;
+   if (!plugin || !plugin->GetPath().StartsWith(wxT("http://lsp-plug.in/plugins/lv2/"), &name))
+      return {};
+   // Use conservative edge windows and an aligned restart for FFT modes.
+   constexpr size_t fftGrid = 65536;
+   if (name == wxT("para_equalizer_x8_mono") || name == wxT("para_equalizer_x8_stereo"))
+      return {fftGrid, 12};
+   if (name == wxT("gate_mono") || name == wxT("gate_stereo") ||
+       name == wxT("compressor_mono") || name == wxT("compressor_stereo") ||
+       name == wxT("mb_compressor_mono") || name == wxT("mb_compressor_stereo"))
+      return {fftGrid, 30};
+   return {};
+}
+
 std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stages &effects,
-   size_t limit, size_t frames)
+   size_t limit, size_t frames, double startTime, bool fillTrailingSilence = true,
+   const std::vector<SilenceRule> &rules = {})
 {
    const auto rate = track.GetRate();
-   constexpr double settledSeconds = 10.0;
+   double settledSeconds = 10.0;
+   for (const auto &rule : rules)
+      settledSeconds = std::max(settledSeconds, rule.seconds);
    const auto guard = static_cast<size_t>(std::ceil(settledSeconds * rate));
    const std::vector<PreviewSpan> whole{{0, frames}};
    size_t period = 1;
@@ -663,7 +728,10 @@ std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stage
             continue;
          return whole;
       }
-      const auto effectPeriod = LegacyLimiter::PreviewSilencePeriod(settings, rate);
+      const auto rule = rules.empty() ? SilenceRule{} : rules[index];
+      const auto effectPeriod = rule.period ? rule.period :
+         RealtimeNoiseReduction::IsNoiseReduction(settings) ? RealtimeNoiseReduction::hop :
+         LegacyLimiter::PreviewSilencePeriod(settings, rate);
       if (!effectPeriod)
          return whole;
       const auto multiplier = effectPeriod / std::gcd(period, effectPeriod);
@@ -672,7 +740,7 @@ std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stage
       period *= multiplier;
    }
 
-   const auto origin = std::llround(track.GetStartTime() * rate);
+   const auto origin = std::llround(startTime * rate);
    const auto toFrame = [&](double time) {
       return static_cast<size_t>(std::clamp(std::llround(time * rate) - origin,
          0LL, static_cast<long long>(frames)));
@@ -698,7 +766,8 @@ std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stage
       else
          spans.back().end = std::max(spans.back().end, last);
    }
-   spans.back().end = frames;
+   if (fillTrailingSilence)
+      spans.back().end = frames;
    return spans;
 }
 
@@ -839,7 +908,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          ++totalPasses;
    const auto timelineFrames = static_cast<size_t>(
       std::llround(result.end * result.rate) - std::llround(result.start * result.rate));
-   const auto spans = PreviewSpans(*source, effects, limit, timelineFrames);
+   const auto spans = PreviewSpans(*source, effects, limit, timelineFrames, result.start);
    const bool skipGaps = spans.size() > 1;
    size_t workFrames = expected;
    if (skipGaps) {
@@ -1050,6 +1119,116 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    cache->entries.insert_or_assign(track.GetId(), std::move(stages));
    TrackPanel::Get(*project).RefreshTrack(&track);
    return true;
+}
+
+std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
+   const WaveTrack &track, WaveTrackFactory &factory, double start, double end,
+   size_t &processedStages, const std::function<bool(size_t, size_t)> &progress)
+{
+   processedStages = 0;
+   const auto rate = track.GetRate();
+   // Restrict reuse to whole, sample-aligned tracks and leave arbitrary
+   // ranged cuts to the ordinary export mixer.
+   if (start > track.GetStartTime() || end < track.GetEndTime() ||
+       end <= start || std::abs(start * rate - std::round(start * rate)) > 1e-6 ||
+       std::abs(end * rate - std::round(end * rate)) > 1e-6)
+      return {};
+
+   const auto frames = static_cast<size_t>(std::llround(end * rate) -
+      std::llround(start * rate));
+   std::vector<size_t> rows;
+   const auto effects = GetEffectStages(track, &rows);
+   const auto &chain = RealtimeEffectList::Get(track);
+   struct Pass {
+      Mixer::Stages stages;
+      std::vector<SilenceRule> rules;
+      bool sparse{};
+   };
+   std::vector<Pass> passes;
+   for (size_t index = 0; index < effects.size(); ++index) {
+      const auto state = chain.GetStateAt(rows[index]);
+      const auto rule = ExportSilenceRule(*state, effects[index].settings);
+      const auto spans = PreviewSpans(track, {effects[index]}, 1, frames, start, false, {rule});
+      size_t work{};
+      for (const auto &span : spans)
+         work += span.end - span.start;
+      const bool sparse = work && frames - work >= static_cast<size_t>(10 * rate);
+      if (passes.empty() || passes.back().sparse != sparse)
+         passes.push_back({{}, {}, sparse});
+      passes.back().stages.push_back(effects[index]);
+      passes.back().rules.push_back(rule);
+   }
+   // The final continuous group can run directly in the export mixer.
+   if (!passes.empty() && !passes.back().sparse)
+      passes.pop_back();
+
+   TrackListHolder output;
+   const auto *source = &track;
+   const auto toTime = [rate, origin = std::llround(start * rate)](size_t frame) {
+      return (origin + static_cast<double>(frame)) / rate;
+   };
+   for (const auto &pass : passes) {
+      const auto spans = pass.sparse
+         ? PreviewSpans(*source, pass.stages, pass.stages.size(), frames, start, false, pass.rules)
+         : std::vector<PreviewSpan>{{0, frames}};
+      size_t work{};
+      for (const auto &span : spans)
+         work += span.end - span.start;
+      auto next = factory.Create(track.NChannels(), floatSample, rate);
+      auto *rendered = *next->Any<WaveTrack>().begin();
+      size_t completed{};
+      for (const auto &span : spans) {
+         if (span.start == span.end)
+            continue;
+         Mixer::Inputs inputs;
+         inputs.emplace_back(StretchingSequence::Create(*source, source->GetClipInterfaces()),
+            pass.stages);
+         Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0},
+            toTime(span.start), toTime(span.end), static_cast<unsigned>(track.NChannels()),
+            8192, false, rate, floatSample, true, nullptr, false};
+         std::vector<WaveClip *> clips;
+         size_t spanFrames{};
+         while (const auto count = mixer.Process()) {
+            bool silent = true;
+            for (size_t channel = 0; channel < track.NChannels() && silent; ++channel) {
+               const auto *samples = reinterpret_cast<const float *>(mixer.GetBuffer(channel));
+               silent = std::all_of(samples, samples + count, [](float sample) { return sample == 0; });
+            }
+            if (silent) {
+               for (auto *clip : clips)
+                  clip->Flush();
+               clips.clear();
+            }
+            else {
+               if (clips.empty())
+                  for (const auto channel : rendered->Channels())
+                     clips.push_back(channel->GetTrack().CreateClip(toTime(span.start + spanFrames)));
+               for (size_t channel = 0; channel < clips.size(); ++channel) {
+                  constSamplePtr samples[]{mixer.GetBuffer(channel)};
+                  clips[channel]->Append(samples, floatSample, count, 1, floatSample);
+               }
+            }
+            spanFrames += count;
+            completed += count;
+            if (!progress(std::min(completed, work), work))
+               return {};
+         }
+         if (spanFrames != span.end - span.start)
+            return {};
+         for (auto *clip : clips)
+            clip->Flush();
+      }
+      // Preserve the ordinary mixer path if a stage silences the entire input.
+      if (!rendered->GetNumClips())
+         return {};
+      rendered->SetGain(track.GetGain());
+      rendered->SetPan(track.GetPan());
+      rendered->SetStereoPan(track.GetStereoPan());
+      processedStages += pass.stages.size();
+      source = rendered;
+      output = std::move(next);
+   }
+   return output;
 }
 
 std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(

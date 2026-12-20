@@ -751,7 +751,7 @@ struct ClipGainJob
    }
 };
 
-std::vector<ClipGainJob> ClipGainSelection(AudacityProject &project)
+std::vector<ClipGainJob> ClipGainSelection(AudacityProject &project, WaveTrack *wholeTrack = nullptr)
 {
    std::vector<ClipGainJob> jobs;
    const auto append = [&](WaveTrack &track, WaveTrack::Interval &interval) {
@@ -767,6 +767,12 @@ std::vector<ClipGainJob> ClipGainSelection(AudacityProject &project)
       }
       jobs.push_back(std::move(job));
    };
+
+   if (wholeTrack) {
+      for (const auto &interval : wholeTrack->Intervals())
+         append(*wholeTrack, *interval);
+      return jobs;
+   }
 
    const auto [focused, exact] = SelectedIntervalOfFocusedTrack(project);
    if (focused)
@@ -880,10 +886,11 @@ void SetFixedClipGain(const CommandContext &context, bool repeat)
 
 void OnSetClipGain(const CommandContext &context) { SetFixedClipGain(context, false); }
 
-void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat = false)
+void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat = false,
+   WaveTrack *wholeTrack = nullptr, std::optional<double> targetOverride = {})
 {
    auto &project = context.project;
-   auto jobs = ClipGainSelection(project);
+   auto jobs = ClipGainSelection(project, wholeTrack);
    if (jobs.empty())
       return;
    const bool hasStereo = std::any_of(jobs.begin(), jobs.end(),
@@ -901,13 +908,13 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
             return true;
       return false;
    }();
-   bool together = canGroup && gPrefs->ReadBool(togetherKey, true);
+   bool together = wholeTrack || (canGroup && gPrefs->ReadBool(togetherKey, true));
 
-   auto targetDb = gPrefs->ReadDouble(key, loudness ? -22.0 : -0.02);
+   auto targetDb = targetOverride.value_or(gPrefs->ReadDouble(key, loudness ? -22.0 : -0.02));
    auto independentChannels = gPrefs->ReadBool(independentKey, false);
    auto useDualMono = gPrefs->ReadBool(dualMonoKey, true);
 
-   if (!repeat) {
+   if (!repeat && !targetOverride) {
       wxDialog dialog{&GetProjectFrame(project), wxID_ANY,
          (loudness ? XO("Normalize Clip Loudness") : XO("Normalize Clip Peak")).Translation()};
       auto *layout = new wxBoxSizer(wxVERTICAL);
@@ -1097,9 +1104,9 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
          const auto gain = job.result[channel];
          auto &clip = *job.clips[channel];
          if (std::isfinite(gain) && gain > 0.0) {
-            // The target describes the group, not the level of an individual clip.
-            clip.SetClipGain(gain, job.sharedNormalization
-               ? std::nullopt : std::optional<double>{targetDb}, loudness);
+            const auto base = (clip.IsSharedClipNormalization() || !job.sharedNormalization)
+               ? clip.GainBeforeClipNormalization() : clip.GetClipGain();
+            clip.SetClipGain(gain, targetDb, loudness, base, job.sharedNormalization);
             changed |= clip.GetAudioRevision() != job.revisions[channel];
          }
       }
@@ -1107,6 +1114,8 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
       ProjectHistory::Get(project).PushState(XO("Normalized clip gain"), XO("Clip Gain"));
       TrackPanel::Get(project).Refresh(false);
    }
+   if (wholeTrack)
+      return;
    if (loudness)
       RegisterClipGainRepeat(project,
          [](const CommandContext &next) { NormalizeClipGain(next, true, true); },
@@ -1154,4 +1163,11 @@ AttachedItem sNormalizeClipLoudness{ wxT("Edit/Other/Clip"),
    Command(L"NormalizeClipLoudness", XXO("Normalize Clip Loudness..."),
       OnNormalizeClipLoudness, ClipGainSelectionFlag() | AudioIONotBusyFlag()) };
 
+}
+
+void NormalizeTrackClips(AudacityProject &project, WaveTrack &track, bool loudness,
+   double target)
+{
+   const CommandContext context{project};
+   NormalizeClipGain(context, loudness, false, &track, target);
 }

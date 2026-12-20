@@ -567,7 +567,8 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    const auto gain = peakTargetDb && peak > 0.0 && std::isfinite(peak)
       ? std::pow(10.0, *peakTargetDb / 20.0) / peak : 1.0;
    for (auto clip : clips) {
-      clip->SetClipGain(gain, peak > 0.0 && std::isfinite(peak) ? peakTargetDb : std::nullopt);
+      clip->SetClipGain(gain, peak > 0.0 && std::isfinite(peak) ? peakTargetDb : std::nullopt,
+         false, 1.0);
       clip->UpdateEnvelopeTrackLen();
       clip->MarkChanged();
    }
