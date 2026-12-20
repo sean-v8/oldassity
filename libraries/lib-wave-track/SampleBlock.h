@@ -13,9 +13,7 @@ SampleBlock.h
 #include "SampleFormat.h"
 #include "AudioSegmentSampleView.h"
 
-#include <array>
 #include <functional>
-#include <vector>
 #include <memory>
 #include <unordered_set>
 
@@ -107,11 +105,6 @@ public:
    // Make a range of a linked block in its existing project. An empty
    // result means this block has no link that can be preserved.
    virtual SampleBlockPtr SliceLinked(size_t, size_t) const { return {}; }
-   using FineWaveformSummary = std::vector<std::array<float, 3>>;
-   // Workers may retain the preparation callback, but never a database block.
-   virtual std::shared_ptr<const FineWaveformSummary> CachedFineWaveform() const { return {}; }
-   virtual std::function<void()> PrepareFineWaveform() const { return {}; }
-
    virtual wxString GetExternalAudioPath() const { return {}; }
    virtual ExternalAudioSource GetExternalAudioSource() const { return {}; }
 

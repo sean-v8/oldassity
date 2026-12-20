@@ -29,7 +29,6 @@ Paul Licameli split from WaveChannelView.cpp
 #include "../../../../TrackWaveformPreview.h"
 #include "../../../../TrackArtist.h"
 #include "../../../../TrackPanelDrawingContext.h"
-#include "../../../../TrackPanel.h"
 #include "../../../../TrackPanelMouseEvent.h"
 #include "ViewInfo.h"
 #include "WaveClip.h"
@@ -780,10 +779,8 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
             // fisheye moves over the background, there is then less to do when
             // redrawing.
 
-            const auto tracks = track.GetOwner();
-            auto *project = tracks ? tracks->GetOwner() : nullptr;
-            if (!clipCache.GetWaveDisplay(clip, display, t0, averagePixelsPerSecond,
-               project ? &TrackPanel::Get(*project) : nullptr))
+            if (!clipCache.GetWaveDisplay(clip,
+               display, t0, averagePixelsPerSecond))
                return;
          }
       }
