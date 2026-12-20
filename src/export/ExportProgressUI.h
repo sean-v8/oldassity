@@ -18,12 +18,15 @@
 #include "ExportPlugin.h"
 #include "wxFileNameWrapper.h"
 
+class AudacityProject;
 class ExportProcessorDelegate;
 class Exporter;
 
 namespace ExportProgressUI
 {
-   ExportResult Show(ExportTask exportTask);
+   ExportResult Show(ExportTask exportTask, AudacityProject *project = nullptr);
+   std::unique_ptr<BasicUI::ProgressDialog> MakeProgress(AudacityProject *project,
+      const TranslatableString &title, const TranslatableString &message, unsigned flags);
 
    template<typename Callable>
    void ExceptionWrappedCall(Callable callable)

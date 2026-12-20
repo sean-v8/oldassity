@@ -62,6 +62,7 @@ public:
    ~ExportAudioDialog() override;
 
    bool Show(bool show = true) override;
+   bool RunExport();
 private:
    
    void PopulateOrExchange(ShuttleGui& S);
