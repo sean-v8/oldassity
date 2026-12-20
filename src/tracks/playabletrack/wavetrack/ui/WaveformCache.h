@@ -15,7 +15,6 @@
 
 class WaveCache;
 class WaveChannelInterval;
-class TrackPanel;
 
 struct WaveClipWaveformCache final : WaveClipListener
 {
@@ -36,8 +35,7 @@ struct WaveClipWaveformCache final : WaveClipListener
 
    /** Getting high-level data for screen display */
    bool GetWaveDisplay(const WaveChannelInterval &clip,
-      WaveDisplay &display, double t0, double pixelsPerSecond,
-      TrackPanel *repaint = nullptr);
+      WaveDisplay &display, double t0, double pixelsPerSecond);
 };
 
 #endif

@@ -12,8 +12,6 @@
 #define __AUDACITY_GET_WAVE_DISPLAY__
 
 #include <cstddef>
-#include <functional>
-#include <vector>
 class Sequence;
 class sampleCount;
 
@@ -25,7 +23,6 @@ class sampleCount;
 // Return true if successful.
 bool GetWaveDisplay(const Sequence &sequence,
    float *min, float *max, float *rms,
-   size_t len, const sampleCount *where,
-   std::vector<std::function<void()>> *refinement = nullptr);
+   size_t len, const sampleCount *where);
 
 #endif

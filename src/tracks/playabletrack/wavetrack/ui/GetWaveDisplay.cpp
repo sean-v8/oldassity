@@ -63,8 +63,7 @@ struct MinMaxSumsq
 
 bool GetWaveDisplay(const Sequence &sequence,
    float *min, float *max, float *rms,
-   size_t len, const sampleCount *where,
-   std::vector<std::function<void()>> *refinement)
+   size_t len, const sampleCount *where)
 {
    wxASSERT(len > 0);
    const auto s0 = std::max(sampleCount(0), where[0]);
@@ -142,19 +141,8 @@ bool GetWaveDisplay(const Sequence &sequence,
       // a large part of the external recording on the first zoom.
       const bool linkedOverview = samplesPerPixel >= 16384 &&
          !seqBlock.sb->GetExternalAudioPath().empty();
-      std::shared_ptr<const SampleBlock::FineWaveformSummary> cachedFine;
-      bool draft = false;
-      if (refinement && !linkedOverview && samplesPerPixel >= 256 &&
-          samplesPerPixel < 65536 && !seqBlock.sb->GetExternalAudioPath().empty()) {
-         cachedFine = seqBlock.sb->CachedFineWaveform();
-         if (!cachedFine) {
-            draft = true;
-            if (auto work = seqBlock.sb->PrepareFineWaveform())
-               refinement->push_back(std::move(work));
-         }
-      }
       const int divisor =
-           (samplesPerPixel >= 65536 || linkedOverview || draft) ? 65536
+           (samplesPerPixel >= 65536 || linkedOverview) ? 65536
          : (samplesPerPixel >= 256) ? 256
          : 1;
 
@@ -192,16 +180,7 @@ bool GetWaveDisplay(const Sequence &sequence,
          // Read triples
          // Ignore the return value.
          // This function fills with zeroes if read fails
-         if (cachedFine) {
-            for (size_t i = 0; i < num; ++i) {
-               const auto frame = startPosition + i;
-               const auto peak = frame < cachedFine->size() ? (*cachedFine)[frame]
-                  : std::array<float, 3>{FLT_MAX, -FLT_MAX, 0.0f};
-               std::copy(peak.begin(), peak.end(), temp.get() + i * peak.size());
-            }
-         }
-         else
-            seqBlock.sb->GetSummary256(temp.get(), startPosition, num);
+         seqBlock.sb->GetSummary256(temp.get(), startPosition, num);
          break;
       case 65536:
          // Read triples
