@@ -3,6 +3,7 @@
 #include "../commands/CommandManager.h"
 #include "LogWindow.h"
 #include <wx/menu.h>
+#include <wx/textctrl.h>
 
 #include "../TrackWaveformPreview.h"
 
@@ -250,10 +251,23 @@ struct OperationsToolBar::EffectProgress final
       }
       if (type == wxEVT_MENU_OPEN)
          return allowLog ? Event_Skip : Event_Ignore;
-      if (type == wxEVT_MENU)
-         return allowLog && CommandManager::Get(toolbar.mProject)
-            .GetNameFromNumericID(event.GetId()) == CommandID{wxT("Log")}
-            ? Event_Skip : Event_Ignore;
+      if (type == wxEVT_MENU) {
+         if (!allowLog)
+            return Event_Ignore;
+         const auto id = event.GetId();
+         const auto command = CommandManager::Get(toolbar.mProject).GetNameFromNumericID(id);
+         if (command == CommandID{wxT("Log")})
+            return Event_Skip;
+         auto *log = LogWindow::GetWindow();
+         auto *text = dynamic_cast<wxTextCtrl *>(wxWindow::FindFocus());
+         if (log && text && log->IsDescendant(text)) {
+            if (id == wxID_COPY || command == CommandID{wxT("Copy")})
+               text->Copy();
+            else if (id == wxID_SELECTALL || command == CommandID{wxT("SelectAll")})
+               text->SelectAll();
+         }
+         return Event_Ignore;
+      }
       auto *window = dynamic_cast<wxWindow *>(event.GetEventObject());
       if (!window || (allowLog && dynamic_cast<wxMenuBar *>(window)))
          return Event_Skip;
