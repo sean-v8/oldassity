@@ -10,7 +10,6 @@
 
 #include "MovableControl.h"
 #include <wx/sizer.h>
-#include <wx/wupdlock.h>
 
 wxDEFINE_EVENT(EVT_MOVABLE_CONTROL_DRAG_STARTED, MovableControlEvent);
 wxDEFINE_EVENT(EVT_MOVABLE_CONTROL_DRAG_POSITION, MovableControlEvent);
@@ -116,11 +115,13 @@ void MovableControl::OnKeyDown(wxKeyEvent& evt)
          return;
       }
       
-      const auto targetIndex = std::clamp(
-         keyCode == WXK_DOWN ? sourceIndex + 1 : sourceIndex - 1,
-         0,
-         static_cast<int>(GetParent()->GetSizer()->GetItemCount()) - 1
-      );
+      const int direction = keyCode == WXK_DOWN ? 1 : -1;
+      const auto count = static_cast<int>(GetParent()->GetSizer()->GetItemCount());
+      auto targetIndex = sourceIndex + direction;
+      while (targetIndex >= 0 && targetIndex < count && !IsMovableItem(targetIndex))
+         targetIndex += direction;
+      if (targetIndex < 0 || targetIndex >= count)
+         return;
       if(sourceIndex != targetIndex)
       {
          mSourceIndex = sourceIndex;
@@ -132,109 +133,91 @@ void MovableControl::OnKeyDown(wxKeyEvent& evt)
       evt.Skip();
 }
 
-void MovableControl::OnMouseCaptureLost(wxMouseCaptureLostEvent& event)
+void MovableControl::SetDragHandle(wxWindow &handle)
 {
-   if(mDragging)
-      DragFinished();
+   // Mouse events from a child window do not propagate to the row.
+   handle.Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &event) { OnMouseDown(event); });
+   handle.Bind(wxEVT_LEFT_DCLICK, [this](wxMouseEvent &event) { OnMouseDown(event); });
 }
 
-void MovableControl::DragFinished()
+bool MovableControl::IsMovableItem(int index) const
 {
-   if(auto parent = GetParent())
-   {
-      wxWindowUpdateLocker freeze(this);
-      ProcessDragEvent(parent, EVT_MOVABLE_CONTROL_DRAG_FINISHED);
-   }
+   const auto *row = dynamic_cast<MovableControl *>(
+      GetParent()->GetSizer()->GetItem(index)->GetWindow());
+   return row && row->mMovable;
+}
+
+void MovableControl::OnMouseCaptureLost(wxMouseCaptureLostEvent &)
+{
+   if (mDragging)
+      DragFinished(true);
+}
+
+void MovableControl::DragFinished(bool cancelled)
+{
    mDragging = false;
+   if (cancelled)
+      mTargetIndex = mSourceIndex;
+   if (auto *parent = GetParent())
+      ProcessDragEvent(parent, EVT_MOVABLE_CONTROL_DRAG_FINISHED);
 }
 
-void MovableControl::OnMouseDown(wxMouseEvent& evt)
+void MovableControl::OnMouseDown(wxMouseEvent &event)
 {
-   if (!mMovable) {
-      evt.Skip();
-      return;
-   }
-
-   if(mDragging)
-   {
-      DragFinished();
+   if (!mMovable || GetCapture()) {
+      event.Skip();
       return;
    }
 
    mSourceIndex = mTargetIndex = FindIndexInParent();
-   if(mSourceIndex != -1)
-   {
-      CaptureMouse();
-      ProcessDragEvent(GetParent(), EVT_MOVABLE_CONTROL_DRAG_STARTED);
+   if (mSourceIndex < 0)
+      return;
 
-      mInitialPosition = evt.GetPosition();
-      mDragging=true;
+   CaptureMouse();
+   mDragging = true;
+   ProcessDragEvent(GetParent(), EVT_MOVABLE_CONTROL_DRAG_STARTED);
+}
+
+void MovableControl::OnMouseUp(wxMouseEvent &)
+{
+   if (!mDragging)
+      return;
+
+   mDragging = false;
+   if (HasCapture())
+      ReleaseMouse();
+   DragFinished(false);
+}
+
+void MovableControl::OnMove(wxMouseEvent &event)
+{
+   if (!mDragging)
+      return;
+
+   auto *parent = GetParent();
+   auto *sizer = parent ? dynamic_cast<wxBoxSizer *>(parent->GetSizer()) : nullptr;
+   if (!sizer || sizer->GetOrientation() != wxVERTICAL ||
+       mSourceIndex >= static_cast<int>(sizer->GetItemCount()))
+      return;
+
+   const auto y = parent->ScreenToClient(ClientToScreen(event.GetPosition())).y;
+   const auto midpoint = [sizer](int index) {
+      const auto *item = sizer->GetItem(index);
+      return item->GetPosition().y + item->GetSize().y / 2;
+   };
+   auto target = mSourceIndex;
+   const int direction = y < midpoint(mSourceIndex) ? -1 : 1;
+   const auto count = static_cast<int>(sizer->GetItemCount());
+   for (auto index = mSourceIndex + direction; index >= 0 && index < count;
+        index += direction) {
+      if ((direction < 0 && y > midpoint(index)) ||
+          (direction > 0 && y < midpoint(index)))
+         break;
+      if (IsMovableItem(index))
+         target = index;
    }
-}
-
-void MovableControl::OnMouseUp(wxMouseEvent& evt)
-{
-   if(!mDragging)
-      return;
-
-   ReleaseMouse();
-
-   DragFinished();
-}
-
-void MovableControl::OnMove(wxMouseEvent& evt)
-{
-   if(!mDragging)
-      return;
-
-   auto parent = GetParent();
-   if(!parent)
-      return;
-
-   wxPoint newPosition = wxGetMousePosition() - mInitialPosition;
-   Move(GetParent()->ScreenToClient(newPosition));
-
-   if(auto boxSizer = dynamic_cast<wxBoxSizer*>(parent->GetSizer()))
-   {
-      if(boxSizer->GetOrientation() == wxVERTICAL)
-      {
-         auto targetIndex = mSourceIndex;
-
-         //assuming that items are ordered from top to bottom (i > j <=> y(i) > y(j))
-         //compare wxSizerItem position with the current MovableControl position!
-         if(GetPosition().y < boxSizer->GetItem(mSourceIndex)->GetPosition().y)
-         {
-            //moving up
-            for(int i = 0; i < mSourceIndex; ++i)
-            {
-               const auto item = boxSizer->GetItem(i);
-
-               if(GetRect().GetTop() <= item->GetPosition().y + item->GetSize().y / 2)
-               {
-                  targetIndex = i;
-                  break;
-               }
-            }
-         }
-         else
-         {
-            //moving down
-            for(int i = static_cast<int>(boxSizer->GetItemCount()) - 1; i > mSourceIndex; --i)
-            {
-               const auto item = boxSizer->GetItem(i);
-               if(GetRect().GetBottom() >= item->GetPosition().y + item->GetSize().y / 2)
-               {
-                  targetIndex = i;
-                  break;
-               }
-            }
-         }
-
-         if(targetIndex != mTargetIndex)
-         {
-            mTargetIndex = targetIndex;
-            ProcessDragEvent(parent, EVT_MOVABLE_CONTROL_DRAG_POSITION);
-         }
-      }
+   if (target != mTargetIndex) {
+      mTargetIndex = target;
+      ProcessDragEvent(parent, EVT_MOVABLE_CONTROL_DRAG_POSITION);
    }
 }
