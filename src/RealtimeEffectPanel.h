@@ -51,7 +51,8 @@ class RealtimeEffectPanel : public wxPanel
    wxPanel *mPreviewStage{};
    wxPanel *mSourceNormalization{};
    AButton *mSourcePeak{}, *mSourceLoudness{};
-   wxStaticText *mSourcePeakTarget{}, *mSourceLoudnessTarget{}, *mSourceMixed{};
+   wxStaticText *mSourcePeakTarget{}, *mSourceLoudnessTarget{};
+   wxStaticText *mSourcePeakResult{}, *mSourceLoudnessResult{};
    wxTimer mPreviewTimer{this};
    wxStaticText *mPreviewDetails{};
    WaveTrack *PreviewTrack() const;

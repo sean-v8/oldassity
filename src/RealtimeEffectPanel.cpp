@@ -544,7 +544,9 @@ namespace
 
    struct SourceNormalization {
       std::optional<std::pair<bool, double>> target;
+      double gainDb{};
       bool mixed{};
+      bool mixedGain{};
    };
 
    SourceNormalization ReadSourceNormalization(WaveTrack &track)
@@ -560,13 +562,18 @@ namespace
             const auto target = clip->GetClipGainTarget();
             const auto value = target
                ? std::optional{std::make_pair(clip->IsClipGainLoudness(), *target)} : std::nullopt;
+            const auto gainDb = 20.0 * std::log10(
+               clip->GetClipGain() / clip->GainBeforeClipNormalization());
             if (first) {
+               result.gainDb = gainDb;
                result.target = value;
                gain = clip->GetClipGain();
                first = false;
             }
-            else if (value != result.target || (!value && clip->GetClipGain() != gain))
-               result.mixed = true;
+            else {
+               result.mixed |= value != result.target || (!value && clip->GetClipGain() != gain);
+               result.mixedGain |= std::abs(gainDb - result.gainDb) >= 0.005;
+            }
          }
       if (result.mixed)
          result.target.reset();
@@ -801,7 +808,7 @@ namespace
          addMode(1, XO("Peak"), mPeakToggle, mPeakTarget, mPeakResult);
          addMode(2, XO("LUFS"), mLoudnessToggle, mLoudnessTarget, mLoudnessResult);
          mNormalizationControls = normalization;
-         vSizer->Add(normalization, 0, wxEXPAND | wxBOTTOM, 3);
+         vSizer->Add(normalization, 0, wxEXPAND | wxBOTTOM, FromDIP(5));
          vSizer->Show(mNormalizationControls, false);
 
 
@@ -921,7 +928,10 @@ namespace
                mShowingNormalization = true;
                GetSizer()->Show(mNormalControls, false);
                GetSizer()->Show(mNormalizationControls, true);
-               SetMinSize({-1, GetSizer()->CalcMin().y});
+            }
+            const auto height = GetSizer()->CalcMin().y;
+            if (GetMinSize().y != height) {
+               SetMinSize({-1, height});
                InvalidateBestSize();
                GetParent()->InvalidateBestSize();
             }
@@ -1591,8 +1601,21 @@ public:
 
    void RefreshPreviewGainLabels()
    {
-      for (size_t row = 0; row < EffectRowCount(); ++row)
+      auto *sizer = mEffectListContainer->GetSizer();
+      bool needsLayout = false;
+      for (size_t row = 0; row < EffectRowCount(); ++row) {
          RefreshPreviewGainLabel(row);
+         auto *window = sizer->GetItem(row)->GetWindow();
+         if (window && window->GetSize().y < window->GetMinSize().y)
+            needsLayout = true;
+      }
+      if (needsLayout) {
+         mEffectListContainer->InvalidateBestSize();
+         InvalidateBestSize();
+         Layout();
+         FitInside();
+         mEffectListContainer->Layout();
+      }
    }
 
    void RefreshPreviewGainLabel(size_t row)
@@ -1952,9 +1975,10 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    mEffectList = EffectList;
    auto *trackStack = safenew wxBoxSizer(wxHORIZONTAL);
    mSourceNormalization = safenew wxPanel(mEffectList, wxID_ANY);
-   auto *sourceSizer = new wxBoxSizer(wxHORIZONTAL);
+   auto *sourceSizer = new wxBoxSizer(wxVERTICAL);
    const auto addSourceMode = [&](bool loudness, const TranslatableString &name,
-         AButton *&button, wxStaticText *&target) {
+         AButton *&button, wxStaticText *&target, wxStaticText *&result) {
+      auto *line = new wxBoxSizer(wxHORIZONTAL);
       auto *themedButton = safenew ThemedAButtonWrapper<AButton>(mSourceNormalization);
       button = themedButton;
       themedButton->SetTranslatableLabel(name);
@@ -1965,10 +1989,18 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       const auto size = theTheme.ImageSize(bmpEffectOff);
       button->SetMinSize(size);
       button->SetMaxSize(size);
-      sourceSizer->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+      line->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+      auto *label = safenew wxStaticText(mSourceNormalization, wxID_ANY, name.Translation());
+      label->SetFont(GetFont().Smaller());
+      line->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 5);
       target = safenew wxStaticText(mSourceNormalization, wxID_ANY, wxEmptyString);
+      target->SetFont(GetFont().Smaller());
       target->SetToolTip(XO("Double-click to edit target").Translation());
-      sourceSizer->Add(target, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+      line->Add(target, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+      result = safenew wxStaticText(mSourceNormalization, wxID_ANY, wxEmptyString);
+      result->SetFont(GetFont().Smaller());
+      line->Add(result, 0, wxALIGN_CENTER_VERTICAL);
+      sourceSizer->Add(line, 0, wxEXPAND | wxBOTTOM, FromDIP(2));
       button->Bind(wxEVT_BUTTON, [this, loudness](wxCommandEvent &) {
          ChangeSourceNormalization(loudness, false);
       });
@@ -1976,10 +2008,8 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          ChangeSourceNormalization(loudness, true);
       });
    };
-   addSourceMode(false, XO("Peak"), mSourcePeak, mSourcePeakTarget);
-   addSourceMode(true, XO("LUFS"), mSourceLoudness, mSourceLoudnessTarget);
-   mSourceMixed = safenew wxStaticText(mSourceNormalization, wxID_ANY, wxEmptyString);
-   sourceSizer->Add(mSourceMixed, 0, wxALIGN_CENTER_VERTICAL);
+   addSourceMode(false, XO("Peak"), mSourcePeak, mSourcePeakTarget, mSourcePeakResult);
+   addSourceMode(true, XO("LUFS"), mSourceLoudness, mSourceLoudnessTarget, mSourceLoudnessResult);
    mSourceNormalization->SetSizer(sourceSizer);
    mEffectList->GetSizer()->Prepend(mSourceNormalization, 0, wxEXPAND | wxLEFT | wxBOTTOM, 5);
    mEffectList->ReservePreviewSourceRow();
@@ -2403,7 +2433,15 @@ void RealtimeEffectPanel::UpdatePreviewStage()
    const auto state = track ? ReadSourceNormalization(*track) : SourceNormalization{};
    const bool canEdit = track && track->GetNumClips() > 0 &&
       !ProjectAudioIO::Get(mProject).IsAudioActive() && !TrackWaveformPreview::GetProgress(*track);
-   const auto updateSourceMode = [&](bool loudness, AButton &button, wxStaticText &target) {
+   bool sourceLayoutChanged = false;
+   const auto updateLabel = [&](wxStaticText &control, const wxString &text) {
+      if (control.GetLabel() != text) {
+         control.SetLabel(text);
+         sourceLayoutChanged = true;
+      }
+   };
+   const auto updateSourceMode = [&](bool loudness, AButton &button,
+         wxStaticText &target, wxStaticText &result) {
       const bool active = state.target && state.target->first == loudness;
       if (button.IsDown() != active)
          active ? button.PushDown() : button.PopUp();
@@ -2411,19 +2449,19 @@ void RealtimeEffectPanel::UpdatePreviewStage()
          button.SetEnabled(canEdit);
       const auto db = active ? state.target->second :
          gPrefs->ReadDouble(SourceNormalizationKey(loudness), loudness ? -22.0 : -0.02);
-      const auto text = (loudness ? XO("LUFS %.1f") : XO("Peak %.2f")).Format(db).Translation();
-      if (target.GetLabel() != text) {
-         target.SetLabel(text);
-         mSourceNormalization->Layout();
-      }
+      updateLabel(target, wxString::Format(loudness ? wxT("%.1f") : wxT("%.2f"), db));
+      wxString gain;
+      if (active)
+         gain = state.mixedGain ? XO("(varies by clip)").Translation()
+            : wxString::Format(wxT("(%+.2f dB)"), state.gainDb);
+      else if (state.mixed && !loudness)
+         gain = XO("(mixed)").Translation();
+      updateLabel(result, gain);
    };
-   updateSourceMode(false, *mSourcePeak, *mSourcePeakTarget);
-   updateSourceMode(true, *mSourceLoudness, *mSourceLoudnessTarget);
-   const auto mixed = state.mixed ? XO("Mixed").Translation() : wxString{};
-   if (mSourceMixed->GetLabel() != mixed) {
-      mSourceMixed->SetLabel(mixed);
+   updateSourceMode(false, *mSourcePeak, *mSourcePeakTarget, *mSourcePeakResult);
+   updateSourceMode(true, *mSourceLoudness, *mSourceLoudnessTarget, *mSourceLoudnessResult);
+   if (sourceLayoutChanged)
       mSourceNormalization->Layout();
-   }
    wxString label;
    if (const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr) {
       const auto &selection = ViewInfo::Get(mProject).selectedRegion;
