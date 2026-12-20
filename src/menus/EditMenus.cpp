@@ -900,8 +900,12 @@ void OnCopySelectionToExtractTrack(const CommandContext &context)
          inserted.emplace_back(&target, clip.get());
       }
    }
-   if (newTrack)
-      tracks.Append(std::move(*newTrack));
+   if (newTrack) {
+      const Track *lastLabels = nullptr;
+      for (const auto *labels : tracks.Any<const LabelTrack>())
+         lastLabels = labels;
+      tracks.Insert(lastLabels, std::move(*newTrack));
+   }
    inserted.clear();
    TrackFocus::Get(project).Set(source);
    destinationId = destination->GetId();
