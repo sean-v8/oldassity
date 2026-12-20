@@ -21,6 +21,15 @@
 #include "WaveTrack.h"
 #include "WaveTrackUtilities.h"
 #include "WaveClip.h"
+#include "Envelope.h"
+#include "Internat.h"
+#include "MemoryX.h"
+#include "Prefs.h"
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <vector>
+#include <wx/textdlg.h>
 #include "SampleBlock.h"
 #include "../commands/CommandContext.h"
 #include "../commands/CommandManager.h"
@@ -704,6 +713,203 @@ void OnPaste(const CommandContext &context)
    }
 }
 
+struct ExtractDestination final : ClientData::Base
+{
+   std::optional<TrackId> track;
+};
+
+const AudacityProject::AttachedObjects::RegisteredFactory extractDestinationKey{
+   [](AudacityProject &) { return std::make_unique<ExtractDestination>(); }
+};
+
+ExtractDestination &GetExtractDestination(AudacityProject &project)
+{
+   return project.AttachedObjects::Get<ExtractDestination>(extractDestinationKey);
+}
+
+constexpr auto extractFadeKey = wxT("/Editing/ExtractFadeSeconds");
+
+double ExtractFadeSeconds()
+{
+   const auto seconds = gPrefs->ReadDouble(extractFadeKey, 0.5);
+   return std::isfinite(seconds) && seconds >= 0 && seconds <= 60 ? seconds : 0.5;
+}
+
+WaveTrack *SingleSelectedWaveTrack(AudacityProject &project)
+{
+   const auto selected = TrackList::Get(project).Selected<WaveTrack>();
+   return selected.size() == 1 ? *selected.begin() : nullptr;
+}
+
+void OnSetExtractDestination(const CommandContext &context)
+{
+   auto &project = context.project;
+   if (const auto *track = SingleSelectedWaveTrack(project))
+      GetExtractDestination(project).track = track->GetId();
+   else
+      BasicUI::ShowMessageBox(XO("Select one audio track to use as the extraction destination."));
+}
+
+void OnSetExtractFade(const CommandContext &context)
+{
+   wxTextEntryDialog dialog(&GetProjectFrame(context.project),
+      XO("Seconds at each end (0 for no fades)").Translation(),
+      XO("Extraction Fade Length").Translation(),
+      Internat::ToDisplayString(ExtractFadeSeconds(), 3));
+   if (dialog.ShowModal() != wxID_OK)
+      return;
+
+   double seconds{};
+   if (!Internat::CompatibleToDouble(dialog.GetValue(), &seconds) ||
+       !std::isfinite(seconds) || seconds < 0 || seconds > 60) {
+      BasicUI::ShowMessageBox(XO("Enter a fade length between 0 and 60 seconds."));
+      return;
+   }
+
+   gPrefs->Write(extractFadeKey, seconds);
+   gPrefs->Flush();
+}
+
+void ApplyExtractFades(WaveClip &clip, double seconds)
+{
+   const auto *original = clip.GetEnvelope();
+   const auto offset = original->GetOffset();
+   const auto start = clip.GetPlayStartTime() - offset;
+   const auto sampleTime = clip.GetStretchRatio() / clip.GetRate();
+   const auto end = clip.GetPlayEndTime() - offset - sampleTime;
+   // Leave a full-level center, even for selections shorter than two fades.
+   const auto fade = std::min(seconds, (end - start - sampleTime) / 2);
+   if (fade < sampleTime)
+      return;
+
+   const auto gain = [&](double t, double value) {
+      const auto position = std::min(t - start, end - t);
+      const auto multiplier = std::clamp(position / fade, 0.0, 1.0);
+      return std::max(original->GetMinValue(), value * multiplier);
+   };
+   std::vector<std::pair<double, double>> points;
+   for (size_t i = 0; i < original->GetNumberOfPoints(); ++i) {
+      const auto &point = (*original)[static_cast<int>(i)];
+      const auto t = point.GetT();
+      // Preserve hidden-audio points and discontinuities in the original.
+      points.emplace_back(t, t >= start && t <= end ? gain(t, point.GetVal()) : point.GetVal());
+   }
+
+   const auto add = [&](double t) {
+      if (std::none_of(points.begin(), points.end(), [t](const auto &point) {
+             return point.first == t;
+          }))
+         points.emplace_back(t, gain(t, original->GetValue(t + offset)));
+   };
+   // Extra knots near zero keep the envelope close to a linear fade even
+   // when the clip uses exponential envelope interpolation.
+   add(start);
+   add(end);
+   for (int i = 1; i <= 16; ++i) {
+      const auto fraction = i / 16.0;
+      const auto time = fade * fraction * fraction;
+      add(start + time);
+      add(end - time);
+   }
+   std::stable_sort(points.begin(), points.end(),
+      [](const auto &a, const auto &b) { return a.first < b.first; });
+   auto envelope = std::make_unique<Envelope>(*original);
+   envelope->Clear();
+   for (const auto &[time, value] : points)
+      envelope->Insert(time, value);
+   clip.SetEnvelope(std::move(envelope));
+}
+
+void OnCopySelectionToExtractTrack(const CommandContext &context)
+{
+   auto &project = context.project;
+   auto &tracks = TrackList::Get(project);
+   auto *source = SingleSelectedWaveTrack(project);
+   if (!source || source->NChannels() > 2) {
+      BasicUI::ShowMessageBox(XO("Select a time range on one mono or stereo audio track."));
+      return;
+   }
+   auto &destinationId = GetExtractDestination(project).track;
+   auto *destination = destinationId
+      ? dynamic_cast<WaveTrack *>(tracks.FindById(*destinationId)) : nullptr;
+   if (destination == source) {
+      BasicUI::ShowMessageBox(XO("Choose a source track other than the extraction destination."));
+      return;
+   }
+   if (destination && (destination->NChannels() != source->NChannels() ||
+                       destination->GetRate() != source->GetRate())) {
+      BasicUI::ShowMessageBox(XO("The extraction destination must have the same channel count and sample rate as the source."));
+      return;
+   }
+
+   const auto &selection = ViewInfo::Get(project).selectedRegion;
+   const auto start = source->SnapToSample(selection.t0());
+   const auto end = source->SnapToSample(selection.t1());
+   if (end <= start)
+      return;
+
+   // Copy uses selection-relative times. Restore the original timeline
+   // by shifting each clip by the selection start, including leading gaps.
+   auto copy = source->Copy(start, end, false);
+   auto *extract = *copy->Any<WaveTrack>().begin();
+   const auto seconds = ExtractFadeSeconds();
+   size_t count{};
+   for (const auto channel : extract->Channels())
+      for (const auto &clip : channel->GetTrack().GetClips()) {
+         clip->ShiftBy(start);
+         ApplyExtractFades(*clip, seconds);
+         ++count;
+      }
+   if (count == 0)
+      return;
+
+   TrackListHolder newTrack;
+   if (!destination) {
+      newTrack = WaveTrackFactory::Get(project).Create(
+         source->NChannels(), source->GetSampleFormat(), source->GetRate());
+      destination = *newTrack->Any<WaveTrack>().begin();
+      destination->SetName(XO("Extracts").Translation());
+   }
+
+   // Validate every channel before touching the destination. Selections
+   // spanning source gaps can still fit around existing destination clips.
+   for (size_t i = 0; i < extract->NChannels(); ++i) {
+      const auto channel = extract->GetChannel(i);
+      const auto target = destination->GetChannel(i);
+      for (const auto &clip : channel->GetTrack().GetClips())
+         if (!target->GetTrack().IsEmpty(clip->GetPlayStartTime(), clip->GetPlayEndTime())) {
+            BasicUI::ShowMessageBox(XO("The extraction overlaps audio already on the destination track."));
+            return;
+         }
+   }
+
+   std::vector<std::pair<WaveTrack *, WaveClip *>> inserted;
+   inserted.reserve(count);
+   const auto rollback = finally([&] {
+      for (const auto &[track, clip] : inserted)
+         track->RemoveAndReturnClip(clip);
+   });
+   for (size_t i = 0; i < extract->NChannels(); ++i) {
+      const auto channel = extract->GetChannel(i);
+      auto &target = destination->GetChannel(i)->GetTrack();
+      for (const auto &clip : channel->GetTrack().GetClips()) {
+         if (!target.AddClip(clip)) {
+            BasicUI::ShowMessageBox(XO("The destination could not accept the extracted audio."));
+            return;
+         }
+         inserted.emplace_back(&target, clip.get());
+      }
+   }
+   if (newTrack)
+      tracks.Append(std::move(*newTrack));
+   inserted.clear();
+   TrackFocus::Get(project).Set(source);
+   destinationId = destination->GetId();
+   ProjectHistory::Get(project).PushState(
+      XO("Copied selection to extract track"), XO("Copy to Extract Track"));
+   TrackPanel::Get(project).Refresh(false);
+}
+
 void OnDuplicate(const CommandContext &context)
 {
    auto &project = context.project;
@@ -1160,6 +1366,16 @@ BaseItemSharedPtr EditMenu()
          /* i18n-hint: (verb)*/
          Command( wxT("Duplicate"), XXO("Duplic&ate"), OnDuplicate,
             NotBusyTimeAndTracksFlags, wxT("Ctrl+D") ),
+         Menu(wxT("ExtractTrack"), XXO("E&xtract Track"),
+            Command(wxT("CopySelectionToExtractTrack"), XXO("&Copy Selection to Extract Track"),
+               OnCopySelectionToExtractTrack,
+               AudioIONotBusyFlag() | TimeSelectedFlag() | WaveTracksSelectedFlag() | NoAutoSelect(),
+               wxT("Ctrl+Alt+Shift+C")),
+            Command(wxT("SetExtractDestination"), XXO("&Use Selected Track as Destination"),
+               OnSetExtractDestination, AudioIONotBusyFlag() | WaveTracksSelectedFlag() | NoAutoSelect()),
+            Command(wxT("SetExtractFade"), XXO("&Fade Length…"),
+               OnSetExtractFade, AudioIONotBusyFlag())
+         ),
 
          Section( "",
             Menu( wxT("RemoveSpecial"), XXO("R&emove Special"),
