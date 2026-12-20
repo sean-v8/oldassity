@@ -249,6 +249,22 @@ struct OperationsToolBar::EffectProgress final
          }
          return Event_Skip;
       }
+      if (allowLog && type == wxEVT_CHAR_HOOK) {
+         const auto &key = static_cast<const wxKeyEvent &>(event);
+         auto *log = LogWindow::GetWindow();
+         auto *text = dynamic_cast<wxTextCtrl *>(wxWindow::FindFocus());
+         if (log && text && log->IsDescendant(text) && key.CmdDown() &&
+             !key.AltDown() && !key.ShiftDown()) {
+            if (key.GetKeyCode() == 'C') {
+               text->Copy();
+               return Event_Ignore;
+            }
+            if (key.GetKeyCode() == 'A') {
+               text->SelectAll();
+               return Event_Ignore;
+            }
+         }
+      }
       if (type == wxEVT_MENU_OPEN)
          return allowLog ? Event_Skip : Event_Ignore;
       if (type == wxEVT_MENU) {
@@ -317,7 +333,8 @@ struct OperationsToolBar::EffectProgress final
             auto categories = wxEVT_CATEGORY_UI | wxEVT_CATEGORY_USER_INPUT;
             if (allowEdits)
                categories |= wxEVT_CATEGORY_TIMER;
-            loop->YieldFor(categories);
+            loop->YieldFor((categories) |
+               (allowLog ? wxEVT_CATEGORY_CLIPBOARD : 0));
          }
       }
       return result;
