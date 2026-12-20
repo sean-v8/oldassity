@@ -1,4 +1,9 @@
 #include "TrackWaveformPreview.h"
+
+#if USE_LV2
+#include "LV2EffectBase.h"
+#endif
+#include <wx/log.h>
 #include "effects/Invert.h"
 #include "effects/RealtimeNoiseReduction.h"
 #include "effects/RealtimeNoiseReductionDSP.h"
@@ -691,12 +696,33 @@ SilenceRule ExportSilenceRule(const RealtimeEffectState &state, const EffectSett
       return {};
    // Use conservative edge windows and an aligned restart for FFT modes.
    constexpr size_t fftGrid = 65536;
-   if (name == wxT("para_equalizer_x8_mono") || name == wxT("para_equalizer_x8_stereo"))
+   const auto separator = name.Find(wxT('_'), true);
+   if (separator == wxNOT_FOUND)
+      return {};
+   const auto layout = name.Mid(separator + 1);
+   if (layout != wxT("mono") && layout != wxT("stereo") &&
+       layout != wxT("lr") && layout != wxT("ms"))
+      return {};
+   const auto family = name.Left(separator);
+   if (family == wxT("para_equalizer_x8") || family == wxT("para_equalizer_x16") ||
+       family == wxT("para_equalizer_x32"))
       return {fftGrid, 12};
-   if (name == wxT("gate_mono") || name == wxT("gate_stereo") ||
-       name == wxT("compressor_mono") || name == wxT("compressor_stereo") ||
-       name == wxT("mb_compressor_mono") || name == wxT("mb_compressor_stereo"))
+#if USE_LV2
+   if (family == wxT("gate") || family == wxT("compressor") ||
+       family == wxT("mb_gate") || family == wxT("mb_compressor")) {
+      const auto *effect = dynamic_cast<const LV2EffectBase *>(state.GetEffect());
+      const auto *values = settings.cast<LV2EffectSettings>();
+      if (!effect || !values || values->values.size() != effect->mPorts.mControlPorts.size())
+         return {};
+      for (size_t i = 0; i < values->values.size(); ++i) {
+         const auto &port = *effect->mPorts.mControlPorts[i];
+         if (port.mIsInput && values->values[i] != 0 &&
+             (port.mSymbol == wxT("sct") || port.mSymbol.StartsWith(wxT("sct_")) || port.mName.StartsWith(wxT("Link ->"))))
+            return {};
+      }
       return {fftGrid, 30};
+   }
+#endif
    return {};
 }
 
@@ -1131,8 +1157,11 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
    // ranged cuts to the ordinary export mixer.
    if (start > track.GetStartTime() || end < track.GetEndTime() ||
        end <= start || std::abs(start * rate - std::round(start * rate)) > 1e-6 ||
-       std::abs(end * rate - std::round(end * rate)) > 1e-6)
+       std::abs(end * rate - std::round(end * rate)) > 1e-6) {
+      wxLogMessage("Export Macro: %s sparse preparation skipped: export range is cropped or not sample-aligned",
+         track.GetName());
       return {};
+   }
 
    const auto frames = static_cast<size_t>(std::llround(end * rate) -
       std::llround(start * rate));
@@ -1153,6 +1182,12 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       for (const auto &span : spans)
          work += span.end - span.start;
       const bool sparse = work && frames - work >= static_cast<size_t>(10 * rate);
+      const auto *plugin = PluginManager::Get().GetPlugin(state->GetID());
+      const auto &id = plugin ? plugin->GetPath() : state->GetID();
+      wxLogMessage("Export Macro: %s stage %zu [%s]: %s, planned skip %.2f s",
+         track.GetName(), index + 1, id,
+         sparse ? wxT("sparse candidate") : wxT("continuous"),
+         work ? (frames - work) / rate : 0.0);
       if (passes.empty() || passes.back().sparse != sparse)
          passes.push_back({{}, {}, sparse});
       passes.back().stages.push_back(effects[index]);
@@ -1176,6 +1211,7 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
          work += span.end - span.start;
       auto next = factory.Create(track.NChannels(), floatSample, rate);
       auto *rendered = *next->Any<WaveTrack>().begin();
+      const auto passStart = std::chrono::steady_clock::now();
       size_t completed{};
       for (const auto &span : spans) {
          if (span.start == span.end)
@@ -1213,14 +1249,26 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
             if (!progress(std::min(completed, work), work))
                return {};
          }
-         if (spanFrames != span.end - span.start)
+         if (spanFrames != span.end - span.start) {
+            wxLogMessage("Export Macro: %s preparation discarded: span produced %zu of %zu frames",
+               track.GetName(), spanFrames, span.end - span.start);
+            processedStages = 0;
             return {};
+         }
          for (auto *clip : clips)
             clip->Flush();
       }
       // Preserve the ordinary mixer path if a stage silences the entire input.
-      if (!rendered->GetNumClips())
+      if (!rendered->GetNumClips()) {
+         wxLogMessage("Export Macro: %s preparation discarded: pass produced no nonzero blocks",
+            track.GetName());
+         processedStages = 0;
          return {};
+      }
+      wxLogMessage("Export Macro: %s stages %zu-%zu prepared, skipped %.2f s of timeline in %.2f s",
+         track.GetName(), processedStages + 1, processedStages + pass.stages.size(),
+         (frames - work) / rate,
+         std::chrono::duration<double>(std::chrono::steady_clock::now() - passStart).count());
       rendered->SetGain(track.GetGain());
       rendered->SetPan(track.GetPan());
       rendered->SetStereoPan(track.GetStereoPan());
