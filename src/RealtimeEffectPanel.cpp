@@ -850,20 +850,25 @@ namespace
             auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
             const auto row = EffectRow(track);
             const auto *preview = row && *row > 0
-               ? TrackWaveformPreview::FindRow(*track, *row - 1) : nullptr;
+               ? TrackWaveformPreview::FindRow(*track, active ? *row : *row - 1) : nullptr;
             update(mPeakTarget, wxString::Format("%.2f", norm->peakTarget));
             update(mLoudnessTarget, wxString::Format("%.1f", norm->loudnessTarget));
             const auto gain = *PreviewPeakGain::Read(settings);
-            const bool stale = preview && preview->IsStale(*track);
+            const bool stale = !preview || preview->IsStale(*track);
             auto font = GetFont().Smaller();
             if (stale)
                font = font.Italic();
             const auto color = stale ? wxColour(150, 150, 150) : GetForegroundColour();
-            const auto showResult = [&](wxStaticText *control, int mode) {
+            const auto style = [&](wxStaticText *control) {
                if (control->GetFont() != font)
                   control->SetFont(font);
                if (control->GetForegroundColour() != color)
                   control->SetForegroundColour(color);
+            };
+            style(mPeakTarget);
+            style(mLoudnessTarget);
+            const auto showResult = [&](wxStaticText *control, int mode) {
+               style(control);
                update(control, active && norm->mode == mode
                   ? wxString::Format("(%+.2f dB)", gain) : wxString{});
             };
