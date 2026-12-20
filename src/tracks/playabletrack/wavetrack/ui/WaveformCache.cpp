@@ -10,11 +10,137 @@
 
 #include "WaveformCache.h"
 
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+#include <wx/timer.h>
+#include <wx/weakref.h>
+#include "../../../../TrackPanel.h"
+#include "ViewInfo.h"
 #include "Sequence.h"
 #include "GetWaveDisplay.h"
 #include "WaveClipUtilities.h"
 #include "WaveTrack.h"
+
+namespace {
+struct FineWaveformRequest
+{
+   std::vector<std::function<void()>> tasks;
+   std::atomic<bool> cancelled{false};
+   std::atomic<bool> complete{false};
+};
+
+class FineWaveformWorker final
+{
+public:
+   FineWaveformWorker() : mThread([this] { Run(); }) {}
+
+   ~FineWaveformWorker()
+   {
+      {
+         std::lock_guard lock{mMutex};
+         mStopping = true;
+         if (auto active = mActive.lock())
+            active->cancelled = true;
+      }
+      mReady.notify_one();
+      mThread.join();
+   }
+
+   void Submit(const std::shared_ptr<FineWaveformRequest> &request)
+   {
+      {
+         std::lock_guard lock{mMutex};
+         mQueue.push_back(request);
+      }
+      mReady.notify_one();
+   }
+
+private:
+   void Run()
+   {
+      for (;;) {
+         std::shared_ptr<FineWaveformRequest> request;
+         {
+            std::unique_lock lock{mMutex};
+            mReady.wait(lock, [this] { return mStopping || !mQueue.empty(); });
+            if (mStopping)
+               return;
+            request = mQueue.front().lock();
+            mQueue.pop_front();
+            mActive = request;
+         }
+         if (!request)
+            continue;
+         for (const auto &task : request->tasks) {
+            if (request->cancelled)
+               break;
+            try {
+               task();
+            }
+            catch (...) {
+               // Keep the stored overview if the referenced audio is unreadable.
+            }
+         }
+         request->complete = true;
+      }
+   }
+
+   std::mutex mMutex;
+   std::condition_variable mReady;
+   std::deque<std::weak_ptr<FineWaveformRequest>> mQueue;
+   std::weak_ptr<FineWaveformRequest> mActive;
+   bool mStopping{};
+   std::thread mThread;
+};
+
+class FineWaveformRefinement final : private wxTimer
+{
+public:
+   FineWaveformRefinement(TrackPanel &repaint, std::vector<std::function<void()>> tasks)
+      : mRepaint{&repaint}, mRequest{std::make_shared<FineWaveformRequest>()}
+   {
+      const auto &view = ViewInfo::Get(*repaint.GetProject());
+      mZoom = view.GetZoom();
+      mStart = view.h;
+      mRequest->tasks = std::move(tasks);
+      StartOnce(120);
+   }
+
+   ~FineWaveformRefinement() override { mRequest->cancelled = true; }
+
+   bool IsComplete() const { return mRequest->complete; }
+   bool IsCancelled() const { return mRequest->cancelled; }
+
+private:
+   void Notify() override
+   {
+      const auto *project = mRepaint ? mRepaint->GetProject() : nullptr;
+      if (!project || ViewInfo::Get(*project).GetZoom() != mZoom ||
+          ViewInfo::Get(*project).h != mStart) {
+         mRequest->cancelled = true;
+         return;
+      }
+      if (!mSubmitted) {
+         static FineWaveformWorker worker;
+         worker.Submit(mRequest);
+         mSubmitted = true;
+      }
+      if (IsComplete())
+         mRepaint->Refresh(false);
+      else
+         StartOnce(60);
+   }
+
+   wxWeakRef<TrackPanel> mRepaint;
+   std::shared_ptr<FineWaveformRequest> mRequest;
+   double mZoom{}, mStart{};
+   bool mSubmitted{};
+};
+}
 
 class WaveCache {
 public:
@@ -56,6 +182,8 @@ public:
    std::vector<float> min;
    std::vector<float> max;
    std::vector<float> rms;
+   std::unique_ptr<FineWaveformRefinement> refinement;
+   bool approximate{};
 };
 
 //
@@ -65,7 +193,7 @@ public:
 
 bool WaveClipWaveformCache::GetWaveDisplay(
    const WaveChannelInterval &clip, WaveDisplay &display,
-   double t0, double pixelsPerSecond)
+   double t0, double pixelsPerSecond, TrackPanel *repaint)
 {
    auto &waveCache = mWaveCaches[clip.GetChannelIndex()];
 
@@ -82,6 +210,8 @@ bool WaveClipWaveformCache::GetWaveDisplay(
    float *max;
    float *rms;
    std::vector<sampleCount> *pWhere;
+   std::vector<std::function<void()>> refinementTasks;
+   bool alreadyRefined = false;
 
    if (allocated) {
       // assume ownWhere is filled.
@@ -106,9 +236,12 @@ bool WaveClipWaveformCache::GetWaveDisplay(
       const bool match = waveCache && samplesPerPixelMatch &&
                          waveCache->len > 0 && waveCache->dirty == mDirty;
 
-      if (match &&
-         waveCache->start == t0 &&
-         waveCache->len >= numPixels) {
+      const bool sameView = match && waveCache->start == t0 &&
+         waveCache->len >= numPixels;
+      alreadyRefined = sameView && waveCache->refinement &&
+         waveCache->refinement->IsComplete();
+      if (sameView && !alreadyRefined &&
+          !(waveCache->refinement && waveCache->refinement->IsCancelled())) {
 
          // Satisfy the request completely from the cache
          display.min = &waveCache->min[0];
@@ -123,7 +256,7 @@ bool WaveClipWaveformCache::GetWaveDisplay(
       int oldX0 = 0;
       double correction = 0.0;
       size_t copyBegin = 0, copyEnd = 0;
-      if (match) {
+      if (match && !oldCache->approximate) {
          findCorrection(
             oldCache->where, oldCache->len, numPixels, t0, sampleRate,
             stretchRatio, samplesPerPixel, oldX0, correction);
@@ -250,7 +383,7 @@ bool WaveClipWaveformCache::GetWaveDisplay(
       // from the sequence
       if (p1 > p0) {
          if (!::GetWaveDisplay(sequence, &min[p0], &max[p0], &rms[p0], p1 - p0,
-            &where[p0]))
+            &where[p0], repaint ? &refinementTasks : nullptr))
          {
             return false;
          }
@@ -258,6 +391,10 @@ bool WaveClipWaveformCache::GetWaveDisplay(
    }
 
    if (!allocated) {
+      waveCache->approximate = !refinementTasks.empty();
+      if (repaint && waveCache->approximate && !alreadyRefined)
+         waveCache->refinement = std::make_unique<FineWaveformRefinement>(
+            *repaint, std::move(refinementTasks));
       // Now report the results
       display.min = min;
       display.max = max;

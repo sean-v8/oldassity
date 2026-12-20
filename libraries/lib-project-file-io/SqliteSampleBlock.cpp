@@ -164,55 +164,82 @@ public:
       return length;
    }
 
-   void ReadFineSummary(const WavReference &reference, size_t blockSize,
-      size_t first, size_t count, float *dest)
+   using FineSummaryData = SampleBlock::FineWaveformSummary;
+
+   std::shared_ptr<const FineSummaryData> FindFineSummary(
+      const WavReference &reference, size_t blockSize)
    {
       std::lock_guard lock{mSummaryMutex};
-      if (!SourceMatches(reference))
-         LinkedWavError(reference.path);
       const auto found = std::find_if(mFineSummaries.begin(), mFineSummaries.end(),
          [&](const auto &entry) {
             return entry.channel == reference.channel && entry.start == reference.start &&
                entry.samples == blockSize;
          });
-      if (found != mFineSummaries.end())
-         mFineSummaries.splice(mFineSummaries.begin(), mFineSummaries, found);
-      else {
-         constexpr size_t bucketSize = 256;
-         std::vector<float> samples(blockSize);
-         Read(reference, blockSize, 0, blockSize,
-            reinterpret_cast<samplePtr>(samples.data()), floatSample);
-         std::vector<std::array<float, 3>> peaks;
-         peaks.reserve((blockSize + bucketSize - 1) / bucketSize);
-         for (size_t start = 0; start < blockSize; start += bucketSize) {
-            const auto end = std::min(start + bucketSize, blockSize);
-            float minimum = samples[start], maximum = samples[start];
-            float squares = minimum * minimum;
-            for (size_t i = start + 1; i < end; ++i) {
-               const float value = samples[i];
-               minimum = std::min(minimum, value);
-               maximum = std::max(maximum, value);
-               squares += value * value;
-            }
-            peaks.push_back({minimum, maximum, std::sqrt(squares / (end - start))});
+      if (found == mFineSummaries.end())
+         return {};
+      mFineSummaries.splice(mFineSummaries.begin(), mFineSummaries, found);
+      return mFineSummaries.front().peaks;
+   }
+
+   std::shared_ptr<const FineSummaryData> BuildFineSummary(
+      const WavReference &reference, size_t blockSize)
+   {
+      if (auto peaks = FindFineSummary(reference, blockSize))
+         return peaks;
+
+      // Use a private decoder so a background read never takes the playback
+      // decoder lock or accesses the project database.
+      LinkedWavReader reader{reference};
+      const auto &info = reader.info;
+      if (!IsSupportedLinkedAudio(info) ||
+          reference.channel >= static_cast<unsigned>(info.channels) ||
+          reference.start > info.frames ||
+          blockSize > static_cast<unsigned long long>(info.frames - reference.start) ||
+          !reader.Seek(reference.start))
+         LinkedWavError(reference.path);
+
+      constexpr size_t bucketSize = 256;
+      auto peaks = std::make_shared<FineSummaryData>();
+      peaks->reserve((blockSize + bucketSize - 1) / bucketSize);
+      std::vector<float> samples(blockSize * info.channels);
+      if (reader.Read(samples.data(), blockSize) != static_cast<sf_count_t>(blockSize))
+         LinkedWavError(reference.path);
+      for (size_t start = 0; start < blockSize; start += bucketSize) {
+         const auto length = std::min(bucketSize, blockSize - start);
+         const auto *channel = samples.data() + start * info.channels + reference.channel;
+         float minimum = *channel, maximum = minimum;
+         float squares = minimum * minimum;
+         for (size_t i = 1; i < length; ++i) {
+            const float value = channel[i * info.channels];
+            minimum = std::min(minimum, value);
+            maximum = std::max(maximum, value);
+            squares += value * value;
          }
-         mFineSummaries.push_front(
-            {reference.start, blockSize, reference.channel, std::move(peaks)});
-         const auto &stored = mFineSummaries.front().peaks;
-         mFineSummaryBytes += stored.capacity() * sizeof(stored.front());
-         constexpr size_t budget = 4 * 1024 * 1024;
-         while (mFineSummaryBytes > budget && mFineSummaries.size() > 1) {
-            const auto &old = mFineSummaries.back().peaks;
-            mFineSummaryBytes -= old.capacity() * sizeof(old.front());
-            mFineSummaries.pop_back();
-         }
+         peaks->push_back({minimum, maximum, std::sqrt(squares / length)});
       }
 
-      const auto &cached = mFineSummaries.front();
+      std::lock_guard lock{mSummaryMutex};
+      mFineSummaries.push_front({reference.start, blockSize, reference.channel, peaks});
+      mFineSummaryBytes += peaks->capacity() * sizeof(FineSummaryData::value_type);
+      constexpr size_t budget = 4 * 1024 * 1024;
+      while (mFineSummaryBytes > budget && mFineSummaries.size() > 1) {
+         mFineSummaryBytes -= mFineSummaries.back().peaks->capacity() *
+            sizeof(FineSummaryData::value_type);
+         mFineSummaries.pop_back();
+      }
+      return peaks;
+   }
+
+   void ReadFineSummary(const WavReference &reference, size_t blockSize,
+      size_t first, size_t count, float *dest)
+   {
+      if (!SourceMatches(reference))
+         LinkedWavError(reference.path);
+      const auto peaks = BuildFineSummary(reference, blockSize);
       for (size_t i = 0; i < count; ++i) {
          const auto frame = first + i;
-         const auto peak = frame < cached.peaks.size()
-            ? cached.peaks[frame] : std::array<float, 3>{FLT_MAX, -FLT_MAX, 0.0f};
+         const auto peak = frame < peaks->size()
+            ? (*peaks)[frame] : std::array<float, 3>{FLT_MAX, -FLT_MAX, 0.0f};
          std::copy(peak.begin(), peak.end(), dest + i * peak.size());
       }
    }
@@ -220,10 +247,10 @@ public:
 private:
    struct FineSummary
    {
-      long long start{-1};
+      long long start{};
       size_t samples{};
       unsigned channel{};
-      std::vector<std::array<float, 3>> peaks;
+      std::shared_ptr<const FineSummaryData> peaks;
    };
    std::mutex mSummaryMutex;
    std::list<FineSummary> mFineSummaries;
@@ -286,6 +313,18 @@ public:
 
    size_t GetSpaceUsage() const override;
    SampleBlockPtr SliceLinked(size_t offset, size_t count) const override;
+   std::shared_ptr<const FineWaveformSummary> CachedFineWaveform() const override
+   {
+      return mWav ? mWavSource->FindFineSummary(*mWav, mSampleCount) : nullptr;
+   }
+   std::function<void()> PrepareFineWaveform() const override
+   {
+      if (!mWav)
+         return {};
+      return [source = mWavSource, reference = *mWav, count = mSampleCount] {
+         source->BuildFineSummary(reference, count);
+      };
+   }
    wxString GetExternalAudioPath() const override
    {
       return mWav ? mWav->path : wxString{};
