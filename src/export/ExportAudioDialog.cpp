@@ -587,7 +587,7 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
                prepared = TrackWaveformPreview::RenderSparseExportSource(
                   track, factory, t0, t1, processed, [&](size_t done, size_t total) {
                      if (!progress)
-                        progress = BasicUI::MakeProgress(XO("Export Macro"),
+                        progress = ExportProgressUI::MakeProgress(&source, XO("Export Macro"),
                            XO("Processing %s").Format(track.GetName()),
                            BasicUI::ProgressShowCancel);
                      cancelled = progress->Poll(done, total) != BasicUI::ProgressResult::Success;
@@ -617,7 +617,7 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
       const auto mixStart = std::chrono::steady_clock::now();
       wxLogMessage("Export Macro: preparation took %.2f s; mixing %.2f s of audio",
          std::chrono::duration<double>(mixStart - prepareStart).count(), t1 - t0);
-      auto progress = BasicUI::MakeProgress(XO("Export Macro"), XO("Mixing audio"),
+      auto progress = ExportProgressUI::MakeProgress(&source, XO("Export Macro"), XO("Mixing audio"),
          BasicUI::ProgressShowCancel);
       size_t frames{};
       while (const auto count = mixer->Process()) {
@@ -649,6 +649,16 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
    const auto skipState = manager.GetSkipStateFlag();
    auto restoreSkipState = finally([&]{ manager.SetSkipStateFlag(skipState); });
 
+   const auto previousProgressFactory = EffectBase::ProgressFactory::Get();
+   const EffectBase::ProgressFactory::Scope progressFactory{
+      [&](AudacityProject &project, const TranslatableString &title,
+          const TranslatableString &message, unsigned flags) {
+         if (&project == &scratch)
+            return ExportProgressUI::MakeProgress(&source, title, message, flags);
+         return previousProgressFactory ? previousProgressFactory(project, title, message, flags)
+            : std::unique_ptr<BasicUI::ProgressDialog>{};
+      }
+   };
    for (size_t index = 0; index < effects.size(); ++index) {
       const auto &id = effects[index];
       auto batch = manager.SetBatchProcessing(id);
@@ -691,11 +701,16 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
 
 }
 
-void ExportAudioDialog::OnExport(wxCommandEvent &event)
+void ExportAudioDialog::OnExport(wxCommandEvent &)
+{
+   EndModal(wxID_OK);
+}
+
+bool ExportAudioDialog::RunExport()
 {
    auto selectedPlugin = mExportOptionsPanel->GetPlugin();
    if(selectedPlugin == nullptr)
-      return;
+      return false;
    auto selectedFormat = mExportOptionsPanel->GetFormat();
    auto parameters = mExportOptionsPanel->GetParameters();
 
@@ -709,8 +724,8 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
       AudacityMessageBox(XO("Unable to create destination folder"),
                          XO("Export Audio"),
                          wxOK | wxCENTER,
-                         this);
-      return;
+                         GetParent());
+      return false;
    }
    
    const bool reimport = mReimportReference->GetValue();
@@ -720,11 +735,12 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
           (mRangeSplit->GetValue() && !mSplitByLabels->GetValue()) ||
           (!mRangeSplit->GetValue() && mExportOptionsPanel->GetChannels() == 0)) {
          AudacityMessageBox(XO("Re-import as reference requires a mono or stereo WAV or FLAC mix, with optional splitting by labels."),
-            XO("Export Audio"), wxOK | wxCENTRE, this);
-         return;
+            XO("Export Audio"), wxOK | wxCENTRE, GetParent());
+         return false;
       }
    }
    std::vector<LinkedAudioClipPlacement> referenceFiles;
+   FilePaths exportedFiles;
    auto result = ExportResult::Error;
    const auto macroIndex = mExportOptionsPanel->GetExportMacroSelection();
    const auto macroName = macroIndex >= 0 ? mExportMacroNames[macroIndex] : wxString{};
@@ -733,7 +749,7 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
         (!mRangeSplit->GetValue() && mExportOptionsPanel->GetChannels() == 0))) {
       AudacityMessageBox(XO("Export Macro supports mono or stereo mix export and splitting by labels."),
          XO("Export Macro"));
-      return;
+      return false;
    }
 
    std::unique_ptr<InvisibleTemporaryProject> scratch;
@@ -749,8 +765,6 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
 
    if(mRangeSplit->GetValue())
    {
-      FilePaths exportedFiles;
-
       UpdateExportSettings();
 
       if(mSplitByLabels->GetValue()) {
@@ -762,37 +776,13 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
                end = std::max(end, setting.t1);
             }
             if (!prepare(false, start, end, mExportSettings.front().channels))
-               return;
+               return false;
          }
          result = DoExportSplitByLabels(*selectedPlugin, selectedFormat, parameters,
             exportedFiles, scratch ? &scratch->Project() : nullptr, referenceFiles);
       }
       else if(mSplitByTracks->GetValue())
          result = DoExportSplitByTracks(*selectedPlugin, selectedFormat, parameters, exportedFiles);
-      
-      auto msg = (result == ExportResult::Success
-         ? XO("Successfully exported the following %lld file(s).")
-         : result == ExportResult::Error
-            ? XO("Something went wrong after exporting the following %lld file(s).")
-            : result == ExportResult::Cancelled
-               ? XO("Export canceled after exporting the following %lld file(s).")
-               : result == ExportResult::Stopped
-                  ? XO("Export stopped after exporting the following %lld file(s).")
-                  : XO("Something went really wrong after exporting the following %lld file(s).")
-         ).Format((long long) exportedFiles.size());
-
-      wxString fileList;
-      for (auto& path : exportedFiles)
-         fileList += path + '\n';
-
-      // TODO: give some warning dialog first, when only some files exported
-      // successfully.
-
-      HelpSystem::ShowInfoDialog( this,
-                                 XO("Export Audio"),
-                                 msg,
-                                 fileList,
-                                 450,400);
    }
    else
    {
@@ -805,7 +795,7 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
             XO("Export Audio"),
             wxYES_NO | wxICON_EXCLAMATION);
          if (result != wxYES) {
-            return;
+            return false;
          }
       }
       
@@ -834,7 +824,7 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
             selectedOnly ? XO("All selected audio is muted.") : XO("All audio is muted."), //":576"
             XO("Warning"),
             false);
-         return;
+         return false;
       }
 
       if(mSkipSilenceAtBeginning->GetValue())
@@ -881,12 +871,12 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
       
       if (!macroName.empty()) {
          if (!prepare(selectedOnly, t0, t1, channels))
-            return;
+            return false;
          builder.SetRange(t0, t1, false).SetTags(&Tags::Get(mProject));
       }
       ExportProgressUI::ExceptionWrappedCall([&]
       {
-         result = ExportProgressUI::Show(builder.Build(scratch ? scratch->Project() : mProject));
+         result = ExportProgressUI::Show(builder.Build(scratch ? scratch->Project() : mProject), &mProject);
       });
       if (result == ExportResult::Success && reimport)
          referenceFiles.push_back({filename.GetFullPath(), t0});
@@ -898,7 +888,7 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
       GuardedCall([&] {
          std::stable_sort(referenceFiles.begin(), referenceFiles.end(),
             [](const auto &a, const auto &b) { return a.start < b.start; });
-         auto progress = BasicUI::MakeProgress(XO("Export Reference"),
+         auto progress = ExportProgressUI::MakeProgress(&mProject, XO("Export Reference"),
             XO("Linking exported audio"), BasicUI::ProgressShowCancel);
          auto imported = ImportLinkedAudioClips(mProject, referenceFiles, {}, [&](double fraction) {
             return progress->Poll(fraction, 1.0) == BasicUI::ProgressResult::Success;
@@ -956,8 +946,32 @@ void ExportAudioDialog::OnExport(wxCommandEvent &event)
       gPrefs->Flush();
    }
 
-   if (result == ExportResult::Success || result == ExportResult::Stopped)
-      event.Skip();
+   if (mRangeSplit->GetValue()) {
+      auto msg = (result == ExportResult::Success
+         ? XO("Successfully exported the following %lld file(s).")
+         : result == ExportResult::Error
+            ? XO("Something went wrong after exporting the following %lld file(s).")
+            : result == ExportResult::Cancelled
+               ? XO("Export canceled after exporting the following %lld file(s).")
+               : result == ExportResult::Stopped
+                  ? XO("Export stopped after exporting the following %lld file(s).")
+                  : XO("Something went really wrong after exporting the following %lld file(s).")
+         ).Format((long long) exportedFiles.size());
+
+      wxString fileList;
+      for (auto& path : exportedFiles)
+         fileList += path + '\n';
+
+      // TODO: give some warning dialog first, when only some files exported
+      // successfully.
+
+      HelpSystem::ShowInfoDialog( GetParent(),
+                                 XO("Export Audio"),
+                                 msg,
+                                 fileList,
+                                 450,400);
+   }
+   return result == ExportResult::Success || result == ExportResult::Stopped;
 }
 
 void ExportAudioDialog::OnFormatChange(wxCommandEvent& event)
@@ -1391,7 +1405,7 @@ ExportResult ExportAudioDialog::DoExport(const ExportPlugin& plugin,
                                     .SetNumChannels(channels)
                                     .SetFileName(fullPath)
                                     .SetSampleRate(mExportOptionsPanel->GetSampleRate())
-                                    .Build(processedProject ? *processedProject : mProject));
+                                    .Build(processedProject ? *processedProject : mProject), &mProject);
    });
 
    success = result == ExportResult::Success || result == ExportResult::Stopped;

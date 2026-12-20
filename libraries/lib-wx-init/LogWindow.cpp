@@ -58,6 +58,11 @@ void OnClear(wxCommandEvent & e);
 void OnSave(wxCommandEvent & e);
 }
 
+wxWindow *LogWindow::GetWindow()
+{
+   return sFrame.get();
+}
+
 void LogWindow::Show(bool show)
 {
    // Hide the frame if created, otherwise do nothing

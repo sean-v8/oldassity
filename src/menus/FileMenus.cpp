@@ -79,7 +79,9 @@ void DoExport(AudacityProject &project, const FileExtension &format)
                                project,
                                project.GetProjectName(),
                                format);
-      dialog.ShowModal();
+      while (dialog.ShowModal() == wxID_OK && !dialog.RunExport()) {
+         // Keep the settings available if an export is cancelled or fails.
+      }
    }
    else {
       // We either use a configured output path,
