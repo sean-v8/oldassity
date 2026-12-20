@@ -441,16 +441,10 @@ void TrackPanel::OnTimer(wxTimerEvent& )
       UpdateSelectionDisplay();
    }
 
-   // Notify listeners for timer ticks
-   window.GetPlaybackScroller().OnTimer();
-   if (IsAudioActive())
-      TimeToolBar::Get(*p).UpdateAudioTime();
+   UpdatePlaybackPosition();
 
    UpdatePlaybackMeters(IsAudioActive() && gAudioIO &&
       gAudioIO->GetNumPlaybackChannels() && !gAudioIO->IsPaused());
-
-   DrawOverlays(false);
-   mRuler->DrawOverlays(false);
 
    if(IsAudioActive() && gAudioIO->GetNumCaptureChannels()) {
 
@@ -465,6 +459,16 @@ void TrackPanel::OnTimer(wxTimerEvent& )
    }
    if(mTimeCount > 1000)
       mTimeCount = 0;
+}
+
+void TrackPanel::UpdatePlaybackPosition()
+{
+   auto &project = *GetProject();
+   ProjectWindow::Get(project).GetPlaybackScroller().OnTimer();
+   if (IsAudioActive())
+      TimeToolBar::Get(project).UpdateAudioTime();
+   DrawOverlays(false);
+   mRuler->DrawOverlays(false);
 }
 
 void TrackPanel::OnSyncLockChange(SyncLockChangeMessage)

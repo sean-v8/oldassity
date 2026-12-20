@@ -23,6 +23,8 @@
 
 #include "../CommonCommandFlags.h"
 #include "../ProjectWindow.h"
+#include "../TrackPanel.h"
+#include "ProjectAudioIO.h"
 #include "../ProjectWindows.h"
 #include <wx/scrolbar.h>
 
@@ -278,6 +280,11 @@ struct OperationsToolBar::EffectProgress final
       if (now - lastPaint >= std::chrono::milliseconds{50}) {
          lastPaint = now;
          toolbar.UpdateDisplay();
+         if (allowEdits) {
+            auto &panel = TrackPanel::Get(toolbar.mProject);
+            if (ProjectAudioIO::Get(toolbar.mProject).IsAudioActive())
+               panel.UpdatePlaybackPosition();
+         }
          if (auto *loop = wxEventLoopBase::GetActive(); loop && !loop->IsYielding()) {
             // Nonmodal operations can run during playback. Let the transport
             // and playhead timers keep updating while this work is in progress.
