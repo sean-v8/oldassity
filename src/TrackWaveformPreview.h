@@ -13,6 +13,7 @@
 class TrackList;
 class WaveTrack;
 class AudacityProject;
+class WaveTrackFactory;
 
 struct TrackWaveformPreview
 {
@@ -36,6 +37,8 @@ struct TrackWaveformPreview
    static size_t StageCount(const WaveTrack &track);
    static size_t SelectedStage(const WaveTrack &track);
    static void SelectStage(WaveTrack &track, size_t stage);
+   static void ShowBeforeClipNormalization(WaveTrack &track);
+   static bool IsShowingBeforeClipNormalization(const WaveTrack &track);
    static void Clear(WaveTrack &track);
    static void ClearAudioCache(AudacityProject &project);
    static bool HasAudioCache(AudacityProject &project);
@@ -54,6 +57,9 @@ struct TrackWaveformPreview
    static void ReturnBeforeRemovedStage(WaveTrack &track, size_t row);
    static std::shared_ptr<TrackList> MakeRenderSource(
       const WaveTrack &track, double mixStart, size_t &processedStages);
+   static std::shared_ptr<TrackList> RenderSparseExportSource(
+      const WaveTrack &track, WaveTrackFactory &factory, double start, double end,
+      size_t &processedStages, const std::function<bool(size_t, size_t)> &progress);
    static void InsertedBypassedStage(WaveTrack &track, size_t row);
 
    bool IsStale(const WaveTrack &track) const;

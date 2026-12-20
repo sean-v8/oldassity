@@ -66,6 +66,11 @@
 #include "ListNavigationEnabled.h"
 #include "ListNavigationPanel.h"
 #include "MovableControl.h"
+#include "WaveClip.h"
+#include "tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.h"
+#include "Internat.h"
+#include <limits>
+#include <wx/textdlg.h>
 #include "menus/MenuHelper.h"
 #include "Menus.h"
 #include "prefs/EffectsPrefs.h"
@@ -533,6 +538,44 @@ namespace
    bool IsPreviewNormalization(const std::shared_ptr<const RealtimeEffectState> &state)
    {
       return state && PreviewPeakGain::ReadNormalization(state->GetSettings()).has_value();
+   }
+
+   constexpr auto sourceGainStop = std::numeric_limits<size_t>::max();
+
+   struct SourceNormalization {
+      std::optional<std::pair<bool, double>> target;
+      bool mixed{};
+   };
+
+   SourceNormalization ReadSourceNormalization(WaveTrack &track)
+   {
+      SourceNormalization result;
+      bool first = true;
+      double gain{};
+      for (const auto &interval : track.Intervals())
+         for (size_t channel = 0; channel < track.NChannels(); ++channel) {
+            const auto clip = interval->GetClip(channel);
+            if (!clip)
+               continue;
+            const auto target = clip->GetClipGainTarget();
+            const auto value = target
+               ? std::optional{std::make_pair(clip->IsClipGainLoudness(), *target)} : std::nullopt;
+            if (first) {
+               result.target = value;
+               gain = clip->GetClipGain();
+               first = false;
+            }
+            else if (value != result.target || (!value && clip->GetClipGain() != gain))
+               result.mixed = true;
+         }
+      if (result.mixed)
+         result.target.reset();
+      return result;
+   }
+
+   const wxChar *SourceNormalizationKey(bool loudness)
+   {
+      return loudness ? wxT("/ClipGain/Loudness") : wxT("/ClipGain/Peak");
    }
 
    void EnsurePreviewNormalization(AudacityProject &project, WaveTrack &track)
@@ -1908,6 +1951,37 @@ RealtimeEffectPanel::RealtimeEffectPanel(
    EffectList->SetBackgroundColorIndex(clrMedium);
    mEffectList = EffectList;
    auto *trackStack = safenew wxBoxSizer(wxHORIZONTAL);
+   mSourceNormalization = safenew wxPanel(mEffectList, wxID_ANY);
+   auto *sourceSizer = new wxBoxSizer(wxHORIZONTAL);
+   const auto addSourceMode = [&](bool loudness, const TranslatableString &name,
+         AButton *&button, wxStaticText *&target) {
+      auto *themedButton = safenew ThemedAButtonWrapper<AButton>(mSourceNormalization);
+      button = themedButton;
+      themedButton->SetTranslatableLabel(name);
+      button->SetToolTip(name);
+      themedButton->SetImageIndices(0, bmpEffectOff, bmpEffectOff,
+         bmpEffectOn, bmpEffectOn, bmpEffectOff);
+      button->SetButtonToggles(true);
+      const auto size = theTheme.ImageSize(bmpEffectOff);
+      button->SetMinSize(size);
+      button->SetMaxSize(size);
+      sourceSizer->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+      target = safenew wxStaticText(mSourceNormalization, wxID_ANY, wxEmptyString);
+      target->SetToolTip(XO("Double-click to edit target").Translation());
+      sourceSizer->Add(target, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+      button->Bind(wxEVT_BUTTON, [this, loudness](wxCommandEvent &) {
+         ChangeSourceNormalization(loudness, false);
+      });
+      target->Bind(wxEVT_LEFT_DCLICK, [this, loudness](wxMouseEvent &) {
+         ChangeSourceNormalization(loudness, true);
+      });
+   };
+   addSourceMode(false, XO("Peak"), mSourcePeak, mSourcePeakTarget);
+   addSourceMode(true, XO("LUFS"), mSourceLoudness, mSourceLoudnessTarget);
+   mSourceMixed = safenew wxStaticText(mSourceNormalization, wxID_ANY, wxEmptyString);
+   sourceSizer->Add(mSourceMixed, 0, wxALIGN_CENTER_VERTICAL);
+   mSourceNormalization->SetSizer(sourceSizer);
+   mEffectList->GetSizer()->Prepend(mSourceNormalization, 0, wxEXPAND | wxLEFT | wxBOTTOM, 5);
    mEffectList->ReservePreviewSourceRow();
    mPreviewStage = safenew wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
       wxTAB_TRAVERSAL | wxWANTS_CHARS);
@@ -1933,7 +2007,8 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       const auto &rows = TrackWaveformPreview::StageRows(*track);
       const auto selected = TrackWaveformPreview::SelectedStage(*track);
       const auto selectedRow = selected && selected <= rows.size()
-         ? rows[selected - 1] + 1 : 0;
+         ? rows[selected - 1] + 1
+         : TrackWaveformPreview::IsShowingBeforeClipNormalization(*track) ? 0 : sourceGainStop;
       const auto &chain = RealtimeEffectList::Get(*track);
       const auto alias = mBypassedPreviewRow && *mBypassedPreviewRow == selectedRow
          ? chain.GetStateAt(*mBypassedPreviewRow) : nullptr;
@@ -1944,9 +2019,10 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       dc.SetPen(wxPen(gray));
       dc.DrawLine(x, stops.front().second, x, stops.back().second);
       for (const auto &[stage, y] : stops) {
-         const auto state = stage > 1 ? chain.GetStateAt(stage - 1) : nullptr;
+         const auto state = stage > 1 && stage != sourceGainStop
+            ? chain.GetStateAt(stage - 1) : nullptr;
          const bool bypassed = IsPreviewNormalization(state) && !state->IsEnabled();
-         const auto *output = stage ? TrackWaveformPreview::FindRow(
+         const auto *output = stage && stage != sourceGainStop ? TrackWaveformPreview::FindRow(
             *track, stage - (bypassed ? 2 : 1)) : nullptr;
          const auto color = output && !output->IsStale(*track)
             ? TrackWaveformPreview::StageColor(*track, stage) : gray;
@@ -2009,9 +2085,15 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       }
       const auto current = TrackWaveformPreview::SelectedStage(*track);
       const auto count = TrackWaveformPreview::StageCount(*track);
-      if (key == WXK_UP && current)
-         TrackWaveformPreview::SelectStage(*track, current - 1);
-      else if (key == WXK_DOWN && current < count)
+      if (key == WXK_UP) {
+         if (current)
+            TrackWaveformPreview::SelectStage(*track, current - 1);
+         else
+            TrackWaveformPreview::ShowBeforeClipNormalization(*track);
+      }
+      else if (TrackWaveformPreview::IsShowingBeforeClipNormalization(*track))
+         TrackWaveformPreview::SelectStage(*track, 0);
+      else if (current < count)
          TrackWaveformPreview::SelectStage(*track, current + 1);
       UpdatePreviewStage();
    });
@@ -2272,9 +2354,76 @@ WaveTrack *RealtimeEffectPanel::PreviewTrack() const
    return owner ? static_cast<WaveTrack *>(*owner->Find(track.get())) : nullptr;
 }
 
+void RealtimeEffectPanel::ChangeSourceNormalization(bool loudness, bool editTarget)
+{
+   auto *track = PreviewTrack();
+   if (!track || ProjectAudioIO::Get(mProject).IsAudioActive() ||
+       TrackWaveformPreview::GetProgress(*track)) {
+      UpdatePreviewStage();
+      return;
+   }
+   auto keepAlive = track->SharedPointer<WaveTrack>();
+   const auto current = ReadSourceNormalization(*track);
+   const bool active = current.target && current.target->first == loudness;
+   const auto key = SourceNormalizationKey(loudness);
+   auto target = active ? current.target->second : gPrefs->ReadDouble(key, loudness ? -22.0 : -0.02);
+   if (editTarget) {
+      wxTextEntryDialog dialog(this,
+         (loudness ? XO("Target loudness (LUFS)") : XO("Target peak (dBFS)")).Translation(),
+         XO("Source Normalization").Translation(), Internat::ToDisplayString(target, 2));
+      if (dialog.ShowModal() != wxID_OK ||
+          !Internat::CompatibleToDouble(dialog.GetValue(), &target) ||
+          !std::isfinite(target) || target < -145.0 || target > 0.0) {
+         UpdatePreviewStage();
+         return;
+      }
+      gPrefs->Write(key, target);
+      gPrefs->Flush();
+   }
+
+   if (active && !editTarget) {
+      for (const auto &interval : track->Intervals())
+         for (size_t channel = 0; channel < track->NChannels(); ++channel)
+            if (const auto clip = interval->GetClip(channel))
+               clip->SetClipGain(clip->GainBeforeClipNormalization());
+      ProjectHistory::Get(mProject).PushState(
+         XO("Disabled source clip normalization"), XO("Clip Gain"));
+   }
+   else if (!editTarget || active)
+      NormalizeTrackClips(mProject, *track, loudness, target);
+
+   if (track->GetOwner() && (!editTarget || active))
+      TrackWaveformPreview::SelectStage(*track, 0);
+   UpdatePreviewStage();
+}
+
 void RealtimeEffectPanel::UpdatePreviewStage()
 {
-   const auto *track = PreviewTrack();
+   auto *track = PreviewTrack();
+   const auto state = track ? ReadSourceNormalization(*track) : SourceNormalization{};
+   const bool canEdit = track && track->GetNumClips() > 0 &&
+      !ProjectAudioIO::Get(mProject).IsAudioActive() && !TrackWaveformPreview::GetProgress(*track);
+   const auto updateSourceMode = [&](bool loudness, AButton &button, wxStaticText &target) {
+      const bool active = state.target && state.target->first == loudness;
+      if (button.IsDown() != active)
+         active ? button.PushDown() : button.PopUp();
+      if (button.IsEnabled() != canEdit)
+         button.SetEnabled(canEdit);
+      const auto db = active ? state.target->second :
+         gPrefs->ReadDouble(SourceNormalizationKey(loudness), loudness ? -22.0 : -0.02);
+      const auto text = (loudness ? XO("LUFS %.1f") : XO("Peak %.2f")).Format(db).Translation();
+      if (target.GetLabel() != text) {
+         target.SetLabel(text);
+         mSourceNormalization->Layout();
+      }
+   };
+   updateSourceMode(false, *mSourcePeak, *mSourcePeakTarget);
+   updateSourceMode(true, *mSourceLoudness, *mSourceLoudnessTarget);
+   const auto mixed = state.mixed ? XO("Mixed").Translation() : wxString{};
+   if (mSourceMixed->GetLabel() != mixed) {
+      mSourceMixed->SetLabel(mixed);
+      mSourceNormalization->Layout();
+   }
    wxString label;
    if (const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr) {
       const auto &selection = ViewInfo::Get(mProject).selectedRegion;
@@ -2362,6 +2511,9 @@ std::vector<std::pair<size_t, int>> RealtimeEffectPanel::PreviewStops() const
    if (!track)
       return {};
    std::vector<std::pair<size_t, int>> stops{{0, mEffectList->PreviewSourceY(*mPreviewStage)}};
+   stops.emplace_back(sourceGainStop,
+      mPreviewStage->ScreenToClient(mSourceNormalization->ClientToScreen(
+         wxPoint{0, mSourceNormalization->GetClientSize().y / 2})).y);
    const auto available = TrackWaveformPreview::AvailableRows(*track);
    const auto &chain = RealtimeEffectList::Get(*track);
    for (size_t row = 0; row < mEffectList->EffectRowCount(); ++row) {
@@ -2392,6 +2544,8 @@ void RealtimeEffectPanel::SelectPreviewAt(int y, bool renderMissing)
 
    mBypassedPreviewRow.reset();
    if (stop == 0)
+      TrackWaveformPreview::ShowBeforeClipNormalization(*track);
+   else if (stop == sourceGainStop)
       TrackWaveformPreview::SelectStage(*track, 0);
    else {
       const auto selectedRow = stop - 1;

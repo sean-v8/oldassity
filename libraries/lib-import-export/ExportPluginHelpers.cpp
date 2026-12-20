@@ -25,14 +25,21 @@ std::unique_ptr<Mixer> ExportPluginHelpers::CreateMixer(const TrackList &tracks,
          double startTime, double stopTime,
          unsigned numOutChannels, size_t outBufferSize, bool outInterleaved,
          double outRate, sampleFormat outFormat,
-         MixerOptions::Downmix *mixerSpec)
+         MixerOptions::Downmix *mixerSpec, const PreparedInput &preparedInput)
 {
    Mixer::Inputs inputs;
 
-   for (auto pTrack: ExportUtils::FindExportWaveTracks(tracks, selectionOnly))
+   for (auto pTrack: ExportUtils::FindExportWaveTracks(tracks, selectionOnly)) {
+      auto stages = GetEffectStages(*pTrack);
+      size_t processed{};
+      const auto *prepared = preparedInput && !stages.empty()
+         ? preparedInput(*pTrack, processed) : nullptr;
+      const auto &audio = prepared && processed <= stages.size() ? *prepared : *pTrack;
+      if (&audio != pTrack)
+         stages = Mixer::Stages(stages.begin() + processed, stages.end());
       inputs.emplace_back(
-         StretchingSequence::Create(*pTrack, pTrack->GetClipInterfaces()),
-         GetEffectStages(*pTrack));
+         StretchingSequence::Create(audio, audio.GetClipInterfaces()), std::move(stages));
+   }
    auto master = !mixerSpec && numOutChannels <= 2 && tracks.GetOwner()
       ? GetMasterEffectStages(*tracks.GetOwner()) : Mixer::Stages{};
    // MB: the stop time should not be warped, this was a bug.

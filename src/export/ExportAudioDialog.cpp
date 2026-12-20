@@ -28,6 +28,9 @@
 #include "../ProjectWindow.h"
 #include "PluginManager.h"
 #include "ProjectFileIO.h"
+#include "../TrackWaveformPreview.h"
+#include "TimeTrack.h"
+#include <wx/utils.h>
 #include "ProjectRate.h"
 
 #include "Export.h"
@@ -556,8 +559,41 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
    {
       auto output = factory.Create(channels, floatSample, rate);
       auto *mix = *output->Any<WaveTrack>().begin();
-      auto mixer = ExportPluginHelpers::CreateMixer(TrackList::Get(source), selectedOnly,
-         t0, t1, channels, 8192, false, rate, floatSample, nullptr);
+      const auto &sourceTracks = TrackList::Get(source);
+      std::vector<TrackListHolder> preparedTracks;
+      bool cancelled = false;
+      ExportPluginHelpers::PreparedInput prepare;
+      if (sourceTracks.Any<const TimeTrack>().empty()) {
+         prepare = [&](const WaveTrack &track, size_t &processed) -> const WaveTrack * {
+            if (cancelled || track.GetRate() != rate)
+               return nullptr;
+            TrackListHolder prepared;
+            // A checkpoint ending earlier than this export may omit a tail.
+            if (t1 == track.GetEndTime() &&
+                !wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr))
+               prepared = TrackWaveformPreview::MakeRenderSource(track, t0, processed);
+            if (!prepared && !wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr)) {
+               std::unique_ptr<BasicUI::ProgressDialog> progress;
+               prepared = TrackWaveformPreview::RenderSparseExportSource(
+                  track, factory, t0, t1, processed, [&](size_t done, size_t total) {
+                     if (!progress)
+                        progress = BasicUI::MakeProgress(XO("Export Macro"),
+                           XO("Processing %s").Format(track.GetName()),
+                           BasicUI::ProgressShowCancel);
+                     cancelled = progress->Poll(done, total) != BasicUI::ProgressResult::Success;
+                     return !cancelled;
+                  });
+            }
+            if (!prepared)
+               return nullptr;
+            preparedTracks.push_back(std::move(prepared));
+            return *preparedTracks.back()->Any<const WaveTrack>().begin();
+         };
+      }
+      auto mixer = ExportPluginHelpers::CreateMixer(sourceTracks, selectedOnly,
+         t0, t1, channels, 8192, false, rate, floatSample, nullptr, prepare);
+      if (cancelled)
+         return ExportResult::Cancelled;
       auto progress = BasicUI::MakeProgress(XO("Export Macro"), XO("Mixing audio"),
          BasicUI::ProgressShowCancel);
       size_t frames{};

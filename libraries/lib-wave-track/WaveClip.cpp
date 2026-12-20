@@ -78,6 +78,8 @@ WaveClip::WaveClip(
    mClipGain = orig.GetClipGain();
    mClipGainTarget = orig.mClipGainTarget;
    mClipGainLoudness = orig.mClipGainLoudness;
+   mClipNormalizationBase = orig.mClipNormalizationBase;
+   mSharedClipNormalization = orig.mSharedClipNormalization;
 
    mName = orig.mName;
 
@@ -133,6 +135,8 @@ WaveClip::WaveClip(
    mClipGain = orig.GetClipGain();
    mClipGainTarget = orig.mClipGainTarget;
    mClipGainLoudness = orig.mClipGainLoudness;
+   mClipNormalizationBase = orig.mClipNormalizationBase;
+   mSharedClipNormalization = orig.mSharedClipNormalization;
 
    if (copyCutlines)
       for (const auto &cutline : orig.mCutLines)
@@ -397,20 +401,25 @@ constSamplePtr WaveClip::GetAppendBuffer(size_t ii) const
    return mSequences[ii]->GetAppendBuffer();
 }
 
-void WaveClip::SetClipGain(double gain, std::optional<double> target, bool loudness)
+void WaveClip::SetClipGain(double gain, std::optional<double> target, bool loudness,
+   std::optional<double> normalizationBase, bool shared)
 {
    if (!std::isfinite(gain) || gain <= 0.0)
       return;
-   if (std::round(2000.0 * std::log10(gain)) == 0.0) {
+   if (std::round(2000.0 * std::log10(gain)) == 0.0)
       gain = 1.0;
-      target.reset();
-   }
-   if (!target)
+   if (!target) {
       loudness = false;
-   if (gain != GetClipGain() || target != mClipGainTarget || loudness != mClipGainLoudness) {
+      normalizationBase.reset();
+      shared = false;
+   }
+   if (gain != GetClipGain() || target != mClipGainTarget || loudness != mClipGainLoudness ||
+       normalizationBase != mClipNormalizationBase || shared != mSharedClipNormalization) {
       mClipGain = gain;
       mClipGainTarget = target;
       mClipGainLoudness = loudness;
+      mClipNormalizationBase = normalizationBase;
+      mSharedClipNormalization = shared;
       MarkChanged();
    }
 }
@@ -420,7 +429,7 @@ wxString WaveClip::GetClipGainLabel() const
    const auto db = 20.0 * std::log10(GetClipGain());
    if (std::round(db * 100.0) == 0.0)
       return {};
-   if (mClipGainTarget) {
+   if (mClipGainTarget && !mSharedClipNormalization) {
       const auto target = wxString::Format("%.2f", *mClipGainTarget);
       const auto compact = target.EndsWith("00") ? wxString::Format("%.0f", *mClipGainTarget) : target;
       return (mClipGainLoudness ? XO("%+.2fdB to %sLUFS")
@@ -602,6 +611,19 @@ bool WaveClip::HandleXMLTag(const std::string_view& tag, const AttributesList &a
                return false;
             mClipGainTarget = dblValue;
          }
+         else if (attr == "clipNormalizationBase")
+         {
+            if (!value.TryGet(dblValue) || !std::isfinite(dblValue) || dblValue <= 0.0)
+               return false;
+            mClipNormalizationBase = dblValue;
+         }
+         else if (attr == "sharedClipNormalization")
+         {
+            long flag{};
+            if (!value.TryGet(flag))
+               return false;
+            mSharedClipNormalization = flag != 0;
+         }
          else if (attr == "clipGainLoudness")
          {
             long flag{};
@@ -713,6 +735,10 @@ void WaveClip::WriteXML(XMLWriter &xmlFile) const
    if (mClipGainTarget) {
       xmlFile.WriteAttr(wxT("clipGainTarget"), *mClipGainTarget, 8);
       xmlFile.WriteAttr(wxT("clipGainLoudness"), static_cast<long>(mClipGainLoudness));
+      if (mClipNormalizationBase)
+         xmlFile.WriteAttr(wxT("clipNormalizationBase"), *mClipNormalizationBase, 17);
+      if (mSharedClipNormalization)
+         xmlFile.WriteAttr(wxT("sharedClipNormalization"), 1L);
    }
    xmlFile.WriteAttr(wxT("trimRight"), mTrimRight, 8);
    xmlFile.WriteAttr(wxT("rawAudioTempo"), mRawAudioTempo.value_or(0.), 8);
@@ -829,6 +855,8 @@ bool WaveClip::Paste(double t0, const WaveClip& other)
       mClipGain = other.GetClipGain();
       mClipGainTarget = other.mClipGainTarget;
       mClipGainLoudness = other.mClipGainLoudness;
+      mClipNormalizationBase = other.mClipNormalizationBase;
+      mSharedClipNormalization = other.mSharedClipNormalization;
    }
    MarkChanged();
    const auto sampleTime = 1.0 / GetRate();

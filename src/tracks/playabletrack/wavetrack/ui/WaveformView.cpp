@@ -449,7 +449,7 @@ void DrawIndividualSamples(TrackPanelDrawingContext &context,
    bool dB, float dBRange,
    const WaveChannelInterval &clip,
    bool showPoints, bool muted,
-   bool highlight)
+   bool highlight, double clipGain)
 {
    const Envelope &envelope = clip.GetEnvelope();
    auto &dc = context.dc;
@@ -502,7 +502,7 @@ void DrawIndividualSamples(TrackPanelDrawingContext &context,
 
       // Calculate sample as it would be rendered, so quantize time
       double value = envelope.GetValue(time, 1.0 / clip.GetRate());
-      const double tt = buffer[s] * value * clip.GetClipGain();
+      const double tt = buffer[s] * value * clipGain;
 
       if (clipped && bShowClipping && ((tt <= -MAX_AUDIO) || (tt >= MAX_AUDIO)))
          clipped[clipcnt++] = xx;
@@ -643,8 +643,10 @@ void DrawEnvelope(TrackPanelDrawingContext &context,
 void DrawClipWaveform(TrackPanelDrawingContext &context,
    const WaveTrack &track, const WaveChannelInterval &clip,
    const wxRect &rect, bool dB, bool muted, bool selected,
-   const TrackWaveformPreview *preview)
+   const TrackWaveformPreview *preview, bool beforeNormalization)
 {
+   const auto clipGain = beforeNormalization
+      ? clip.GetClip().GainBeforeClipNormalization() : clip.GetClipGain();
    const Envelope &envelope = clip.GetEnvelope();
    auto &dc = context.dc;
    const auto artist = TrackArtist::Get(context);
@@ -858,7 +860,6 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
 
                   env2, rectPortion.width, leftOffset, zoomInfo);
 
-               const auto clipGain = clip.GetClipGain();
                for (auto &value : vEnv2)
                   value *= clipGain;
 
@@ -875,7 +876,7 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
 #endif
                DrawIndividualSamples(
                   context, leftOffset, rectPortion, zoomMin, zoomMax,
-                  dB, dBRange, clip, showPoints, muted, highlight);
+                  dB, dBRange, clip, showPoints, muted, highlight, clipGain);
             }
          }
 
@@ -1006,7 +1007,8 @@ void WaveformView::DoDraw(TrackPanelDrawingContext &context, size_t channel,
       leader.GetChannel(channel)->Intervals()
    ) {
       DrawClipWaveform(context, track, *pInterval, rect,
-         dB, muted, (&pInterval->GetClip() == selectedClip), preview);
+         dB, muted, (&pInterval->GetClip() == selectedClip), preview,
+         TrackWaveformPreview::IsShowingBeforeClipNormalization(leader));
    }
    DrawBoldBoundaries(context, track, rect);
 

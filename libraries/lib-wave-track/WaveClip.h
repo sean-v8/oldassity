@@ -181,7 +181,15 @@ public:
 
    void SetColourIndex(int index) { mColourIndex = index; }
    double GetClipGain() const { return mClipGain.load(std::memory_order_relaxed); }
-   void SetClipGain(double gain, std::optional<double> target = {}, bool loudness = false);
+   void SetClipGain(double gain, std::optional<double> target = {}, bool loudness = false,
+      std::optional<double> normalizationBase = {}, bool shared = false);
+   std::optional<double> GetClipGainTarget() const { return mClipGainTarget; }
+   bool IsClipGainLoudness() const { return mClipGainLoudness; }
+   bool IsSharedClipNormalization() const { return mSharedClipNormalization; }
+   double GainBeforeClipNormalization() const
+   {
+      return mClipGainTarget ? mClipNormalizationBase.value_or(1.0) : GetClipGain();
+   }
    wxString GetClipGainLabel() const;
    unsigned GetAudioRevision() const { return mAudioRevision; }
 
@@ -635,6 +643,8 @@ private:
    std::unique_ptr<Envelope> mEnvelope;
    std::atomic<double> mClipGain{1.0};
    std::optional<double> mClipGainTarget;
+   std::optional<double> mClipNormalizationBase;
+   bool mSharedClipNormalization{};
    bool mClipGainLoudness{};
    unsigned mAudioRevision{};
 

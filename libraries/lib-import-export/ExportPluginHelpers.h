@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include "ExportPlugin.h"
@@ -32,12 +33,15 @@ class IMPORT_EXPORT_API ExportPluginHelpers final
 {
 public:
 
+   // The caller keeps substituted audio alive until the mixer is destroyed.
+   using PreparedInput = std::function<const WaveTrack *(const WaveTrack &, size_t &)>;
+
    static std::unique_ptr<Mixer> CreateMixer(const TrackList &tracks,
          bool selectionOnly,
          double startTime, double stopTime,
          unsigned numOutChannels, size_t outBufferSize, bool outInterleaved,
          double outRate, sampleFormat outFormat,
-         MixerOptions::Downmix *mixerSpec);
+         MixerOptions::Downmix *mixerSpec, const PreparedInput &preparedInput = {});
 
    ///\brief Sends progress update to delegate and retrieves state update from it.
    ///Typically used inside each export iteration.
