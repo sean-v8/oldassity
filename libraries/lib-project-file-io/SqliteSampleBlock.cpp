@@ -9,6 +9,7 @@ Paul Licameli -- split from SampleBlock.cpp and SampleBlock.h
 **********************************************************************/
 
 #include <float.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <sqlite3.h>
@@ -27,6 +28,7 @@ Paul Licameli -- split from SampleBlock.cpp and SampleBlock.h
 #include <climits>
 #include <set>
 #include <iterator>
+#include <list>
 #include <locale>
 #include <optional>
 #include <sstream>
@@ -168,8 +170,14 @@ public:
       std::lock_guard lock{mSummaryMutex};
       if (!SourceMatches(reference))
          LinkedWavError(reference.path);
-      auto &cached = mFineSummary.at(reference.channel);
-      if (cached.start != reference.start || cached.samples != blockSize) {
+      const auto found = std::find_if(mFineSummaries.begin(), mFineSummaries.end(),
+         [&](const auto &entry) {
+            return entry.channel == reference.channel && entry.start == reference.start &&
+               entry.samples == blockSize;
+         });
+      if (found != mFineSummaries.end())
+         mFineSummaries.splice(mFineSummaries.begin(), mFineSummaries, found);
+      else {
          constexpr size_t bucketSize = 256;
          std::vector<float> samples(blockSize);
          Read(reference, blockSize, 0, blockSize,
@@ -188,9 +196,19 @@ public:
             }
             peaks.push_back({minimum, maximum, std::sqrt(squares / (end - start))});
          }
-         cached = {reference.start, blockSize, std::move(peaks)};
+         mFineSummaries.push_front(
+            {reference.start, blockSize, reference.channel, std::move(peaks)});
+         const auto &stored = mFineSummaries.front().peaks;
+         mFineSummaryBytes += stored.capacity() * sizeof(stored.front());
+         constexpr size_t budget = 4 * 1024 * 1024;
+         while (mFineSummaryBytes > budget && mFineSummaries.size() > 1) {
+            const auto &old = mFineSummaries.back().peaks;
+            mFineSummaryBytes -= old.capacity() * sizeof(old.front());
+            mFineSummaries.pop_back();
+         }
       }
 
+      const auto &cached = mFineSummaries.front();
       for (size_t i = 0; i < count; ++i) {
          const auto frame = first + i;
          const auto peak = frame < cached.peaks.size()
@@ -204,10 +222,12 @@ private:
    {
       long long start{-1};
       size_t samples{};
+      unsigned channel{};
       std::vector<std::array<float, 3>> peaks;
    };
    std::mutex mSummaryMutex;
-   std::array<FineSummary, 2> mFineSummary;
+   std::list<FineSummary> mFineSummaries;
+   size_t mFineSummaryBytes{};
 
    std::mutex mMutex;
    std::optional<LinkedWavReader> mReader;
