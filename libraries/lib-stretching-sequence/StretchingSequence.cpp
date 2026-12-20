@@ -9,6 +9,7 @@
 
 **********************************************************************/
 #include "StretchingSequence.h"
+#include "AudacityException.h"
 #include "AudioSegment.h"
 #include "AudioSegmentFactory.h"
 #include "StaffPadTimeAndPitch.h"
@@ -104,8 +105,23 @@ bool StretchingSequence::DoGet(size_t iChannel, size_t nBuffers,
    size_t len, bool backwards, fillFormat fill,
    bool mayThrow, sampleCount* pNumWithinClips) const
 {
-   return const_cast<StretchingSequence&>(*this).MutableGet(
-      iChannel, nBuffers, buffers, format, start, len, backwards);
+   auto &sequence = const_cast<StretchingSequence &>(*this);
+   const auto read = [&] {
+      return sequence.MutableGet(iChannel, nBuffers, buffers, format, start, len, backwards);
+   };
+   if (mayThrow)
+      return read();
+
+   // Playback asks for non-throwing reads. Report a failed source once on
+   // the UI thread, then supply silence until the transport is restarted.
+   if (!sequence.mPlaybackReadFailed) {
+      if (GuardedCall<bool>(read))
+         return true;
+      sequence.mPlaybackReadFailed = true;
+   }
+   for (size_t channel = 0; channel < nBuffers; ++channel)
+      ClearSamples(buffers[channel], format, 0, len);
+   return false;
 }
 
 const ChannelGroup *StretchingSequence::FindChannelGroup() const

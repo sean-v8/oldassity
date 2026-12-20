@@ -27,6 +27,7 @@ set( SOURCES
 set( LIBRARIES
    lib-time-and-pitch
    lib-mixer
+   lib-exceptions-interface
 )
 audacity_library( lib-stretching-sequence "${SOURCES}" "${LIBRARIES}"
    "" ""

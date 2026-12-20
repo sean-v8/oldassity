@@ -11,6 +11,8 @@
 **********************************************************************/
 
 #include "ExportAudioDialog.h"
+#include "AudacityLogger.h"
+#include "FileNames.h"
 
 #include <cmath>
 #include <numeric>
@@ -708,6 +710,14 @@ void ExportAudioDialog::OnExport(wxCommandEvent &)
 
 bool ExportAudioDialog::RunExport()
 {
+   // The application writes lastlog.txt on a normal quit. Save export
+   // diagnostics separately so a later crash does not lose the timings.
+   const auto saveExportLog = finally([] {
+      if (auto *logger = AudacityLogger::Get()) {
+         const wxFileName path(FileNames::DataDir(), wxT("last-export-log.txt"));
+         logger->SaveLog(path.GetFullPath());
+      }
+   });
    auto selectedPlugin = mExportOptionsPanel->GetPlugin();
    if(selectedPlugin == nullptr)
       return false;
