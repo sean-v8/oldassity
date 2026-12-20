@@ -45,6 +45,7 @@ is time to refresh some aspect of the screen.
 
 
 #include "TrackPanel.h"
+#include "toolbars/TimeToolBar.h"
 #include "TrackPanelConstants.h"
 
 #include <wx/setup.h> // for wxUSE_* macros
@@ -442,6 +443,8 @@ void TrackPanel::OnTimer(wxTimerEvent& )
 
    // Notify listeners for timer ticks
    window.GetPlaybackScroller().OnTimer();
+   if (IsAudioActive())
+      TimeToolBar::Get(*p).UpdateAudioTime();
 
    UpdatePlaybackMeters(IsAudioActive() && gAudioIO &&
       gAudioIO->GetNumPlaybackChannels() && !gAudioIO->IsPaused());

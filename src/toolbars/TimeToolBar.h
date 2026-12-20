@@ -49,6 +49,7 @@ public:
    void SetDocked(ToolDock *dock, bool pushed) override;
    void SetListener(TimeToolBarListener *l);
    void SetAudioTimeFormat(const NumericFormatSymbol & format);
+   void UpdateAudioTime();
    void ResizingDone() override;
 
 private:
