@@ -86,5 +86,6 @@ private:
    AudioSegments mAudioSegments;
    AudioSegments::const_iterator mActiveAudioSegmentIt = mAudioSegments.end();
    std::optional<sampleCount> mExpectedStart;
+   bool mPlaybackReadFailed{};
    PlaybackDirection mPlaybackDirection = PlaybackDirection::forward;
 };
