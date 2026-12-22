@@ -24,7 +24,8 @@ public:
    static Identifier ID();
    static OperationsToolBar *Get(AudacityProject &project);
 
-   void StartMixRender(bool replaceSources = false);
+   void StartMixRender(bool replaceSources = false, bool nullTest = false,
+      bool matchNullLevels = false);
    bool IsRunning() const { return mRender || mEffectProgress || !mRenderQueue.empty(); }
    std::unique_ptr<BasicUI::ProgressDialog> StartEffectProgress(
       const TranslatableString &title, const TranslatableString &message,

@@ -1169,7 +1169,17 @@ BaseItemSharedPtr TracksMenu()
             Command( wxT("MixAndRenderToNewTrack"),
                XXO("Mix and Render to Ne&w Track"),
                OnMixAndRenderToNewTrack,
-               AudioIONotBusyFlag() | WaveTracksSelectedFlag(), wxT("Ctrl+Shift+M") )
+               AudioIONotBusyFlag() | WaveTracksSelectedFlag(), wxT("Ctrl+Shift+M") ),
+            Command(wxT("NullTest"), XXO("Null Test to New Track"),
+               [](const CommandContext &context) {
+                  if (auto *toolbar = OperationsToolBar::Get(context.project))
+                     toolbar->StartMixRender(false, true);
+               }, AudioIONotBusyFlag() | WaveTracksSelectedFlag()),
+            Command(wxT("NullTestMatchLevels"), XXO("Null Test to New Track (Match Levels)"),
+               [](const CommandContext &context) {
+                  if (auto *toolbar = OperationsToolBar::Get(context.project))
+                     toolbar->StartMixRender(false, true, true);
+               }, AudioIONotBusyFlag() | WaveTracksSelectedFlag())
          ),
 
          Command( wxT("Resample"), XXO("&Resample..."), OnResample,
