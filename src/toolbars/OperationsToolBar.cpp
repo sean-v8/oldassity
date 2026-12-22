@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "OperationsToolBar.h"
+#include "Envelope.h"
+#include "WaveClip.h"
 #include "../commands/CommandManager.h"
 #include "LogWindow.h"
 #include <wx/menu.h>
@@ -101,6 +103,7 @@ struct OperationsToolBar::Render {
    std::vector<std::pair<TrackId, wxString>> originals;
    wxString warpState;
    bool replaceSources{};
+   bool nullTest{};
    bool effectsEnabled{true};
    double rate{};
    sampleFormat format{};
@@ -597,20 +600,26 @@ std::unique_ptr<BasicUI::ProgressDialog> OperationsToolBar::StartEffectProgress(
    return progress;
 }
 
-void OperationsToolBar::StartMixRender(bool replaceSources)
+void OperationsToolBar::StartMixRender(bool replaceSources, bool nullTest, bool matchNullLevels)
 {
    auto &tracks = TrackList::Get(mProject);
    auto selected = tracks.Selected<WaveTrack>();
    if (selected.empty())
       return;
+   if (nullTest && (selected.size() != 2 ||
+       (*selected.begin())->NChannels() != (*selected.rbegin())->NChannels())) {
+      BasicUI::ShowMessageBox(XO("Select two audio tracks with the same channel count for a null test."));
+      return;
+   }
 
    auto render = std::make_unique<Render>();
    render->id = ++mNextRenderId;
-   render->replaceSources = replaceSources;
+   render->replaceSources = replaceSources && !nullTest;
+   render->nullTest = nullTest;
    render->sourceCount = selected.size();
    render->waveColor = (*selected.begin())->GetWaveColorIndex();
    const auto *time = *tracks.Any<const TimeTrack>().begin();
-   render->effectsEnabled = RealtimeEffectList::Get(mProject).AreProjectEffectsEnabled();
+   render->effectsEnabled = !nullTest && RealtimeEffectList::Get(mProject).AreProjectEffectsEnabled();
    render->rate = ProjectRate::Get(mProject).GetRate();
    const bool disabledByEnvironment = wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr);
    const bool allowCheckpoints = !time && render->effectsEnabled && !disabledByEnvironment;
@@ -621,6 +630,37 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
    for (const auto *track : selected)
       if (track->GetStartTime() != track->GetEndTime())
          mixStart = std::min(mixStart, track->GetStartTime());
+
+   double nullGain = 1.0;
+   if (nullTest && matchNullLevels) {
+      const auto *first = *selected.begin();
+      const auto *second = *selected.rbegin();
+      const auto start = std::max(first->GetStartTime(), second->GetStartTime());
+      const auto end = std::min(first->GetEndTime(), second->GetEndTime());
+      const auto energy = [&](const WaveTrack &track) {
+         double sum = 0.0;
+         for (const auto channel : track.Channels()) {
+            const double rms = channel->GetRMS(start, end);
+            sum += rms * rms;
+         }
+         return sum;
+      };
+      if (end > start) {
+         const auto firstEnergy = energy(*first);
+         const auto secondEnergy = energy(*second);
+         if (firstEnergy > 0 && secondEnergy > 0)
+            nullGain = std::sqrt(firstEnergy / secondEnergy);
+         else
+            nullGain = 0;
+      }
+      else
+         nullGain = 0;
+      if (!(nullGain >= 0.063 && nullGain <= 15.85)) {
+         BasicUI::ShowMessageBox(XO("Level matching requires overlapping audio and a gain adjustment within 24 dB."));
+         return;
+      }
+      wxLogMessage("Null test: matched second track by %+.2f dB", 20.0 * std::log10(nullGain));
+   }
 
    wxString sourceNames;
    for (const auto *track : selected) {
@@ -636,6 +676,17 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
       auto checkpoint = allowCheckpoints && track->GetRate() == render->rate
          ? TrackWaveformPreview::MakeRenderSource(*track, mixStart, processedStages) : nullptr;
       auto snapshot = track->Duplicate();
+      if (nullTest) {
+         auto *copy = *snapshot->Any<WaveTrack>().begin();
+         copy->SetPan(0.0f);
+         copy->SetStereoPan(std::nullopt);
+         copy->SetGain(track == *selected.begin() ? 1.0f : -static_cast<float>(nullGain));
+         for (const auto channel : copy->Channels())
+            for (const auto &clip : channel->GetTrack().GetClips()) {
+               clip->SetClipGain(1.0);
+               clip->GetEnvelope()->Flatten(1.0);
+            }
+      }
       if (checkpoint) {
          render->checkpoints.emplace(*snapshot->Any<const WaveTrack>().begin(),
             std::make_pair(std::move(checkpoint), processedStages));
@@ -648,15 +699,16 @@ void OperationsToolBar::StartMixRender(bool replaceSources)
       static_cast<unsigned long long>(render->checkpoints.size()),
       static_cast<unsigned long long>(render->sourceCount));
 
-   if (time) {
+   if (time && !nullTest) {
       if (replaceSources)
          render->warpState = SourceState(*time);
       render->timeTrack = time->Duplicate();
    }
 
-   render->label = (replaceSources ? XO("Mix and Render: %s")
+   render->label = (nullTest ? XO("Null Test: %s")
+      : replaceSources ? XO("Mix and Render: %s")
       : XO("Mix and Render to New Track: %s")).Format(sourceNames);
-   render->format = QualitySettings::SampleFormatChoice();
+   render->format = nullTest ? floatSample : QualitySettings::SampleFormatChoice();
    mRenderQueue.push_back(std::move(render));
    ToolManager::Get(mProject).Expose(ID(), true);
    if (!mRender && !mTimer.IsRunning())
@@ -815,7 +867,8 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
          [](const Track *track) { return track->GetSelected(); }));
       mix.SetWaveColorIndex(render.waveColor);
       if (render.sourceCount > 1)
-         mix.SetName(tracks.MakeUniqueTrackName(XO("Mix").Translation()));
+         mix.SetName(tracks.MakeUniqueTrackName(
+            (render.nullTest ? XO("Null Test") : XO("Mix")).Translation()));
       const auto description = render.sourceCount == 1
          ? XO("Rendered all audio in track '%s'").Format(mix.GetName())
          : (mix.NChannels() > 1
@@ -829,7 +882,10 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
          tracks.Insert(insertionPoint, std::move(*result));
          for (auto *original : originals)
             tracks.Remove(*original);
-         history.PushState(description, command);
+         if (render.nullTest)
+            history.PushState(XO("Rendered null test"), XO("Null Test"));
+         else
+            history.PushState(description, command);
       }
       catch (...) {
          if (render.replaceSources)
