@@ -29,6 +29,8 @@
 
 
 #include "CellularPanel.h"
+#include "TrackPanelDrawingContext.h"
+#include <wx/dc.h>
 
 #include <wx/eventfilter.h>
 #include <wx/setup.h> // for wxUSE_* macros
@@ -1235,7 +1237,7 @@ void CellularPanel::Draw( TrackPanelDrawingContext &context, unsigned nPasses )
    auto lastCell = LastCell();
    for ( unsigned iPass = 0; iPass < nPasses; ++iPass ) {
 
-      VisitPostorder( [&]( const wxRect &rect, TrackPanelNode &node ) {
+      const auto drawNode = [&](const wxRect &rect, TrackPanelNode &node) {
 
          // Draw the node
          const auto newRect = node.DrawingArea(
@@ -1254,7 +1256,32 @@ void CellularPanel::Draw( TrackPanelDrawingContext &context, unsigned nPasses )
             }
          }
 
-      } ); // nodes
+      };
+
+      struct DrawingVisitor final : Visitor {
+         DrawingVisitor(wxDC &dc, const decltype(drawNode) &draw) : dc{dc}, draw{draw} {}
+
+         void BeginGroup(const wxRect &rect, TrackPanelGroup &group) override
+         {
+            if (group.ClipChildren())
+               clippers.push_back(std::make_unique<wxDCClipper>(dc, rect));
+         }
+         void EndGroup(const wxRect &rect, TrackPanelGroup &group) override
+         {
+            if (group.ClipChildren())
+               clippers.pop_back();
+            draw(rect, group);
+         }
+         void VisitCell(const wxRect &rect, TrackPanelCell &cell) override
+         {
+            draw(rect, cell);
+         }
+
+         wxDC &dc;
+         const decltype(drawNode) &draw;
+         std::vector<std::unique_ptr<wxDCClipper>> clippers;
+      } visitor{context.dc, drawNode};
+      Visit(visitor);
 
    } // passes
 }

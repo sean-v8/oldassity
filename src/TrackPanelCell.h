@@ -66,6 +66,7 @@ public:
 
    // Report a subdivision of one of the axes of the given rectangle
    virtual Subdivision Children( const wxRect &rect ) = 0;
+   virtual bool ClipChildren() const { return false; }
 };
 
 /// Abstract base class defining TrackPanel's access to specialist classes that

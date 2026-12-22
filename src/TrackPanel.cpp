@@ -1789,6 +1789,7 @@ struct ResizingChannelGroup final : TrackPanelGroup {
 // Stacks a dead area at top, the tracks, and the click-to-deselect area below
 struct Subgroup final : TrackPanelGroup {
    explicit Subgroup(TrackPanel &panel) : mPanel{ panel } {}
+   bool ClipChildren() const override { return mPanel.GetLabelLaneHeight() > 0; }
    Subdivision Children(const wxRect &rect) override
    {
       const auto &viewInfo = *mPanel.GetViewInfo();
@@ -1835,6 +1836,30 @@ struct Subgroup final : TrackPanelGroup {
    TrackPanel &mPanel;
 };
 
+struct PinnedLabelLane final : TrackPanelGroup {
+   PinnedLabelLane(const std::shared_ptr<Track> &track, wxCoord leftOffset)
+      : mTrack{track}, mLeftOffset{leftOffset} {}
+
+   bool ClipChildren() const override { return true; }
+
+   Subdivision Children(const wxRect &rect) override
+   {
+      const auto channel = mTrack->GetChannel(0);
+      auto &view = ChannelView::Get(*channel);
+      const auto grip = std::min<wxCoord>(5, rect.GetHeight());
+      return {Axis::Y, Refinement{
+         {rect.GetTop(), std::make_shared<TrackPanelResizerCell>(*channel, true)},
+         {rect.GetTop() + grip, std::make_shared<HorizontalGroup>(Refinement{
+            {rect.GetLeft(), EmptyCell::Instance()},
+            {mLeftOffset, view.shared_from_this()}
+         })}
+      }};
+   }
+
+   const std::shared_ptr<Track> mTrack;
+   const wxCoord mLeftOffset;
+};
+
 // Keep the native label cells below the independently scrolling cells.
 struct TracksAndLabelLane final : TrackPanelGroup {
    explicit TracksAndLabelLane(TrackPanel &panel) : mPanel{panel} {}
@@ -1844,8 +1869,8 @@ struct TracksAndLabelLane final : TrackPanelGroup {
       const auto height = mPanel.GetLabelLaneHeight();
       if (height > 0)
          refinement.emplace_back(rect.GetBottom() + 1 - height,
-            std::make_shared<ResizingChannelGroup>(mPanel.GetLabelLane()->SharedPointer(),
-               mPanel.GetViewInfo()->GetLeftOffset(), height));
+            std::make_shared<PinnedLabelLane>(mPanel.GetLabelLane()->SharedPointer(),
+               mPanel.GetViewInfo()->GetLeftOffset()));
       return {Axis::Y, std::move(refinement)};
    }
    TrackPanel &mPanel;
@@ -1887,6 +1912,8 @@ wxRect TrackPanel::FindTrackRect( const Track * target )
    return CellularPanel::FindRect( [&] ( TrackPanelNode &node ) {
       if (auto pGroup = dynamic_cast<const LabeledChannelGroup*>( &node ))
          return pGroup->mpTrack.get() == leader;
+      if (auto *lane = dynamic_cast<const PinnedLabelLane *>(&node))
+         return lane->mTrack.get() == leader;
       return false;
    } );
 }

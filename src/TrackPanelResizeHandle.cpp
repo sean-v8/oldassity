@@ -10,6 +10,7 @@ Paul Licameli split from TrackPanel.cpp
 
 
 #include "TrackPanelResizeHandle.h"
+#include "LabelTrack.h"
 
 #include <wx/cursor.h>
 #include <wx/event.h>
@@ -161,6 +162,8 @@ UIHandle::Result TrackPanelResizeHandle::Drag
    const wxMouseEvent &event = evt.event;
 
    int delta = (event.m_y - mMouseClickY);
+   if (mTopEdge && dynamic_cast<LabelTrack *>(&GetTrack(*theChannel)))
+      delta = -delta;
 
    // On first drag, jump out of minimized mode.  Initial height
    // will be height of minimized track.
