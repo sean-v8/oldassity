@@ -27,6 +27,7 @@ public:
    void StartMixRender(bool replaceSources = false, bool nullTest = false,
       bool matchNullLevels = false);
    bool IsRunning() const { return mRender || mEffectProgress || !mRenderQueue.empty(); }
+   bool HasEffectProgress() const { return mEffectProgress != nullptr; }
    std::unique_ptr<BasicUI::ProgressDialog> StartEffectProgress(
       const TranslatableString &title, const TranslatableString &message,
       unsigned flags, bool allowEdits = false, bool allowScrolling = false, bool allowLog = false);

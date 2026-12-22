@@ -4,6 +4,10 @@
 class AudacityProject;
 
 class wxWindow;
+class wxTextCtrl;
+bool IsStemSyncNotesWindow(const wxWindow &window);
+wxTextCtrl *GetFocusedStemSyncNotesEditor();
+void FinishStemSyncNotesEdit(AudacityProject &project);
 wxWindow *CreateStemSyncNotesPanel(AudacityProject &project, wxWindow *parent);
 void EditStemSyncNotes(AudacityProject &project);
 void ExportStems(AudacityProject &project);

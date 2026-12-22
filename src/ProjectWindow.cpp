@@ -1088,13 +1088,19 @@ void ProjectWindow::FixScrollbars()
    bool rescroll = false;
 
    auto &trackLayout = TrackPanel::Get(project);
-   const auto *labels = trackLayout.GetLabelLane();
-   int totalHeight = ChannelView::GetTotalHeight(tracks) + 32;
-   if (labels)
-      totalHeight -= ChannelView::GetChannelGroupHeight(labels);
+   const auto panelHeight = trackLayout.GetScrollingViewportHeight();
+   const auto maxVerticalScroll = trackLayout.GetMaxVerticalScroll();
+   const auto step = viewInfo.scrollStep;
+   const auto labelHeight = trackLayout.GetLabelLaneHeight();
+   auto *scrollSizer = mVsbar->GetContainingSizer();
+   auto *scrollItem = scrollSizer ? scrollSizer->GetItem(mVsbar) : nullptr;
+   const auto laneResized = scrollItem && scrollItem->GetBorder() != labelHeight;
+   if (laneResized) {
+      scrollItem->SetFlag(scrollItem->GetFlag() | wxBOTTOM);
+      scrollItem->SetBorder(labelHeight);
+   }
 
    auto panelWidth = viewInfo.GetTracksUsableWidth();
-   auto panelHeight = viewInfo.GetHeight() - trackLayout.GetLabelLaneHeight();
 
    // (From Debian...at least I think this is the change corresponding
    // to this comment)
@@ -1105,9 +1111,6 @@ void ProjectWindow::FixScrollbars()
    // in edge cases.
    if (panelWidth < 0) {
       panelWidth = 0;
-   }
-   if (panelHeight < 0) {
-      panelHeight = 0;
    }
 
    auto LastTime = std::numeric_limits<double>::lowest();
@@ -1159,35 +1162,30 @@ void ProjectWindow::FixScrollbars()
    }
    mbInitializingScrollbar = false;
 
-   if (viewInfo.vpos >= totalHeight)
-      viewInfo.vpos = totalHeight - 1;
-   if (viewInfo.vpos < 0)
-      viewInfo.vpos = 0;
+   const auto oldVerticalPosition = viewInfo.vpos;
+   const auto verticalPosition = std::clamp(oldVerticalPosition, 0, maxVerticalScroll);
+   const auto verticalThumb = (verticalPosition + step - 1) / step;
+   viewInfo.vpos = std::min(verticalThumb * step, maxVerticalScroll);
+   refresh |= viewInfo.vpos != oldVerticalPosition;
 
    bool oldhstate;
    bool oldvstate;
    bool newhstate =
       (viewInfo.GetScreenEndTime() - viewInfo.h) < viewInfo.total;
-   bool newvstate = panelHeight < totalHeight;
+   bool newvstate = maxVerticalScroll > 0;
 
 #ifdef __WXGTK__
    oldhstate = mHsbar->IsShown();
    oldvstate = mVsbar->IsShown();
    mHsbar->Show(newhstate);
-   mVsbar->Show(panelHeight < totalHeight);
+   mVsbar->Show(newvstate);
 #else
    oldhstate = mHsbar->IsEnabled();
    oldvstate = mVsbar->IsEnabled();
    mHsbar->Enable(newhstate);
-   mVsbar->Enable(panelHeight < totalHeight);
+   mVsbar->Enable(newvstate);
 #endif
 
-   if (panelHeight >= totalHeight && viewInfo.vpos != 0) {
-      viewInfo.vpos = 0;
-
-      refresh = true;
-      rescroll = false;
-   }
    if (!newhstate && viewInfo.sbarH != 0) {
       viewInfo.sbarH = 0;
 
@@ -1220,10 +1218,10 @@ void ProjectWindow::FixScrollbars()
    }
 
    // Vertical scrollbar
-   mVsbar->SetScrollbar(viewInfo.vpos / viewInfo.scrollStep,
-                        panelHeight / viewInfo.scrollStep,
-                        totalHeight / viewInfo.scrollStep,
-                        panelHeight / viewInfo.scrollStep, TRUE);
+   const auto thumbSize = std::max(1, panelHeight / step);
+   const auto maxVerticalThumb = (maxVerticalScroll + step - 1) / step;
+   mVsbar->SetScrollbar(verticalThumb, thumbSize,
+      thumbSize + maxVerticalThumb, thumbSize, TRUE);
 
    if (refresh || (rescroll &&
        (viewInfo.GetScreenEndTime() - viewInfo.h) < viewInfo.total)) {
@@ -1232,7 +1230,7 @@ void ProjectWindow::FixScrollbars()
 
    MenuManager::Get( project ).UpdateMenus();
 
-   if (oldhstate != newhstate || oldvstate != newvstate) {
+   if (oldhstate != newhstate || oldvstate != newvstate || laneResized) {
       UpdateLayout();
    }
 }
@@ -1580,7 +1578,8 @@ void ProjectWindow::DoScroll()
       }
    }
 
-   viewInfo.vpos = mVsbar->GetThumbPosition() * viewInfo.scrollStep;
+   viewInfo.vpos = std::min(mVsbar->GetThumbPosition() * viewInfo.scrollStep,
+      TrackPanel::Get(project).GetMaxVerticalScroll());
 
    //mchinen: do not always set this project to be the active one.
    //a project may autoscroll while playing in the background

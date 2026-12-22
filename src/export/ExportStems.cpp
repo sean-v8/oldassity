@@ -690,28 +690,48 @@ public:
 
       close->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { Toggle(); });
       mEditor->Bind(wxEVT_TEXT, [this](wxCommandEvent &) {
-         auto &text = SyncNotes::Get(mProject).text;
-         if (text != mEditor->GetValue()) {
-            text = mEditor->GetValue();
-            ProjectHistory::Get(mProject).PushState(
-               XO("Edited show notes"), XO("Show Notes"), UndoPush::CONSOLIDATE);
-         }
+         mPendingEdit = true;
+         CommitEdit();
       });
       mEditor->Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent &event) {
          UndoManager::Get(mProject).StopConsolidating();
          event.Skip();
       });
       mUndoSubscription = UndoManager::Get(mProject).Subscribe([this](UndoRedoMessage message) {
-         if (message.type == UndoRedoMessage::UndoOrRedo ||
-             message.type == UndoRedoMessage::Reset)
+         if (!mPendingEdit && (message.type == UndoRedoMessage::UndoOrRedo ||
+             message.type == UndoRedoMessage::Reset))
             mEditor->ChangeValue(SyncNotes::Get(mProject).text);
       });
+   }
+
+   void CommitEdit()
+   {
+      if (!mPendingEdit)
+         return;
+      const auto *operations = OperationsToolBar::Get(mProject);
+      if (operations && operations->HasEffectProgress())
+         return;
+
+      mPendingEdit = false;
+      auto &text = SyncNotes::Get(mProject).text;
+      if (text != mEditor->GetValue()) {
+         text = mEditor->GetValue();
+         ProjectHistory::Get(mProject).PushState(
+            XO("Edited show notes"), XO("Show Notes"), UndoPush::CONSOLIDATE);
+      }
+   }
+
+   void CommitAfterOperation()
+   {
+      // The effect's caller may still need to commit its undo state.
+      if (mPendingEdit)
+         CallAfter([this] { CommitEdit(); });
    }
 
    void Toggle()
    {
       const bool show = !IsShown();
-      if (show)
+      if (show && !mPendingEdit)
          mEditor->ChangeValue(SyncNotes::Get(mProject).text);
       Show(show);
       GetParent()->Layout();
@@ -724,6 +744,7 @@ public:
 private:
    AudacityProject &mProject;
    wxTextCtrl *mEditor{};
+   bool mPendingEdit{};
    Observer::Subscription mUndoSubscription;
 };
 }
@@ -731,6 +752,27 @@ private:
 wxWindow *CreateStemSyncNotesPanel(AudacityProject &project, wxWindow *parent)
 {
    return new StemSyncNotesPanel(project, parent);
+}
+
+bool IsStemSyncNotesWindow(const wxWindow &window)
+{
+   for (auto *ancestor = &window; ancestor; ancestor = ancestor->GetParent())
+      if (dynamic_cast<const StemSyncNotesPanel *>(ancestor))
+         return true;
+   return false;
+}
+
+wxTextCtrl *GetFocusedStemSyncNotesEditor()
+{
+   auto *editor = dynamic_cast<wxTextCtrl *>(wxWindow::FindFocus());
+   return editor && dynamic_cast<StemSyncNotesPanel *>(editor->GetParent()) ? editor : nullptr;
+}
+
+void FinishStemSyncNotesEdit(AudacityProject &project)
+{
+   if (auto *panel = dynamic_cast<StemSyncNotesPanel *>(
+         wxWindow::FindWindowByName(notesPanelName, &GetProjectFrame(project))))
+      panel->CommitAfterOperation();
 }
 
 void EditStemSyncNotes(AudacityProject &project)

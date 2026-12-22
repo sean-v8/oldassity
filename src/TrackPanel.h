@@ -123,6 +123,9 @@ class AUDACITY_DLL_API TrackPanel final
    void VerticalScroll( float fracPosition);
    Track *GetLabelLane();
    int GetLabelLaneHeight();
+   int GetScrollingTrackHeight();
+   int GetScrollingViewportHeight();
+   int GetMaxVerticalScroll();
    void ShowLabelLane(bool show);
    bool IsLabelLaneShown() const { return mShowLabelLane; }
 
