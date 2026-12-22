@@ -1,4 +1,7 @@
 #include "ExportStems.h"
+#include "../TrackPanel.h"
+#include <wx/panel.h>
+#include <wx/stattext.h>
 
 #include "../LabelTrack.h"
 #include "../ProjectWindows.h"
@@ -660,23 +663,81 @@ void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
 }
 }
 
+namespace {
+constexpr auto notesPanelName = wxT("OldassityStemSyncNotes");
+
+class StemSyncNotesPanel final : public wxPanel
+{
+public:
+   StemSyncNotesPanel(AudacityProject &project, wxWindow *parent)
+      : wxPanel(parent, wxID_ANY), mProject(project)
+   {
+      SetName(notesPanelName);
+      SetMinSize(wxSize(FromDIP(260), -1));
+      auto *layout = new wxBoxSizer(wxVERTICAL);
+      auto *heading = new wxBoxSizer(wxHORIZONTAL);
+      heading->Add(new wxStaticText(this, wxID_ANY, XO("Show Notes").Translation()),
+         1, wxALIGN_CENTER_VERTICAL);
+      auto *close = new wxButton(this, wxID_CLOSE);
+      heading->Add(close);
+      layout->Add(heading, 0, wxEXPAND | wxALL, FromDIP(6));
+      mEditor = new wxTextCtrl(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+         wxTE_MULTILINE);
+      mEditor->SetName(XO("Show notes").Translation());
+      layout->Add(mEditor, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+      SetSizer(layout);
+      Hide();
+
+      close->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { Toggle(); });
+      mEditor->Bind(wxEVT_TEXT, [this](wxCommandEvent &) {
+         auto &text = SyncNotes::Get(mProject).text;
+         if (text != mEditor->GetValue()) {
+            text = mEditor->GetValue();
+            ProjectHistory::Get(mProject).PushState(
+               XO("Edited show notes"), XO("Show Notes"), UndoPush::CONSOLIDATE);
+         }
+      });
+      mEditor->Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent &event) {
+         UndoManager::Get(mProject).StopConsolidating();
+         event.Skip();
+      });
+      mUndoSubscription = UndoManager::Get(mProject).Subscribe([this](UndoRedoMessage message) {
+         if (message.type == UndoRedoMessage::UndoOrRedo ||
+             message.type == UndoRedoMessage::Reset)
+            mEditor->ChangeValue(SyncNotes::Get(mProject).text);
+      });
+   }
+
+   void Toggle()
+   {
+      const bool show = !IsShown();
+      if (show)
+         mEditor->ChangeValue(SyncNotes::Get(mProject).text);
+      Show(show);
+      GetParent()->Layout();
+      if (show)
+         mEditor->SetFocus();
+      else
+         TrackPanel::Get(mProject).SetFocus();
+   }
+
+private:
+   AudacityProject &mProject;
+   wxTextCtrl *mEditor{};
+   Observer::Subscription mUndoSubscription;
+};
+}
+
+wxWindow *CreateStemSyncNotesPanel(AudacityProject &project, wxWindow *parent)
+{
+   return new StemSyncNotesPanel(project, parent);
+}
+
 void EditStemSyncNotes(AudacityProject &project)
 {
-   auto &notes = SyncNotes::Get(project).text;
-   wxDialog dialog(&GetProjectFrame(project), wxID_ANY, XO("Stem Sync Notes").Translation(),
-      wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
-   auto *layout = new wxBoxSizer(wxVERTICAL);
-   auto *editor = new wxTextCtrl(&dialog, wxID_ANY, notes, wxDefaultPosition,
-      wxSize(520, 240), wxTE_MULTILINE);
-   editor->SetName(XO("Stem sync notes").Translation());
-   layout->Add(editor, 1, wxEXPAND | wxALL, 10);
-   layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 10);
-   dialog.SetSizerAndFit(layout);
-   editor->SetFocus();
-   if (dialog.ShowModal() == wxID_OK && editor->GetValue() != notes) {
-      notes = editor->GetValue();
-      ProjectHistory::Get(project).PushState(XO("Edited stem sync notes"), XO("Sync Notes"));
-   }
+   if (auto *panel = dynamic_cast<StemSyncNotesPanel *>(
+         wxWindow::FindWindowByName(notesPanelName, &GetProjectFrame(project))))
+      panel->Toggle();
 }
 
 void ExportStems(AudacityProject &project)
