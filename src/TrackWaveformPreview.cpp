@@ -177,6 +177,20 @@ TrackWaveformPreview ScaledPreview(const TrackWaveformPreview &input, size_t row
    return output;
 }
 
+TrackWaveformPreview InvertedPreview(const TrackWaveformPreview &input, size_t row)
+{
+   auto output = input;
+   output.row = row;
+   for (auto &levels : output.channels)
+      for (auto &level : levels)
+         for (auto &bucket : level) {
+            const auto minimum = bucket.minimum;
+            bucket.minimum = -bucket.maximum;
+            bucket.maximum = -minimum;
+         }
+   return output;
+}
+
 constexpr auto cacheTag = "oldassity-preview-cache";
 constexpr size_t savedBuckets = 8192;
 using PackedPeak = std::array<double, 4>;
@@ -874,8 +888,15 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       levels.emplace_back();
    stages.outputs.assign(limit, result);
    stages.audio.resize(limit);
-   const auto measuredGain = [&](size_t index) {
-      return index != 0 && PreviewPeakGain::ReadNormalization(effects[index].settings).has_value();
+   std::vector<bool> invertStages(limit);
+   const auto &previewChain = RealtimeEffectList::Get(track);
+   for (size_t index = 1; index < limit; ++index)
+      invertStages[index] = dynamic_cast<const EffectInvert *>(
+         previewChain.GetStateAt(stages.rows[index])->GetEffect()) != nullptr;
+
+   const auto virtualStage = [&](size_t index) {
+      return index != 0 && (invertStages[index] ||
+         PreviewPeakGain::ReadNormalization(effects[index].settings).has_value());
    };
 
    // Detached float tracks use ordinary project sample blocks. The project
@@ -887,7 +908,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          const auto &output = previous->outputs[firstStage];
          if (output.row != stages.rows[firstStage] || output.IsStale(track))
             break;
-         if (!measuredGain(firstStage)) {
+         if (!virtualStage(firstStage)) {
             if (firstStage >= previous->audio.size() || !previous->audio[firstStage])
                break;
             stages.audio[firstStage] = previous->audio[firstStage];
@@ -902,7 +923,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    }
 
    for (size_t index = firstStage; index < stages.outputs.size(); ++index)
-      if (!measuredGain(index))
+      if (!virtualStage(index))
          for (auto &levels : stages.outputs[index].channels)
             levels.front().reserve(expected / result.resolution + 1);
 
@@ -930,7 +951,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    std::vector<std::pair<size_t, double>> updatedGains;
    size_t totalPasses{};
    for (size_t index = firstStage; index < limit; ++index)
-      if (!measuredGain(index) && (index + 1 == limit || measuredGain(index + 1)))
+      if (!virtualStage(index) && (index + 1 == limit || virtualStage(index + 1)))
          ++totalPasses;
    const auto timelineFrames = static_cast<size_t>(
       std::llround(result.end * result.rate) - std::llround(result.start * result.rate));
@@ -945,7 +966,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    size_t pass{};
    for (size_t begin = firstStage; begin < limit; ) {
       auto boundary = begin;
-      while (boundary < limit && !measuredGain(boundary))
+      while (boundary < limit && !virtualStage(boundary))
          ++boundary;
       if (boundary > begin) {
          auto &activity = *cache->progress;
@@ -1075,7 +1096,11 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          }
          sourceStage = boundary;
       }
-      if (boundary < limit) {
+      if (boundary < limit && invertStages[boundary]) {
+         stages.outputs[boundary] = InvertedPreview(
+            stages.outputs[boundary - 1], stages.rows[boundary]);
+      }
+      else if (boundary < limit) {
          auto &settings = effects[boundary].settings;
          const auto normalization = *PreviewPeakGain::ReadNormalization(settings);
          const auto &input = stages.outputs[boundary - 1];
