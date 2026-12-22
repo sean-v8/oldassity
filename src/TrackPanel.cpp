@@ -1160,6 +1160,25 @@ int TrackPanel::GetLabelLaneHeight()
       : 0;
 }
 
+int TrackPanel::GetScrollingTrackHeight()
+{
+   const auto &tracks = *GetTracks();
+   const auto *labels = GetLabelLane();
+   const auto height = ChannelView::GetTotalHeight(tracks) -
+      (labels ? ChannelView::GetChannelGroupHeight(labels) : 0);
+   return height + (GetLabelLaneHeight() > 0 ? kTopMargin : 32);
+}
+
+int TrackPanel::GetScrollingViewportHeight()
+{
+   return std::max(0, GetClientSize().y - GetLabelLaneHeight());
+}
+
+int TrackPanel::GetMaxVerticalScroll()
+{
+   return std::max(0, GetScrollingTrackHeight() - GetScrollingViewportHeight());
+}
+
 void TrackPanel::ShowLabelLane(bool show)
 {
    if (mShowLabelLane == show)
@@ -1181,8 +1200,8 @@ void TrackPanel::OnEnsureVisible(const TrackListEvent & e)
    auto t = pTrack.get();
    // Promised by TrackListEvent for this event type:
    assert(!t || t->IsLeader());
-   int trackTop = 0;
-   int trackHeight =0;
+   int trackTop = kTopMargin;
+   int trackHeight = 0;
    const auto *labels = GetLabelLane();
    for (auto it : *GetTracks()) {
       if (it == labels)
@@ -1193,10 +1212,7 @@ void TrackPanel::OnEnsureVisible(const TrackListEvent & e)
       if (it == t) {
          //We have found the track we want to ensure is visible.
 
-         //Get the size of the trackpanel.
-         int width, height;
-         GetSize(&width, &height);
-         height -= GetLabelLaneHeight();
+         auto height = GetScrollingViewportHeight();
 
          if (trackTop < mViewInfo->vpos) {
             height = mViewInfo->vpos - trackTop + mViewInfo->scrollStep;
@@ -1222,25 +1238,11 @@ void TrackPanel::OnEnsureVisible(const TrackListEvent & e)
 // 1.0 scrolls to bottom.
 void TrackPanel::VerticalScroll( float fracPosition){
 
-   int trackTop = 0;
-   auto tracks = GetTracks();
-
-   auto range = tracks->Any();
-   const auto *labels = GetLabelLane();
-   for (const auto *track : range)
-      if (track != labels)
-         trackTop += ChannelView::GetChannelGroupHeight(track);
-
-   int delta;
-
-   //Get the size of the trackpanel.
-   int width, height;
-   GetSize(&width, &height);
-
-   delta = (fracPosition * (trackTop - height + GetLabelLaneHeight())) - mViewInfo->vpos + mViewInfo->scrollStep;
-   //wxLogDebug( "Scroll down by %i pixels", delta );
-   delta /= mViewInfo->scrollStep;
-   mListener->TP_ScrollUpDown(delta);
+   const auto step = mViewInfo->scrollStep;
+   const auto target = static_cast<int>(fracPosition * GetMaxVerticalScroll());
+   const auto currentStep = (mViewInfo->vpos + step - 1) / step;
+   const auto targetStep = (target + step - 1) / step;
+   mListener->TP_ScrollUpDown(targetStep - currentStep);
    Refresh(false);
 }
 
@@ -1939,6 +1941,8 @@ wxRect TrackPanel::FindFocusedTrackRect( const Track * target )
       rect.height += kBottomMargin;
       int dy = kTopMargin - 1;
       rect.Inflate( 0, dy );
+      if (const auto *labels = GetLabelLane(); labels && target != labels && GetLabelLaneHeight() > 0)
+         rect.Intersect(wxRect{0, 0, rect.width, GetScrollingViewportHeight()});
 
       // Note that this rectangle does not coincide with any one of
       // the nodes in the subdivision.

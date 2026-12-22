@@ -3,6 +3,7 @@
 #include "Envelope.h"
 #include "WaveClip.h"
 #include "../commands/CommandManager.h"
+#include "../export/ExportStems.h"
 #include "LogWindow.h"
 #include <wx/menu.h>
 #include <wx/textctrl.h>
@@ -223,10 +224,12 @@ struct OperationsToolBar::EffectProgress final
       toolbarWindow = wxGetTopLevelParent(&toolbar);
       // Keep Cancel reachable in the docked toolbar or its floating frame.
       // wxWidgets 3.1 can exempt only one top-level window.
-      if (!allowEdits && !allowScrolling)
-         disabler = std::make_unique<wxWindowDisabler>(toolbarWindow);
+      if (!allowEdits && !allowScrolling) {
+         disabler = std::make_unique<wxWindowDisabler>(projectWindow);
+         if (toolbarWindow)
+            toolbarWindow->Enable();
+      }
       if (allowLog) {
-         projectWindow->Enable();
          if (auto *log = LogWindow::GetWindow())
             log->Enable();
       }
@@ -239,6 +242,7 @@ struct OperationsToolBar::EffectProgress final
    {
       wxEvtHandler::RemoveFilter(this);
       toolbar.mEffectProgress = nullptr;
+      FinishStemSyncNotesEdit(toolbar.mProject);
       toolbar.UpdateDisplay();
    }
 
@@ -249,6 +253,22 @@ struct OperationsToolBar::EffectProgress final
          if (type == wxEVT_CLOSE_WINDOW && event.GetEventObject() == projectWindow) {
             result = BasicUI::ProgressResult::Cancelled;
             return Event_Ignore;
+         }
+         return Event_Skip;
+      }
+      auto *notes = GetFocusedStemSyncNotesEditor();
+      if (notes && wxGetTopLevelParent(notes) != projectWindow)
+         notes = nullptr;
+      if (notes && dynamic_cast<wxKeyEvent *>(&event)) {
+         const auto &key = static_cast<const wxKeyEvent &>(event);
+         if (type == wxEVT_CHAR_HOOK && key.CmdDown() &&
+             !key.AltDown() && !key.ShiftDown()) {
+            switch (key.GetKeyCode()) {
+            case 'A': notes->SelectAll(); return Event_Ignore;
+            case 'C': notes->Copy(); return Event_Ignore;
+            case 'V': notes->Paste(); return Event_Ignore;
+            case 'X': notes->Cut(); return Event_Ignore;
+            }
          }
          return Event_Skip;
       }
@@ -269,14 +289,31 @@ struct OperationsToolBar::EffectProgress final
          }
       }
       if (type == wxEVT_MENU_OPEN)
-         return allowLog ? Event_Skip : Event_Ignore;
+         return Event_Skip;
       if (type == wxEVT_MENU) {
-         if (!allowLog)
-            return Event_Ignore;
          const auto id = event.GetId();
          const auto command = CommandManager::Get(toolbar.mProject).GetNameFromNumericID(id);
-         if (command == CommandID{wxT("Log")})
+         if (command == CommandID{wxT("EditStemSyncNotes")}) {
+            EditStemSyncNotes(toolbar.mProject);
+            return Event_Ignore;
+         }
+         if (allowLog && command == CommandID{wxT("Log")})
             return Event_Skip;
+         if (notes) {
+            if (id == wxID_COPY || command == CommandID{wxT("Copy")})
+               notes->Copy();
+            else if (id == wxID_CUT || command == CommandID{wxT("Cut")})
+               notes->Cut();
+            else if (id == wxID_PASTE || command == CommandID{wxT("Paste")})
+               notes->Paste();
+            else if (id == wxID_SELECTALL || command == CommandID{wxT("SelectAll")})
+               notes->SelectAll();
+            else
+               return event.GetEventObject() == notes ? Event_Skip : Event_Ignore;
+            return Event_Ignore;
+         }
+         if (!allowLog)
+            return Event_Ignore;
          auto *log = LogWindow::GetWindow();
          auto *text = dynamic_cast<wxTextCtrl *>(wxWindow::FindFocus());
          if (log && text && log->IsDescendant(text)) {
@@ -295,6 +332,12 @@ struct OperationsToolBar::EffectProgress final
          return Event_Skip;
       if (window == toolbar.mCancel || window == toolbar.mStop || window == toolbar.mQueue)
          return Event_Skip;
+      if (type == wxEVT_CLOSE_WINDOW && window == projectWindow) {
+         result = BasicUI::ProgressResult::Cancelled;
+         return Event_Ignore;
+      }
+      if (IsStemSyncNotesWindow(*window))
+         return Event_Skip;
       if (allowScrolling) {
          auto &project = toolbar.mProject;
          if (type == wxEVT_MOUSEWHEEL && window == &GetProjectPanel(project))
@@ -302,10 +345,6 @@ struct OperationsToolBar::EffectProgress final
          if (window == &ProjectWindow::Get(project).GetVerticalScrollBar() &&
              (dynamic_cast<wxScrollEvent *>(&event) || dynamic_cast<wxMouseEvent *>(&event)))
             return Event_Skip;
-         if (type == wxEVT_CLOSE_WINDOW && window == projectWindow) {
-            result = BasicUI::ProgressResult::Cancelled;
-            return Event_Ignore;
-         }
       }
       if (type == wxEVT_CLOSE_WINDOW || type == wxEVT_CONTEXT_MENU ||
           event.GetEventCategory() == wxEVT_CATEGORY_USER_INPUT ||
@@ -336,8 +375,7 @@ struct OperationsToolBar::EffectProgress final
             auto categories = wxEVT_CATEGORY_UI | wxEVT_CATEGORY_USER_INPUT;
             if (allowEdits)
                categories |= wxEVT_CATEGORY_TIMER;
-            loop->YieldFor((categories) |
-               (allowLog ? wxEVT_CATEGORY_CLIPBOARD : 0));
+            loop->YieldFor(categories | wxEVT_CATEGORY_CLIPBOARD);
          }
       }
       return result;

@@ -20,6 +20,8 @@
 #include "LoadEffects.h"
 
 #include <math.h>
+#include <optional>
+#include <tuple>
 #include <vector>
 
 #include <wx/choice.h>
@@ -274,12 +276,14 @@ bool EffectChangeSpeed::Process(EffectInstance &, EffectSettings &)
             const LinearTimeWarper warper{
                mCurT0, mCurT0, mCurT1, mCurT0 + newLength };
 
-            // The resampler writes fresh sequences. Remember which imports
-            // supplied the rendered audio before replacing the old clips.
+            // The resampler copies raw samples. Keep each channel's clip
+            // gain and import provenance when replacing those clips.
+            using ClipGain = std::tuple<double, std::optional<double>, bool, double, bool>;
             struct SourceRange {
                double begin, end;
                wxString name;
                ExternalAudioSource source;
+               ClipGain gain;
             };
             std::vector<std::vector<SourceRange>> sourceRanges;
             for (const auto channel : outWaveTrack.Channels()) {
@@ -290,7 +294,10 @@ bool EffectChangeSpeed::Process(EffectInstance &, EffectSettings &)
                   if (end > begin) {
                      const auto &sequence = *clip->GetSequence(0);
                      ranges.push_back({warper.Warp(begin), warper.Warp(end),
-                        sequence.GetImportedFileName(), sequence.GetImportedAudioSource()});
+                        sequence.GetImportedFileName(), sequence.GetImportedAudioSource(),
+                        {clip->GetClipGain(), clip->GetClipGainTarget(),
+                           clip->IsClipGainLoudness(), clip->GainBeforeClipNormalization(),
+                           clip->IsSharedClipNormalization()}});
                   }
                }
             }
@@ -308,21 +315,28 @@ bool EffectChangeSpeed::Process(EffectInstance &, EffectSettings &)
             for (const auto channel : outWaveTrack.Channels()) {
                for (const auto &clip : channel->GetTrack().GetClips()) {
                   const SourceRange *match{};
+                  bool sameSource = true;
+                  bool sameGain = true;
                   for (const auto &range : *ranges) {
                      if (std::min(range.end, clip->GetPlayEndTime()) -
                          std::max(range.begin, clip->GetPlayStartTime()) <= tolerance)
                         continue;
-                     if (match && (match->name != range.name ||
-                           !(match->source == range.source))) {
-                        match = nullptr;
-                        break;
+                     if (!match) {
+                        match = &range;
+                        continue;
                      }
-                     match = &range;
+                     sameSource = sameSource && match->name == range.name &&
+                        match->source == range.source;
+                     sameGain = sameGain && match->gain == range.gain;
                   }
                   auto &sequence = *clip->GetSequence(0);
-                  if (match && sequence.GetImportedFileName().empty()) {
+                  if (match && sameSource && sequence.GetImportedFileName().empty()) {
                      sequence.SetImportedFileName(match->name);
                      sequence.SetImportedAudioSource(match->source);
+                  }
+                  if (match && sameGain) {
+                     const auto &[gain, target, loudness, base, shared] = match->gain;
+                     clip->SetClipGain(gain, target, loudness, base, shared);
                   }
                }
                ++ranges;

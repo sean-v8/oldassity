@@ -1715,13 +1715,15 @@ void CommandManager::RemoveDuplicateShortcuts()
 }
 
 #include "../KeyboardCapture.h"
+#include "../export/ExportStems.h"
 
 static KeyboardCapture::PreFilter::Scope scope1{
 []( wxKeyEvent & ) {
    // We must have a project since we will be working with the
    // CommandManager, which is tied to individual projects.
    auto project = GetActiveProject().lock();
-   return project && GetProjectFrame( *project ).IsEnabled();
+   return project && GetProjectFrame( *project ).IsEnabled() &&
+      !GetFocusedStemSyncNotesEditor();
 } };
 static KeyboardCapture::PostFilter::Scope scope2{
 []( wxKeyEvent &key ) {

@@ -1268,9 +1268,9 @@ void CellularPanel::Draw( TrackPanelDrawingContext &context, unsigned nPasses )
          }
          void EndGroup(const wxRect &rect, TrackPanelGroup &group) override
          {
+            draw(rect, group);
             if (group.ClipChildren())
                clippers.pop_back();
-            draw(rect, group);
          }
          void VisitCell(const wxRect &rect, TrackPanelCell &cell) override
          {
