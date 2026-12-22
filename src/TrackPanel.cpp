@@ -45,6 +45,7 @@ is time to refresh some aspect of the screen.
 
 
 #include "TrackPanel.h"
+#include "LabelTrack.h"
 #include "toolbars/TimeToolBar.h"
 #include "TrackPanelConstants.h"
 
@@ -876,6 +877,19 @@ void TrackPanel::RefreshTrack(Track *trk, bool refreshbacking)
    // Always move to the first channel of the group, and use only
    // the sum of channel heights, not the height of any channel alone!
    trk = *GetTracks()->Find(trk);
+   if (!trk)
+      return;
+   if (GetLabelLane()) {
+      // The cell layout accounts for hidden and pinned label tracks.
+      auto rect = FindTrackRect(trk);
+      if (!rect.IsEmpty()) {
+         rect.Inflate(2);
+         if (refreshbacking)
+            mRefreshBacking = true;
+         Refresh(false, &rect);
+      }
+      return;
+   }
    auto height = ChannelView::GetChannelGroupHeight(trk);
 
    // Set rectangle top according to the scrolling position, `vpos`
@@ -1131,6 +1145,35 @@ void TrackPanel::OnTrackMenu(Track *t)
 }
 
 // Tracks have been removed from the list.
+Track *TrackPanel::GetLabelLane()
+{
+   const auto labels = GetTracks()->Any<LabelTrack>();
+   return labels.empty() ? nullptr : *labels.rbegin();
+}
+
+int TrackPanel::GetLabelLaneHeight()
+{
+   auto *labels = GetLabelLane();
+   return labels && mShowLabelLane
+      ? std::clamp(ChannelView::GetChannelGroupHeight(labels), 0,
+           std::max(0, GetClientSize().y - FromDIP(60)))
+      : 0;
+}
+
+void TrackPanel::ShowLabelLane(bool show)
+{
+   if (mShowLabelLane == show)
+      return;
+   mShowLabelLane = show;
+   if (!show) {
+      auto &focus = TrackFocus::Get(*GetProject());
+      if (focus.Get() == GetLabelLane())
+         focus.Set(*GetTracks()->Any<WaveTrack>().begin());
+   }
+   mListener->TP_HandleResize();
+   Refresh(false);
+}
+
 void TrackPanel::OnEnsureVisible(const TrackListEvent & e)
 {
    bool modifyState = e.mExtra;
@@ -1140,7 +1183,10 @@ void TrackPanel::OnEnsureVisible(const TrackListEvent & e)
    assert(!t || t->IsLeader());
    int trackTop = 0;
    int trackHeight =0;
+   const auto *labels = GetLabelLane();
    for (auto it : *GetTracks()) {
+      if (it == labels)
+         continue;
       trackTop += trackHeight;
       trackHeight = ChannelView::GetChannelGroupHeight(it);
 
@@ -1150,6 +1196,7 @@ void TrackPanel::OnEnsureVisible(const TrackListEvent & e)
          //Get the size of the trackpanel.
          int width, height;
          GetSize(&width, &height);
+         height -= GetLabelLaneHeight();
 
          if (trackTop < mViewInfo->vpos) {
             height = mViewInfo->vpos - trackTop + mViewInfo->scrollStep;
@@ -1176,16 +1223,13 @@ void TrackPanel::OnEnsureVisible(const TrackListEvent & e)
 void TrackPanel::VerticalScroll( float fracPosition){
 
    int trackTop = 0;
-   int trackHeight = 0;
-
    auto tracks = GetTracks();
 
    auto range = tracks->Any();
-   if (!range.empty()) {
-      trackHeight = ChannelView::GetChannelGroupHeight(*range.rbegin());
-      --range.second;
-   }
-   trackTop = range.sum(ChannelView::GetChannelGroupHeight);
+   const auto *labels = GetLabelLane();
+   for (const auto *track : range)
+      if (track != labels)
+         trackTop += ChannelView::GetChannelGroupHeight(track);
 
    int delta;
 
@@ -1193,7 +1237,7 @@ void TrackPanel::VerticalScroll( float fracPosition){
    int width, height;
    GetSize(&width, &height);
 
-   delta = (fracPosition * (trackTop + trackHeight - height)) - mViewInfo->vpos + mViewInfo->scrollStep;
+   delta = (fracPosition * (trackTop - height + GetLabelLaneHeight())) - mViewInfo->vpos + mViewInfo->scrollStep;
    //wxLogDebug( "Scroll down by %i pixels", delta );
    delta /= mViewInfo->scrollStep;
    mListener->TP_ScrollUpDown(delta);
@@ -1762,7 +1806,10 @@ struct Subgroup final : TrackPanelGroup {
       static_assert(topResizeThickness < kTopMargin);
 
       const auto *focused = TrackFocus::Get(*mPanel.GetProject()).Get();
+      const auto *labels = mPanel.GetLabelLane();
       for (const auto leader : tracks) {
+         if (leader == labels)
+            continue;
          if (leader == focused && dynamic_cast<WaveTrack *>(leader)) {
             // The focused track can also be resized from its top edge.
             // Otherwise the full separator belongs to the track above.
@@ -1788,13 +1835,29 @@ struct Subgroup final : TrackPanelGroup {
    TrackPanel &mPanel;
 };
 
+// Keep the native label cells below the independently scrolling cells.
+struct TracksAndLabelLane final : TrackPanelGroup {
+   explicit TracksAndLabelLane(TrackPanel &panel) : mPanel{panel} {}
+   Subdivision Children(const wxRect &rect) override
+   {
+      Refinement refinement{{rect.GetTop(), std::make_shared<Subgroup>(mPanel)}};
+      const auto height = mPanel.GetLabelLaneHeight();
+      if (height > 0)
+         refinement.emplace_back(rect.GetBottom() + 1 - height,
+            std::make_shared<ResizingChannelGroup>(mPanel.GetLabelLane()->SharedPointer(),
+               mPanel.GetViewInfo()->GetLeftOffset(), height));
+      return {Axis::Y, std::move(refinement)};
+   }
+   TrackPanel &mPanel;
+};
+
 // Main group shaves off the left and right margins
 struct MainGroup final : TrackPanelGroup {
    explicit MainGroup(TrackPanel &panel) : mPanel{ panel } {}
    Subdivision Children(const wxRect &rect) override
    { return { Axis::X, Refinement{
       { 0, EmptyCell::Instance() },
-      { kLeftMargin, std::make_shared<Subgroup>(mPanel) },
+      { kLeftMargin, std::make_shared<TracksAndLabelLane>(mPanel) },
       { rect.GetRight() + 1 - kRightMargin, EmptyCell::Instance() }
    } }; }
    TrackPanel &mPanel;

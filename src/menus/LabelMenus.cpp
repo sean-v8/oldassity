@@ -71,19 +71,11 @@ int DoAddLabel(
          return -1;     // index
    }
 
-   // If the focused track is a label track, use that
    const auto pFocusedTrack = trackFocus.Get();
-
-   // Look for a label track at or after the focused track
-   auto begin = tracks.begin();
-   auto iter = pFocusedTrack
-      ? tracks.Find(pFocusedTrack)
-      : begin;
-   auto lt = * iter.Filter<LabelTrack>();
-
-   // If none found, start a NEW label track and use it
+   auto *lt = dynamic_cast<LabelTrack *>(trackPanel.GetLabelLane());
    if (!lt)
       lt = LabelTrack::Create(tracks);
+   trackPanel.ShowLabelLane(true);
 
 // LLL: Commented as it seemed a little forceful to remove users
 //      selection when adding the label.  This does not happen if
@@ -103,7 +95,7 @@ int DoAddLabel(
          // Must remember the track to re-focus after finishing a label edit.
          // do NOT identify it by a pointer, which might dangle!  Identify
          // by position.
-         focusTrackNumber = std::distance(begin, iter);
+         focusTrackNumber = std::distance(tracks.begin(), tracks.Find(pFocusedTrack));
       }
       index =
          LabelTrackView::Get( *lt ).AddLabel(region, title, focusTrackNumber);
@@ -668,14 +660,20 @@ void OnNewLabelTrack(const CommandContext &context)
    auto &project = context.project;
    auto &tracks = TrackList::Get( project );
 
-   auto track = LabelTrack::Create(tracks);
+   auto &panel = TrackPanel::Get(project);
+   auto *track = dynamic_cast<LabelTrack *>(panel.GetLabelLane());
+   const bool created = !track;
+   if (created)
+      track = LabelTrack::Create(tracks);
+   panel.ShowLabelLane(true);
 
    SelectUtilities::SelectNone( project );
 
    track->SetSelected(true);
 
-   ProjectHistory::Get( project )
-      .PushState(XO("Created new label track"), XO("New Track"));
+   if (created)
+      ProjectHistory::Get(project)
+         .PushState(XO("Created label track"), XO("New Track"));
 
    TrackFocus::Get(project).Set(track);
    track->EnsureVisible();
