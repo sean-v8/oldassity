@@ -33,6 +33,7 @@ Paul Licameli split from AudacityProject.cpp
 #include "ProjectWindow.h"
 #include "SelectUtilities.h"
 #include "TrackPanel.h"
+#include "export/ExportStems.h"
 #include "TrackWaveformPreview.h"
 #include <wx/msgdlg.h>
 #include "TrackUtilities.h"
@@ -234,7 +235,10 @@ void InitProjectWindow( ProjectWindow &window )
       auto ubs = std::make_unique<wxBoxSizer>(wxVERTICAL);
       bs = ubs.get();
       bs->Add(topPanel, 0, wxEXPAND | wxALIGN_TOP);
-      bs->Add(window.GetContainerWindow(), 1, wxEXPAND);
+      auto *center = new wxBoxSizer(wxHORIZONTAL);
+      center->Add(window.GetContainerWindow(), 1, wxEXPAND);
+      center->Add(CreateStemSyncNotesPanel(project, &window), 0, wxEXPAND);
+      bs->Add(center, 1, wxEXPAND);
       bs->Add( ToolManager::Get( project ).GetBotDock(), 0, wxEXPAND );
       window.SetAutoLayout(true);
       window.SetSizer(ubs.release());

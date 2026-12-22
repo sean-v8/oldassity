@@ -3,6 +3,8 @@
 
 class AudacityProject;
 
+class wxWindow;
+wxWindow *CreateStemSyncNotesPanel(AudacityProject &project, wxWindow *parent);
 void EditStemSyncNotes(AudacityProject &project);
 void ExportStems(AudacityProject &project);
 

@@ -830,7 +830,7 @@ BaseItemSharedPtr FileMenu()
          Command( wxT("Export"), XXO("&Export Audio..."), OnExportAudio,
             AudioIONotBusyFlag() | WaveTracksExistFlag(), wxT("Ctrl+Shift+E") ),
               
-         Command(wxT("EditStemSyncNotes"), XXO("Stem Sync Notes..."),
+         Command(wxT("EditStemSyncNotes"), XXO("Show &Notes Panel"),
             OnEditStemSyncNotes, AudioIONotBusyFlag()),
          Command(wxT("ExportStems"), XXO("Export Stems..."),
             OnExportStems,
