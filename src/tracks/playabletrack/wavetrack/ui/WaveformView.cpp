@@ -333,7 +333,7 @@ void DrawMinMaxRMS(
    float zoomMin, float zoomMax,
    bool dB, float dBRange,
    const float *min, const float *max, const float *rms,
-   bool muted)
+   bool muted, bool inverted = false)
 {
    auto &dc = context.dc;
 
@@ -367,7 +367,7 @@ void DrawMinMaxRMS(
    for (int x0 = 0; x0 < rect.width; ++x0) {
       int xx = rect.x + x0;
       double v;
-      v = min[x0] * env[x0];
+      v = (inverted ? -max[x0] : min[x0]) * env[x0];
       if (clipped && bShowClipping && (v <= -MAX_AUDIO))
       {
          if (clipcnt == 0 || clipped[clipcnt - 1] != xx) {
@@ -377,7 +377,7 @@ void DrawMinMaxRMS(
       h1 = GetWaveYPos(v, zoomMin, zoomMax,
                        rect.height, dB, true, dBRange, true);
 
-      v = max[x0] * env[x0];
+      v = (inverted ? -min[x0] : max[x0]) * env[x0];
       if (clipped && bShowClipping && (v >= MAX_AUDIO))
       {
          if (clipcnt == 0 || clipped[clipcnt - 1] != xx) {
@@ -730,7 +730,8 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
          !track.GetSelected(), highlightEnvelope);
    }
 
-   if (preview) {
+   const bool inverted = preview && preview->sourceInverted;
+   if (preview && !inverted) {
       wxDCClipper clipper(dc, mid);
       std::vector<float> minimum(mid.width), maximum(mid.width), rms(mid.width);
       const std::vector<double> unity(mid.width, 1.0);
@@ -866,7 +867,7 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
                DrawMinMaxRMS(context, rectPortion, env2,
                   zoomMin, zoomMax,
                   dB, dBRange,
-                  useMin, useMax, useRms, muted);
+                  useMin, useMax, useRms, muted, inverted);
             }
             else {
                bool highlight = false;
@@ -876,7 +877,8 @@ void DrawClipWaveform(TrackPanelDrawingContext &context,
 #endif
                DrawIndividualSamples(
                   context, leftOffset, rectPortion, zoomMin, zoomMax,
-                  dB, dBRange, clip, showPoints, muted, highlight, clipGain);
+                  dB, dBRange, clip, showPoints, muted, highlight,
+                  inverted ? -clipGain : clipGain);
             }
          }
 
@@ -1002,6 +1004,8 @@ void WaveformView::DoDraw(TrackPanelDrawingContext &context, size_t channel,
 
    const auto &leader = *static_cast<const WaveTrack *>(pLeader);
    const auto *preview = TrackWaveformPreview::Find(leader);
+   if (preview && preview->sourceInverted && preview->IsStale(leader))
+      preview = nullptr;
 
    for (const auto pInterval :
       leader.GetChannel(channel)->Intervals()

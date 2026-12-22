@@ -444,7 +444,7 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
          writer.WriteAttr("requested", stages.requestedResolution);
          for (size_t stage = 0; stage < stages.outputs.size(); ++stage) {
             const auto &output = stages.outputs[stage];
-            if (output.IsStale(*track))
+            if (output.sourceInverted || output.IsStale(*track))
                break;
             const auto signature = Signature(*track, output.row, true);
             if (signature.empty())
@@ -875,6 +875,19 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    result.start = track.GetStartTime();
    result.end = track.GetEndTime();
    const auto originalSignature = Signature(track, throughRow);
+   // A lone Invert can draw directly from the existing source waveform.
+   if (effects.size() == 1 && dynamic_cast<const EffectInvert *>(
+         RealtimeEffectList::Get(track).GetStateAt(stages.rows.front())->GetEffect())) {
+      result.row = stages.rows.front();
+      result.signature = originalSignature;
+      result.sourceInverted = true;
+      stages.outputs.push_back(std::move(result));
+      stages.audio.resize(1);
+      cache->entries.insert_or_assign(track.GetId(), std::move(stages));
+      SelectStage(track, 1);
+      return true;
+   }
+
    result.channels.resize(track.NChannels());
    const auto expected = static_cast<unsigned long long>(
       std::ceil((result.end - result.start) * result.rate));

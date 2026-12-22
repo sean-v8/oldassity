@@ -600,7 +600,7 @@ namespace
          if (PreviewPeakGain::Read(parent->GetSettings()))
             continue;
          const auto *preview = TrackWaveformPreview::FindRow(track, index);
-         if (!preview || preview->IsStale(track))
+         if (!preview || preview->sourceInverted || preview->IsStale(track))
             continue;
          const auto next = chain.GetStateAt(index + 1);
          if (IsPreviewNormalization(next))
@@ -2463,7 +2463,8 @@ void RealtimeEffectPanel::UpdatePreviewStage()
    if (sourceLayoutChanged)
       mSourceNormalization->Layout();
    wxString label;
-   if (const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr) {
+   if (const auto *preview = track ? TrackWaveformPreview::Find(*track) : nullptr;
+       preview && !preview->sourceInverted) {
       const auto &selection = ViewInfo::Get(mProject).selectedRegion;
       const bool ranged = selection.t0() < selection.t1();
       const auto peak = ranged ? preview->AbsolutePeak(selection.t0(), selection.t1())

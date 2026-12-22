@@ -76,6 +76,7 @@ struct TrackWaveformPreview
    float fullPeak{};
    size_t row{};
    wxString signature;
+   bool sourceInverted{};
 };
 
 #endif
