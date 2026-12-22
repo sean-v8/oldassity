@@ -26,6 +26,7 @@ and TimeTrack.
 #include <wx/log.h>
 
 #include "BasicUI.h"
+#include "MemoryX.h"
 #include "Project.h"
 #include "UndoManager.h"
 
@@ -1398,19 +1399,20 @@ struct TrackListRestorer final : UndoStateExtension {
          if (pTrack->GetId() == TrackId{})
             // Don't copy a pending added track
             continue;
-         mpTracks->Append(std::move(*pTrack->Duplicate()));
+         mpTracks->AppendUndoCopy(*pTrack);
       }
    }
    void RestoreUndoRedoState(AudacityProject &project) override {
       auto &dstTracks = TrackList::Get(project);
       dstTracks.Clear();
       for (auto pTrack : *mpTracks)
-         dstTracks.Append(std::move(*pTrack->Duplicate()));
+         dstTracks.AppendUndoCopy(*pTrack);
    }
    bool CanUndoOrRedo(const AudacityProject &project) override {
       return !TrackList::Get(project).HasPendingTracks();
    }
    const std::shared_ptr<TrackList> mpTracks;
+
 };
 
 UndoRedoExtensionRegistry::Entry sEntry {
@@ -1463,8 +1465,21 @@ TrackListHolder TrackList::Temporary(AudacityProject *pProject,
    return tempList;
 }
 
-void TrackList::Append(TrackList &&list)
+void TrackList::AppendUndoCopy(const Track &source)
 {
+   auto copy = source.Duplicate();
+   auto channels = TrackList::Channels(&source);
+   auto original = channels.begin();
+   for (auto channel : TrackList::Channels(*copy->begin())) {
+      channel->SetId((*original)->GetId());
+      ++original;
+   }
+   Append(std::move(*copy), TrackList::AppendIds::Keep);
+}
+
+void TrackList::Append(TrackList &&list, AppendIds ids)
+{
+   const auto restore = valueRestorer(mAssignsIds, mAssignsIds && ids == AppendIds::Assign);
    auto iter = list.ListOfTracks::begin(),
       end = list.ListOfTracks::end();
    while (iter != end) {

@@ -1291,7 +1291,10 @@ public:
    }
 
    //! Remove all tracks from `list` and put them at the end of `this`
-   void Append(TrackList &&list);
+   void AppendUndoCopy(const Track &source);
+   // AppendIds::Keep preserves existing track identities.
+   enum class AppendIds { Assign, Keep };
+   void Append(TrackList &&list, AppendIds ids = AppendIds::Assign);
 
    // Like RegisterPendingChangedTrack, but for a list of new tracks,
    // not a replacement track.  Caller
