@@ -15,6 +15,9 @@
 #include "LinkedWav.h"
 #include "../toolbars/OperationsToolBar.h"
 #include "../effects/EBUR128.h"
+#include "../effects/Invert.h"
+#include "RealtimeEffectList.h"
+#include "RealtimeEffectState.h"
 #include "AudacityException.h"
 #include "AudacityMessageBox.h"
 #include "AudioIOBase.h"
@@ -521,7 +524,7 @@ wxString AlignmentText(const std::vector<WaveTrack *> &tracks, int rate)
 }
 
 // Render at the common project rate, with clip gain and envelopes. Track
-// gain, pan, mute/solo, time warp and realtime effects are excluded.
+// gain, pan, mute/solo, time warp and the realtime processing chain are excluded.
 template<typename Function>
 void ReadSpan(const WaveTrack &track, Span span, int rate,
    BasicUI::ProgressDialog *progress, unsigned long long &done,
@@ -569,6 +572,17 @@ void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
 {
    const auto channels = track.NChannels();
    const auto rate = options.rate;
+   bool invert = false;
+   const auto owner = track.GetOwner();
+   const auto *project = owner ? owner->GetOwner() : nullptr;
+   if (!project || RealtimeEffectList::Get(*project).AreProjectEffectsEnabled()) {
+      RealtimeEffectList::Get(track).Visit(
+         [&invert](const RealtimeEffectState &state, bool chainEnabled) {
+            if (chainEnabled && state.IsEnabled() &&
+                dynamic_cast<const EffectInvert *>(state.GetEffect()))
+               invert = !invert;
+         });
+   }
    const bool balance = options.balance && channels == 2;
    std::array<double, 2> gain{1.0, 1.0};
    if (options.normalize) {
@@ -629,6 +643,11 @@ void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
       if (options.encoding == SF_FORMAT_PCM_24)
          sf_command(file.encoder.get(), SFC_SET_CLIPPING, nullptr, SF_TRUE);
    }
+
+   // Polarity leaves the peak and loudness measurements unchanged.
+   if (invert)
+      for (auto &value : gain)
+         value = -value;
 
    std::array<float, 2 * blockSize> samples{};
    for (const auto span : spans)
