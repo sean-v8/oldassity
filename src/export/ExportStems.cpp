@@ -123,8 +123,7 @@ struct StemOptions
 };
 
 StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
-   const wxString &directory, const wxArrayString &labelNames,
-   int &labelIndex, size_t stereoTracks)
+   const wxString &directory, bool hasLabels, size_t stereoTracks)
 {
    const bool hasStereo = stereoTracks != 0;
    wxDialog dialog(&parent, wxID_ANY, XO("Export Stems").Translation());
@@ -152,14 +151,10 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    };
 
    auto *cut = checkbox(XO("Cut at label boundaries"), "Cut");
-   auto *labels = new wxChoice(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, labelNames);
-   labels->SetName(XO("Label track").Translation());
-   if (!labelNames.empty())
-      labels->SetSelection(0);
-   if (labelNames.empty())
+   if (!hasLabels)
       cut->SetValue(false);
-   cut->Enable(!labelNames.empty());
-   grid->Add(labels, 0, wxEXPAND);
+   cut->Enable(hasLabels);
+   grid->AddSpacer(1);
    auto *fades = checkbox(XO("Apply fades (seconds)"), "Fades");
    auto *seconds = decimal(XO("Fade duration (seconds)"), 0.0, 3600.0,
       gPrefs->ReadDouble("/StemExport/FadeSeconds", 3.0));
@@ -211,7 +206,6 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    layout->Add(grid, 1, wxEXPAND | wxALL, 12);
    layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 12);
    const auto refresh = [&] {
-      labels->Enable(cut->GetValue());
       seconds->Enable(fades->GetValue());
       peak->Enable(normalize->GetValue());
       balance->Enable(normalize->GetValue() && hasStereo);
@@ -225,9 +219,8 @@ StemOptions GetStemOptions(wxWindow &parent, int defaultRate,
    dialog.SetSizerAndFit(layout);
    if (dialog.ShowModal() != wxID_OK)
       return {};
-   labelIndex = labels->GetSelection();
    const auto outputRate = rates[rate->GetSelection()];
-   if (!labelNames.empty())
+   if (hasLabels)
       gPrefs->Write("/StemExport/Cut", cut->GetValue());
    gPrefs->Write("/StemExport/Fades", fades->GetValue());
    gPrefs->Write("/StemExport/FadeSeconds", seconds->GetValue());
@@ -826,13 +819,10 @@ void ExportStems(AudacityProject &project)
    if (tracks.empty())
       return;
 
-   std::vector<const LabelTrack *> labelTracks;
-   wxArrayString labelNames;
-   for (auto track : trackList.Any<LabelTrack>())
-      if (track->GetNumLabels()) {
-         labelTracks.push_back(track);
-         labelNames.Add(track->GetName());
-      }
+   // The pinned Labels lane is the sole source of stem cut points.
+   auto *labelLane = dynamic_cast<LabelTrack *>(
+      TrackPanel::Get(project).GetLabelLane());
+   const bool hasLabels = labelLane && labelLane->GetNumLabels() > 0;
 
    const auto &fileIO = ProjectFileIO::Get(project);
    const wxFileName projectFile{fileIO.GetFileName()};
@@ -842,9 +832,8 @@ void ExportStems(AudacityProject &project)
    if (!wxDirExists(directory))
       directory = FileNames::FindDefaultPath(FileNames::Operation::Export);
 
-   int labelIndex = wxNOT_FOUND;
    const auto options = GetStemOptions(window, static_cast<int>(std::llround(defaultRate)),
-      directory, labelNames, labelIndex, stereoTracks);
+      directory, hasLabels, stereoTracks);
    if (!options.rate)
       return;
    directory = options.directory;
@@ -858,10 +847,10 @@ void ExportStems(AudacityProject &project)
    const auto end = std::llround(endTime * rate);
    std::vector<Span> spans{{begin, end}};
    if (options.cut) {
-      if (labelIndex == wxNOT_FOUND)
+      if (!hasLabels)
          return;
       std::vector<Frame> cuts;
-      for (const auto &label : labelTracks[labelIndex]->GetLabels()) {
+      for (const auto &label : labelLane->GetLabels()) {
          const auto frame = std::llround(label.getT0() * rate);
          if (label.getT0() != label.getT1() || frame < begin || frame > end) {
             AudacityMessageBox(XO("Use point labels within the project audio for stem export cuts."));
@@ -1075,7 +1064,7 @@ void ExportStems(AudacityProject &project)
             return static_cast<double>(offset) / rate;
          };
          for (auto *labels : trackList.Any<LabelTrack>()) {
-            if (options.cut && labels == labelTracks[labelIndex]) {
+            if (options.cut && labels == labelLane) {
                for (int index = labels->GetNumLabels(); index > 0; --index)
                   labels->DeleteLabel(index - 1);
                Frame offset{};
