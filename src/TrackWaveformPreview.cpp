@@ -54,6 +54,7 @@ constexpr size_t levelRatio = 16;
 
 struct TrackStages
 {
+   std::weak_ptr<const WaveTrack> sourceTrack;
    std::vector<TrackWaveformPreview> outputs;
    std::vector<size_t> rows;
    std::vector<TrackListHolder> audio;
@@ -409,6 +410,7 @@ void RestorePreviews(PreviewCache &cache)
       stages.rows.resize(valid);
       stages.audio.resize(valid);
       stages.selected = valid;
+      stages.sourceTrack = track->SharedPointer<WaveTrack>();
       cache.entries.try_emplace(track->GetId(), std::move(stages));
    }
    cache.restored.clear();
@@ -423,7 +425,15 @@ const TrackStages *FindStages(const WaveTrack &track)
       return nullptr;
    RestorePreviews(*cache);
    const auto found = cache->entries.find(track.GetId());
-   return found == cache->entries.end() ? nullptr : &found->second;
+   if (found == cache->entries.end())
+      return nullptr;
+   const auto &stages = found->second;
+   // Undo restores a new track object with the same ID. Only a preview
+   // drawn from the live source can follow it without fresh rendering.
+   if (stages.sourceTrack.lock().get() != &track &&
+       (stages.outputs.empty() || !stages.outputs.front().sourceInverted))
+      return nullptr;
+   return &stages;
 }
 
 
@@ -857,6 +867,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       return false;
 
    TrackStages stages;
+   stages.sourceTrack = track.SharedPointer<WaveTrack>();
    stages.requestedResolution = resolution;
    auto effects = GetEffectStages(track, &stages.rows);
    if (effects.empty()) {
@@ -1474,7 +1485,7 @@ void TrackWaveformPreview::ReturnBeforeRemovedStage(WaveTrack &track, size_t row
 void TrackWaveformPreview::RefreshNormalizationStage(WaveTrack &track, size_t row)
 {
    const auto [cache, project] = GetCache(track);
-   if (!cache || !row)
+   if (!cache || !row || !FindStages(track))
       return;
    RestorePreviews(*cache);
    const auto entry = cache->entries.find(track.GetId());
