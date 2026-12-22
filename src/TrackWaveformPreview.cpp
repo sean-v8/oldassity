@@ -85,7 +85,7 @@ const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
 };
 
 wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
-   bool persistent = false)
+   bool persistent = false, bool effectsOnly = false)
 {
    XMLStringWriter writer;
    writer.StartTag("preview");
@@ -99,6 +99,10 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
                               : chain.GetStatesCount();
    for (size_t index = 0; index < count; ++index)
       chain.GetStateAt(index)->WriteXML(writer);
+   if (effectsOnly) {
+      writer.EndTag("preview");
+      return writer;
+   }
    for (const auto channel : track.Channels())
       for (const auto &clip : channel->GetTrack().GetClips()) {
          writer.StartTag("clip");
@@ -595,7 +599,7 @@ bool TrackWaveformPreview::IsShowingBeforeClipNormalization(const WaveTrack &tra
 
 bool TrackWaveformPreview::IsStale(const WaveTrack &track) const
 {
-   return Signature(track, row) != signature;
+   return Signature(track, row, false, sourceInverted) != signature;
 }
 
 void TrackWaveformPreview::Clear(WaveTrack &track)
@@ -879,7 +883,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    if (effects.size() == 1 && dynamic_cast<const EffectInvert *>(
          RealtimeEffectList::Get(track).GetStateAt(stages.rows.front())->GetEffect())) {
       result.row = stages.rows.front();
-      result.signature = originalSignature;
+      // This stage draws the live source, so clip changes need no cache invalidation.
+      result.signature = Signature(track, result.row, false, true);
       result.sourceInverted = true;
       stages.outputs.push_back(std::move(result));
       stages.audio.resize(1);
