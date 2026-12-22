@@ -34,6 +34,8 @@ Paul Licameli split from TrackPanel.cpp
 #include "../../../TrackArtist.h"
 #include "../../../TrackPanelAx.h"
 #include "../../../TrackPanel.h"
+#include "../../../commands/CommandManager.h"
+#include "../../../commands/Keyboard.h"
 #include "../../../TrackPanelMouseEvent.h"
 #include "UndoManager.h"
 #include "ViewInfo.h"
@@ -1376,6 +1378,13 @@ bool LabelTrackView::DoCaptureKey(
       }
    }
    else {
+      if (pTrack.get() == TrackPanel::Get(project).GetLabelLane()) {
+         const auto shortcut = CommandManager::Get(project).GetKeyFromName(
+            CommandID{wxT("AddRealtimeEffects")});
+         if (KeyEventToKeyString(event) == shortcut)
+            return false;
+      }
+
       // Once label editing ends, let the timeline handle horizontal arrows.
       if (code == WXK_LEFT || code == WXK_RIGHT ||
           code == WXK_NUMPAD_LEFT || code == WXK_NUMPAD_RIGHT ||

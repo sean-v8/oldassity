@@ -20,6 +20,7 @@
 #include "../toolbars/ToolManager.h"
 #include "../toolbars/SelectionBar.h"
 #include "../TrackPanelAx.h"
+#include "../TrackPanel.h"
 #include "TempDirectory.h"
 #include "UndoManager.h"
 #include "../commands/CommandContext.h"
@@ -59,6 +60,8 @@ void DoManageRealtimeEffectsSidePanel(AudacityProject &project)
       panel.HidePanel();
    else if (auto pTrack = dynamic_cast<SampleTrack *>(trackFocus.Get()))
       panel.ShowPanel(pTrack, true);
+   else if (trackFocus.Get() == TrackPanel::Get(project).GetLabelLane())
+      panel.ShowPanel(*TrackList::Get(project).Any<SampleTrack>().begin(), false);
 }
 
 

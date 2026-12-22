@@ -2280,7 +2280,10 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          if (IsShown())
          {
             auto& trackFocus = TrackFocus::Get(mProject);
-            ShowPanel(dynamic_cast<SampleTrack *>(trackFocus.Get()), false);
+            auto *focused = trackFocus.Get();
+            if (focused && focused == TrackPanel::Get(mProject).GetLabelLane())
+               return;
+            ShowPanel(dynamic_cast<SampleTrack *>(focused), false);
          }
       });
 
