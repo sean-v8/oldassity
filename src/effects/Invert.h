@@ -33,6 +33,13 @@ public:
    EffectType GetType() const override;
    bool IsInteractive() const override;
    RealtimeSince RealtimeSupport() const override;
+
+   EffectSettings MakeSettings() const override
+   {
+      // Preview and offline rendering require a settings payload.
+      struct Settings {};
+      return EffectSettings::Make<Settings>();
+   }
    std::shared_ptr<EffectInstance> MakeInstance() const override;
 
    unsigned GetAudioInCount() const override;
