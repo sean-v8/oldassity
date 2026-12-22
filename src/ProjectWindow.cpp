@@ -1087,10 +1087,14 @@ void ProjectWindow::FixScrollbars()
    bool refresh = false;
    bool rescroll = false;
 
+   auto &trackLayout = TrackPanel::Get(project);
+   const auto *labels = trackLayout.GetLabelLane();
    int totalHeight = ChannelView::GetTotalHeight(tracks) + 32;
+   if (labels)
+      totalHeight -= ChannelView::GetChannelGroupHeight(labels);
 
    auto panelWidth = viewInfo.GetTracksUsableWidth();
-   auto panelHeight = viewInfo.GetHeight();
+   auto panelHeight = viewInfo.GetHeight() - trackLayout.GetLabelLaneHeight();
 
    // (From Debian...at least I think this is the change corresponding
    // to this comment)

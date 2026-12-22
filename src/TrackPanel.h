@@ -121,6 +121,10 @@ class AUDACITY_DLL_API TrackPanel final
    void OnTrackMenu(Track *t = NULL);
 
    void VerticalScroll( float fracPosition);
+   Track *GetLabelLane();
+   int GetLabelLaneHeight();
+   void ShowLabelLane(bool show);
+   bool IsLabelLaneShown() const { return mShowLabelLane; }
 
    TrackPanelCell *GetFocusedCell() override;
    void SetFocusedCell() override;
@@ -237,6 +241,7 @@ protected:
    void UpdatePlaybackMeters(bool active);
    void DrawPlaybackMeters(wxDC &dc);
 
+   bool mShowLabelLane{true};
    bool mRefreshBacking;
 
 

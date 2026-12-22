@@ -850,7 +850,13 @@ BaseItemSharedPtr ViewMenu()
          )
       ),
 
-      Section( "Windows" ),
+      Section("Windows",
+         Command(wxT("ToggleLabelLane"), XXO("Toggle &Labels Lane"),
+            [](const CommandContext &context) {
+               auto &panel = TrackPanel::Get(context.project);
+               panel.ShowLabelLane(!panel.IsLabelLaneShown());
+            }, AlwaysEnabledFlag, wxT("Alt+Shift+B"))
+      ),
 
       Section( "Other",
          Command( wxT("ShowExtraMenus"), XXO("Enable &Extra Menus"),
