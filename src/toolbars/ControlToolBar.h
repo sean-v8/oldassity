@@ -94,7 +94,7 @@ class AUDACITY_DLL_API ControlToolBar final : public ToolBar {
    void MakeAlternateImages(AButton &button, int idx,
                             teBmps eEnabledUp,
                             teBmps eEnabledDown,
-                            teBmps eDisabled);
+                            teBmps eDisabled, bool recordOutline = false);
 
    void ArrangeButtons();
    TranslatableString StateForStatusBar();

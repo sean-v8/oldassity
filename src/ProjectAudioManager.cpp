@@ -693,6 +693,24 @@ std::vector<WaveTrack *> RecordingInputTracks(AudacityProject &project, int coun
 }
 }
 
+bool ProjectAudioManager::HasRecordingInputs() const
+{
+   const auto tracks = TrackList::Get(mProject).Any<WaveTrack>();
+   return std::any_of(tracks.begin(), tracks.end(),
+      [](const WaveTrack *track) { return track->GetRecordingInput() != 0; });
+}
+
+bool ProjectAudioManager::IsTransportRecordArmed() const
+{
+   return mTransportRecordArmed && HasRecordingInputs();
+}
+
+void ProjectAudioManager::ToggleTransportRecordArm()
+{
+   if (HasRecordingInputs() && !AudioIO::Get()->IsBusy())
+      mTransportRecordArmed = !mTransportRecordArmed;
+}
+
 void ProjectAudioManager::ConfigureRecordingInputs()
 {
    const auto available = AvailableRecordingInputs();
@@ -735,7 +753,7 @@ void ProjectAudioManager::ConfigureRecordingInputs()
       auto *track = tracks[index];
       if (!track) {
          auto created = WaveTrackFactory::Get(mProject).Create();
-         created->SetName(XO("Input %02d").Format(index + 1).Translation());
+         created->SetName(wxString::Format(wxT("%02d"), index + 1));
          track = created.get();
          trackList.Add(std::move(created));
       }
@@ -771,8 +789,7 @@ void ProjectAudioManager::OnRecord(bool altAppearance)
       WritableSampleTrackArray existingTracks;
 
       const auto waveTracks = TrackList::Get(*p).Any<WaveTrack>();
-      const bool useArmedInputs = !altAppearance && std::any_of(waveTracks.begin(), waveTracks.end(),
-         [](const WaveTrack *track) { return track->GetRecordingInput() != 0; });
+      const bool useArmedInputs = !altAppearance && HasRecordingInputs();
       if (useArmedInputs) {
          auto inputs = RecordingInputTracks(*p, AvailableRecordingInputs());
          if (inputs.empty())

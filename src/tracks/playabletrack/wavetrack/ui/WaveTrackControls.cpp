@@ -154,6 +154,44 @@ void EditStereoPan(AudacityProject &project, WaveTrack &track, bool right)
    }
 }
 
+class RecordingArmHandle final : public UIHandle
+{
+public:
+   RecordingArmHandle(const std::shared_ptr<WaveTrack> &track, wxRect bounds)
+      : mTrack(track), mBounds(bounds) {}
+
+   HitTestPreview Preview(const TrackPanelMouseState &, AudacityProject *) override
+   {
+      return {XO("Arm or disarm this recording input"), nullptr};
+   }
+
+   Result Click(const TrackPanelMouseEvent &event, AudacityProject *) override
+   {
+      return event.event.LeftDown() && !AudioIO::Get()->IsBusy()
+         ? RefreshCode::RefreshNone : RefreshCode::Cancelled;
+   }
+
+   Result Drag(const TrackPanelMouseEvent &, AudacityProject *) override
+   { return RefreshCode::RefreshNone; }
+
+   Result Cancel(AudacityProject *) override
+   { return RefreshCode::RefreshNone; }
+
+   Result Release(const TrackPanelMouseEvent &event, AudacityProject *project, wxWindow *) override
+   {
+      if (auto track = mTrack.lock(); track && track->GetOwner() &&
+          mBounds.Contains(event.event.GetPosition()) && !AudioIO::Get()->IsBusy()) {
+         track->SetRecordingInput(-track->GetRecordingInput());
+         ProjectHistory::Get(*project).PushState(XO("Changed recording arm"), XO("Recording Inputs"));
+      }
+      return RefreshCode::RefreshCell;
+   }
+
+private:
+   std::weak_ptr<WaveTrack> mTrack;
+   wxRect mBounds;
+};
+
 class StereoPanHandle final : public UIHandle
 {
 public:
@@ -310,6 +348,14 @@ std::vector<UIHandlePtr> WaveTrackControls::HitTest
    const wxMouseState &state = st.state;
    const wxRect &rect = st.rect;
    auto track = FindTrack();
+   if (const auto wave = std::dynamic_pointer_cast<WaveTrack>(track);
+       wave && wave->GetRecordingInput() && !state.RightIsDown() && !state.MiddleIsDown()) {
+      wxRect row;
+      GetMuteSoloRect(rect, row, false, TrackInfo::HasSoloButton(), wave.get());
+      const wxRect arm{rect.x, row.y, 16, row.height};
+      if (!TrackInfo::HideTopItem(rect, arm) && arm.Contains(state.GetPosition()))
+         return {std::make_shared<RecordingArmHandle>(wave, arm)};
+   }
    if (!state.RightIsDown() && !state.MiddleIsDown())
       if (auto width = StereoPanHandle::HitTest(mStereoPanHandle, state, rect, track))
          return {std::move(width)};

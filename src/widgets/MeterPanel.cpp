@@ -39,6 +39,7 @@
 *//******************************************************************/
 
 #include "MeterPanel.h"
+#include "../TrackPanel.h"
 
 #include <algorithm>
 #include <wx/setup.h> // for wxUSE_* macros
@@ -743,6 +744,23 @@ void MeterPanel::OnMouse(wxMouseEvent &evt)
    else if(evt.Leaving())
       mTipTimer.Stop();
 
+   if (evt.LeftDown() && mIsInput && mProject) {
+      for (int channel = 0; channel < mNumBars; ++channel) {
+         if (mBar[channel].rClip.Contains(evt.GetPosition())) {
+            if (auto *panel = TrackPanel::Find(*mProject))
+               panel->ClearTrackClipping();
+            for (int bar = 0; bar < mNumBars; ++bar) {
+               mBar[bar].clipping = false;
+               mBar[bar].isclipping = false;
+               mBar[bar].tailPeakCount = 0;
+            }
+            mTrackClippingShown = false;
+            RepaintBarsNow();
+            return;
+         }
+      }
+   }
+
    if (evt.RightDown())
       ShowMenu(evt.GetPosition());
    else
@@ -1045,7 +1063,10 @@ void MeterPanel::UpdateDisplay(
 void MeterPanel::OnMeterUpdate(wxTimerEvent & WXUNUSED(event))
 {
    MeterUpdateMsg msg;
-   int numChanges = 0;
+   const auto *panel = mIsInput && mProject ? TrackPanel::Find(*mProject) : nullptr;
+   const bool trackClipping = panel && panel->HasTrackClipping();
+   int numChanges = trackClipping != mTrackClippingShown ? 1 : 0;
+   mTrackClippingShown = trackClipping;
 #ifdef EXPERIMENTAL_AUTOMATED_INPUT_LEVEL_ADJUSTMENT
    double maxPeak = 0.0;
    bool discarded = false;
@@ -1838,7 +1859,7 @@ void MeterPanel::DrawMeterBar(wxDC &dc, MeterBar *bar)
    //       it is always "true".
    if (mClip)
    {
-      if (bar->clipping)
+      if (bar->clipping || mTrackClippingShown)
       {
          dc.SetBrush(mClipBrush);
       }

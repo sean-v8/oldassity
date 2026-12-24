@@ -153,7 +153,7 @@ void ControlToolBar::Create(wxWindow * parent)
 void ControlToolBar::MakeAlternateImages(AButton &button, int idx,
                                          teBmps eEnabledUp,
                                          teBmps eEnabledDown,
-                                         teBmps eDisabled)
+                                         teBmps eDisabled, bool recordOutline)
 {
    std::array<wxImage, AButton::AButtonStateCount> frames, icons;
    frames[AButton::AButtonUp] = frames[AButton::AButtonDis] = theTheme.Image(bmpRecoloredUpLarge);
@@ -163,6 +163,25 @@ void ControlToolBar::MakeAlternateImages(AButton &button, int idx,
    icons[AButton::AButtonUp] = icons[AButton::AButtonOver] = theTheme.Image(eEnabledUp);
    icons[AButton::AButtonDown] = icons[AButton::AButtonOverDown] = theTheme.Image(eEnabledDown);
    icons[AButton::AButtonDis] = theTheme.Image(eDisabled);
+   if (recordOutline) {
+      for (auto &icon : icons) {
+         icon = icon.Copy();
+         if (!icon.HasAlpha())
+            icon.InitAlpha();
+         const double cx = (icon.GetWidth() - 1) * 0.5;
+         const double cy = (icon.GetHeight() - 1) * 0.5;
+         const double radius = std::min(cx, cy) - 1.0;
+         for (int y = 0; y < icon.GetHeight(); ++y)
+            for (int x = 0; x < icon.GetWidth(); ++x) {
+               const double dx = x - cx, dy = y - cy;
+               if (dx * dx + dy * dy > radius * radius &&
+                   dx * dx + dy * dy <= (radius + 1) * (radius + 1)) {
+                  icon.SetRGB(x, y, 225, 64, 64);
+                  icon.SetAlpha(x, y, 255);
+               }
+            }
+      }
+   }
    button.SetScalableImages(idx, frames, icons);
 }
 
@@ -213,7 +232,8 @@ void ControlToolBar::Populate()
       MakeAlternateImages(*mRecord, 1, bmpRecordBeside, bmpRecordBeside,
          bmpRecordBesideDisabled);
 
-   mRecord->FollowModifierKeys();
+   MakeAlternateImages(*mRecord, 3, bmpRecordDisabled, bmpRecordDisabled, bmpRecordDisabled);
+   MakeAlternateImages(*mRecord, 4, bmpRecord, bmpRecord, bmpRecordDisabled, true);
 
    mLoop = MakeButton(this, bmpLoop, bmpLoop, bmpLoopDisabled,
       ID_LOOP_BUTTON,
@@ -574,8 +594,14 @@ void ControlToolBar::OnRecord(wxCommandEvent &evt)
    // Here instead we reduplicate some logic (from CommandHandler) because it isn't
    // normally used for buttons.
 
-   bool altAppearance = mRecord->WasShiftDown();
-   ProjectAudioManager::Get( mProject ).OnRecord( altAppearance );
+   auto &manager = ProjectAudioManager::Get(mProject);
+   if (manager.HasRecordingInputs()) {
+      manager.ToggleTransportRecordArm();
+      mRecord->SetAlternateIdx(manager.IsTransportRecordArmed() ? 4 : 3);
+      return;
+   }
+
+   manager.OnRecord(mRecord->WasShiftDown());
 }
 
 void ControlToolBar::OnPause(wxCommandEvent & WXUNUSED(evt))
@@ -609,7 +635,9 @@ void ControlToolBar::OnIdle(wxIdleEvent & event)
    bool recording = projectAudioManager.Recording();
    if (!recording) {
       mRecord->PopUp();
-      mRecord->SetAlternateIdx( wxGetKeyState(WXK_SHIFT) ? 1 : 0 );
+      mRecord->SetAlternateIdx(projectAudioManager.HasRecordingInputs()
+         ? (projectAudioManager.IsTransportRecordArmed() ? 4 : 3)
+         : (wxGetKeyState(WXK_SHIFT) ? 1 : 0));
    }
    else {
       mRecord->PushDown();

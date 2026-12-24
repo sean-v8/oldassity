@@ -3297,6 +3297,27 @@ int AudioIoCallback::AudioCallback(
          inputSamples,
          framesPerBuffer);
 
+      // Meter the hardware PCM before capture resampling or clip processing.
+      // Use the same sparse input order as the recording writer.
+      if (!IsPaused() && !mCaptureSequences.empty()) {
+         size_t hardwareChannel = 0;
+         for (const auto &sequence : mCaptureSequences) {
+            for (size_t channel = 0; channel < sequence->NChannels(); ++channel) {
+               while (hardwareChannel < numCaptureChannels &&
+                      !mCaptureInputMask.empty() && !mCaptureInputMask[hardwareChannel])
+                  ++hardwareChannel;
+               if (hardwareChannel >= numCaptureChannels)
+                  break;
+               float peak = 0.0f;
+               for (size_t frame = 0; frame < framesPerBuffer; ++frame)
+                  peak = std::max(peak, std::abs(
+                     inputSamples[frame * numCaptureChannels + hardwareChannel]));
+               sequence->AccumulateCapturePeak(channel, peak);
+               ++hardwareChannel;
+            }
+         }
+      }
+
       // This function may queue up a pause or resume.
       // TODO this is a bit dodgy as it toggles the Pause, and
       // relies on an idle event to have handled that, so could
