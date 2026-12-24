@@ -36,6 +36,26 @@ public:
    // The caller keeps substituted audio alive until the mixer is destroyed.
    using PreparedInput = std::function<const WaveTrack *(const WaveTrack &, size_t &)>;
 
+   // Export modules construct their mixer during synchronous initialization.
+   // Limit substitutions to that call and to the requested project's tracks.
+   class IMPORT_EXPORT_API PreparedInputScope final
+   {
+   public:
+      PreparedInputScope(const TrackList &tracks, const PreparedInput &input,
+         double start, double end, double rate);
+      ~PreparedInputScope();
+      PreparedInputScope(const PreparedInputScope &) = delete;
+      PreparedInputScope &operator=(const PreparedInputScope &) = delete;
+
+   private:
+      friend class ExportPluginHelpers;
+      static thread_local const PreparedInputScope *sCurrent;
+      const TrackList &mTracks;
+      const PreparedInput &mInput;
+      const double mStart, mEnd, mRate;
+      const PreparedInputScope *mPrevious;
+   };
+
    static std::unique_ptr<Mixer> CreateMixer(const TrackList &tracks,
          bool selectionOnly,
          double startTime, double stopTime,

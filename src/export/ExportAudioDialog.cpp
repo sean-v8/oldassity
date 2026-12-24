@@ -15,6 +15,7 @@
 #include "FileNames.h"
 
 #include <cmath>
+#include <map>
 #include <numeric>
 
 #include "../BatchCommands.h"
@@ -520,6 +521,66 @@ void ExportAudioDialog::OnHelp(wxCommandEvent &event)
 namespace {
 
 // Apply only configured audio processing effects to the temporary mix.
+ExportResult RunOrdinaryExport(ExportTaskBuilder &builder, AudacityProject &project,
+   bool selectedOnly, double start, double end, double rate)
+{
+   const auto &tracks = TrackList::Get(project);
+   if (!tracks.Any<const TimeTrack>().empty() ||
+       wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr))
+      return ExportProgressUI::Show(builder.Build(project), &project);
+
+   std::unique_ptr<InvisibleTemporaryProject> scratch;
+   std::map<const WaveTrack *, std::pair<TrackListHolder, size_t>> prepared;
+   for (const auto *track : ExportUtils::FindExportWaveTracks(tracks, selectedOnly)) {
+      if (track->GetRate() != rate || start > track->GetStartTime() ||
+          end < track->GetEndTime() || track->GetStartTime() >= track->GetEndTime() ||
+          GetEffectStages(*track).empty())
+         continue;
+      if (track->NChannels() == 1 && track->GetNumClips() == 1 &&
+          (track->GetStartTime() - start) + (end - track->GetEndTime()) < 10.0)
+         continue;
+      if (!scratch) {
+         scratch = std::make_unique<InvisibleTemporaryProject>();
+         if (!ProjectFileIO::Get(scratch->Project()).OpenProject())
+            return ExportProgressUI::Show(builder.Build(project), &project);
+         ProjectRate::Get(scratch->Project()).SetRate(rate);
+      }
+      size_t stages{};
+      bool cancelled = false;
+      std::unique_ptr<BasicUI::ProgressDialog> progress;
+      auto audio = TrackWaveformPreview::RenderSparseExportSource(*track,
+         WaveTrackFactory::Get(scratch->Project()), start, end, stages,
+         [&](size_t done, size_t total) {
+            if (!progress)
+               progress = ExportProgressUI::MakeProgress(&project, XO("Export Audio"),
+                  XO("Processing %s").Format(track->GetName()), BasicUI::ProgressShowCancel);
+            cancelled = progress->Poll(done, total) != BasicUI::ProgressResult::Success;
+            return !cancelled;
+         });
+      if (cancelled)
+         return ExportResult::Cancelled;
+      if (audio)
+         prepared.emplace(track, std::make_pair(std::move(audio), stages));
+   }
+   if (prepared.empty())
+      return ExportProgressUI::Show(builder.Build(project), &project);
+
+   const ExportPluginHelpers::PreparedInput input =
+      [&](const WaveTrack &track, size_t &stages) -> const WaveTrack * {
+         const auto found = prepared.find(&track);
+         if (found == prepared.end())
+            return nullptr;
+         const auto &[audio, count] = found->second;
+         stages = count;
+         return *audio->Any<const WaveTrack>().begin();
+      };
+   auto task = [&] {
+      const ExportPluginHelpers::PreparedInputScope scope{tracks, input, start, end, rate};
+      return builder.Build(project);
+   }();
+   return ExportProgressUI::Show(std::move(task), &project);
+}
+
 ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratch,
    const wxString &name, bool selectedOnly, double t0, double t1,
    unsigned channels, double rate)
@@ -886,7 +947,10 @@ bool ExportAudioDialog::RunExport()
       }
       ExportProgressUI::ExceptionWrappedCall([&]
       {
-         result = ExportProgressUI::Show(builder.Build(scratch ? scratch->Project() : mProject), &mProject);
+         result = scratch
+            ? ExportProgressUI::Show(builder.Build(scratch->Project()), &mProject)
+            : RunOrdinaryExport(builder, mProject, selectedOnly, t0, t1,
+                 mExportOptionsPanel->GetSampleRate());
       });
       if (result == ExportResult::Success && reimport)
          referenceFiles.push_back({filename.GetFullPath(), t0});
@@ -1408,14 +1472,18 @@ ExportResult ExportAudioDialog::DoExport(const ExportPlugin& plugin,
    auto result = ExportResult::Error;
    ExportProgressUI::ExceptionWrappedCall([&]
    {
-      result = ExportProgressUI::Show(ExportTaskBuilder{}.SetPlugin(&plugin, formatIndex)
-                                    .SetParameters(parameters)
-                                    .SetRange(t0, t1, selectedOnly)
-                                    .SetTags(&tags)
-                                    .SetNumChannels(channels)
-                                    .SetFileName(fullPath)
-                                    .SetSampleRate(mExportOptionsPanel->GetSampleRate())
-                                    .Build(processedProject ? *processedProject : mProject), &mProject);
+      const auto rate = mExportOptionsPanel->GetSampleRate();
+      ExportTaskBuilder builder;
+      builder.SetPlugin(&plugin, formatIndex)
+         .SetParameters(parameters)
+         .SetRange(t0, t1, selectedOnly)
+         .SetTags(&tags)
+         .SetNumChannels(channels)
+         .SetFileName(fullPath)
+         .SetSampleRate(rate);
+      result = processedProject
+         ? ExportProgressUI::Show(builder.Build(*processedProject), &mProject)
+         : RunOrdinaryExport(builder, mProject, selectedOnly, t0, t1, rate);
    });
 
    success = result == ExportResult::Success || result == ExportResult::Stopped;

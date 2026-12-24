@@ -19,6 +19,21 @@
 #include "ExportPlugin.h"
 #include "StretchingSequence.h"
 
+thread_local const ExportPluginHelpers::PreparedInputScope *
+   ExportPluginHelpers::PreparedInputScope::sCurrent = nullptr;
+
+ExportPluginHelpers::PreparedInputScope::PreparedInputScope(
+   const TrackList &tracks, const PreparedInput &input, double start, double end, double rate)
+   : mTracks{tracks}, mInput{input}, mStart{start}, mEnd{end}, mRate{rate}, mPrevious{sCurrent}
+{
+   sCurrent = this;
+}
+
+ExportPluginHelpers::PreparedInputScope::~PreparedInputScope()
+{
+   sCurrent = mPrevious;
+}
+
 //Create a mixer by computing the time warp factor
 std::unique_ptr<Mixer> ExportPluginHelpers::CreateMixer(const TrackList &tracks,
          bool selectionOnly,
@@ -28,12 +43,16 @@ std::unique_ptr<Mixer> ExportPluginHelpers::CreateMixer(const TrackList &tracks,
          MixerOptions::Downmix *mixerSpec, const PreparedInput &preparedInput)
 {
    Mixer::Inputs inputs;
+   const auto *scope = PreparedInputScope::sCurrent;
+   const bool matchesScope = scope && &scope->mTracks == &tracks &&
+      scope->mStart == startTime && scope->mEnd == stopTime && scope->mRate == outRate;
+   const auto &prepare = !preparedInput && matchesScope ? scope->mInput : preparedInput;
 
    for (auto pTrack: ExportUtils::FindExportWaveTracks(tracks, selectionOnly)) {
       auto stages = GetEffectStages(*pTrack);
       size_t processed{};
-      const auto *prepared = preparedInput && !stages.empty()
-         ? preparedInput(*pTrack, processed) : nullptr;
+      const auto *prepared = prepare && !stages.empty()
+         ? prepare(*pTrack, processed) : nullptr;
       const auto &audio = prepared && processed <= stages.size() ? *prepared : *pTrack;
       if (&audio != pTrack)
          stages = Mixer::Stages(stages.begin() + processed, stages.end());
