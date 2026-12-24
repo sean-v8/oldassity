@@ -700,7 +700,7 @@ struct SilenceRule
    double seconds{};
 };
 
-SilenceRule ExportSilenceRule(const RealtimeEffectState &state, const EffectSettings &settings)
+SilenceRule EffectSilenceRule(const RealtimeEffectState &state, const EffectSettings &settings)
 {
    if (dynamic_cast<const EffectInvert *>(state.GetEffect()))
       return {1, 0};
@@ -789,7 +789,9 @@ std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stage
       if (!effectPeriod)
          return whole;
       const auto multiplier = effectPeriod / std::gcd(period, effectPeriod);
-      if (multiplier > guard / period)
+      // The restart grid can be longer than the settling window when
+      // effects have different hop sizes. Keep it if it fits the timeline.
+      if (multiplier > frames / period)
          return whole;
       period *= multiplier;
    }
@@ -984,13 +986,20 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          ++totalPasses;
    const auto timelineFrames = static_cast<size_t>(
       std::llround(result.end * result.rate) - std::llround(result.start * result.rate));
-   const auto spans = PreviewSpans(*source, effects, limit, timelineFrames, result.start);
+   std::vector<SilenceRule> rules;
+   rules.reserve(limit);
+   for (size_t index = 0; index < limit; ++index)
+      rules.push_back(EffectSilenceRule(*previewChain.GetStateAt(stages.rows[index]),
+         effects[index].settings));
+   const auto spans = PreviewSpans(*source, effects, limit, timelineFrames, result.start, true, rules);
    const bool skipGaps = spans.size() > 1;
    size_t workFrames = expected;
    if (skipGaps) {
       workFrames = 0;
       for (const auto span : spans)
          workFrames += span.end - span.start;
+      wxLogMessage("Preview: %s skipping %.2f s of timeline per pass",
+         track.GetName(), (timelineFrames - workFrames) / result.rate);
    }
    size_t pass{};
    for (size_t begin = firstStage; begin < limit; ) {
@@ -1230,7 +1239,7 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
    std::vector<Pass> passes;
    for (size_t index = 0; index < effects.size(); ++index) {
       const auto state = chain.GetStateAt(rows[index]);
-      const auto rule = ExportSilenceRule(*state, effects[index].settings);
+      const auto rule = EffectSilenceRule(*state, effects[index].settings);
       const auto spans = PreviewSpans(track, {effects[index]}, 1, frames, start, false, {rule});
       size_t work{};
       for (const auto &span : spans)
