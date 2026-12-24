@@ -1212,7 +1212,7 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
    if (start > track.GetStartTime() || end < track.GetEndTime() ||
        end <= start || std::abs(start * rate - std::round(start * rate)) > 1e-6 ||
        std::abs(end * rate - std::round(end * rate)) > 1e-6) {
-      wxLogMessage("Export Macro: %s sparse preparation skipped: export range is cropped or not sample-aligned",
+      wxLogMessage("Sparse render: %s sparse preparation skipped: export range is cropped or not sample-aligned",
          track.GetName());
       return {};
    }
@@ -1238,7 +1238,7 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       const bool sparse = work && frames - work >= static_cast<size_t>(10 * rate);
       const auto *plugin = PluginManager::Get().GetPlugin(state->GetID());
       const auto &id = plugin ? plugin->GetPath() : state->GetID();
-      wxLogMessage("Export Macro: %s stage %zu [%s]: %s, planned skip %.2f s",
+      wxLogMessage("Sparse render: %s stage %zu [%s]: %s, planned skip %.2f s",
          track.GetName(), index + 1, id,
          sparse ? wxT("sparse candidate") : wxT("continuous"),
          work ? (frames - work) / rate : 0.0);
@@ -1321,7 +1321,7 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
                return {};
          }
          if (spanFrames != span.end - span.start) {
-            wxLogMessage("Export Macro: %s preparation discarded: span produced %zu of %zu frames",
+            wxLogMessage("Sparse render: %s preparation discarded: span produced %zu of %zu frames",
                track.GetName(), spanFrames, span.end - span.start);
             processedStages = 0;
             return {};
@@ -1331,12 +1331,12 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       }
       // Preserve the ordinary mixer path if a stage silences the entire input.
       if (!rendered->GetNumClips()) {
-         wxLogMessage("Export Macro: %s preparation discarded: pass produced no nonzero blocks",
+         wxLogMessage("Sparse render: %s preparation discarded: pass produced no nonzero blocks",
             track.GetName());
          processedStages = 0;
          return {};
       }
-      wxLogMessage("Export Macro: %s stages %zu-%zu prepared, skipped %.2f s of timeline in %.2f s",
+      wxLogMessage("Sparse render: %s stages %zu-%zu prepared, skipped %.2f s of timeline in %.2f s",
          track.GetName(), processedStages + 1, processedStages + pass.stages.size(),
          (frames - work) / rate,
          std::chrono::duration<double>(std::chrono::steady_clock::now() - passStart).count());
