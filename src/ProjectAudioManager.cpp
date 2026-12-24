@@ -49,6 +49,7 @@ Paul Licameli split from ProjectManager.cpp
 #include "WaveClip.h"
 #include "WaveTrack.h"
 #include "toolbars/ToolManager.h"
+#include "toolbars/OperationsToolBar.h"
 #include "tracks/ui/Scrubbing.h"
 #include "tracks/ui/ChannelView.h"
 #include "widgets/MeterPanelBase.h"
@@ -1160,6 +1161,16 @@ bool ProjectAudioManager::DoRecord(AudacityProject &project,
 
       if (success) {
          ProjectAudioIO::Get( *p ).SetAudioIOToken(token);
+         if (auto *toolbar = OperationsToolBar::Get(project)) {
+            double bytesPerSecond = 0.0;
+            unsigned channels = 0;
+            for (const auto &sequence : transportSequences.captureSequences) {
+               channels += sequence->NChannels();
+               bytesPerSecond += sequence->GetRate() * sequence->NChannels() *
+                  SAMPLE_SIZE_DISK(sequence->GetSampleFormat());
+            }
+            toolbar->StartRecordingDisplay(bytesPerSecond, channels);
+         }
       }
       else {
          CancelRecording();
@@ -1261,6 +1272,8 @@ void ProjectAudioManager::OnAudioIOStartRecording()
 void ProjectAudioManager::OnAudioIOStopRecording()
 {
    auto &project = mProject;
+   if (auto *toolbar = OperationsToolBar::Get(project))
+      toolbar->StopRecordingDisplay();
    auto &projectAudioIO = ProjectAudioIO::Get( project );
    auto &projectFileIO = ProjectFileIO::Get( project );
 

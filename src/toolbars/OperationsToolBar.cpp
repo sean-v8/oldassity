@@ -18,6 +18,8 @@
 #include "MixAndRender.h"
 #include "RealtimeEffectList.h"
 #include "ProjectHistory.h"
+#include "ProjectFileIO.h"
+#include "AudioIO.h"
 #include "ProjectRate.h"
 #include "QualitySettings.h"
 #include "TimeTrack.h"
@@ -421,6 +423,8 @@ OperationsToolBar::OperationsToolBar(AudacityProject &project)
    : ToolBar(project, XO("Operations"), ID())
 {
    Bind(wxEVT_TIMER, &OperationsToolBar::OnTimer, this, mTimer.GetId());
+   Bind(wxEVT_TIMER, [this](wxTimerEvent &) { UpdateRecordingDisplay(); },
+      mRecordingTimer.GetId());
    mUndoSubscription = UndoManager::Get(project).Subscribe([this](UndoRedoMessage event) {
       if (mRender && (event.type == UndoRedoMessage::Pushed ||
              event.type == UndoRedoMessage::Modified ||
@@ -438,6 +442,7 @@ OperationsToolBar::OperationsToolBar(AudacityProject &project)
 OperationsToolBar::~OperationsToolBar()
 {
    mTimer.Stop();
+   mRecordingTimer.Stop();
    mQueueDialog.reset();
    mRender.reset();
 }
@@ -480,9 +485,33 @@ void OperationsToolBar::Populate()
    controls->Add(mStop, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
    controls->Add(mCancel, 0, wxALIGN_CENTER_VERTICAL);
    rows->Add(controls, 0, wxEXPAND);
+   mOperationRows = rows;
    Add(rows, 1, wxEXPAND);
 
-   UpdateDisplay();
+   mRecordingClock = safenew wxStaticText(this, wxID_ANY, wxT("00:00:00"),
+      wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+   auto font = mRecordingClock->GetFont();
+   font.SetFamily(wxFONTFAMILY_TELETYPE);
+   font.SetWeight(wxFONTWEIGHT_BOLD);
+   font.SetPointSize(font.GetPointSize() * 2);
+   mRecordingClock->SetFont(font);
+   mRecordingClock->SetMinSize(wxSize(-1, mRecordingClock->GetCharHeight()));
+   mRecordingClock->SetForegroundColour(wxColour{235, 59, 59});
+   mRecordingClock->SetName(XO("Recording position").Translation());
+   mRecordingDetails = safenew wxStaticText(this, wxID_ANY, wxString{},
+      wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+   mRecordingDetails->SetMinSize(wxSize(-1, mRecordingDetails->GetCharHeight()));
+   mRecordingRows = safenew wxBoxSizer(wxVERTICAL);
+   mRecordingRows->Add(mRecordingClock, 1, wxEXPAND);
+   mRecordingRows->Add(mRecordingDetails, 0, wxEXPAND);
+   Add(mRecordingRows, 1, wxEXPAND);
+   mOperationRows->ShowItems(!mRecordingChannels);
+   mRecordingRows->ShowItems(mRecordingChannels != 0);
+
+   if (mRecordingChannels)
+      StartRecordingDisplay(mRecordingBytesPerSecond, mRecordingChannels);
+   else
+      UpdateDisplay();
 }
 
 wxSize OperationsToolBar::GetDockedSize()
@@ -498,7 +527,7 @@ int OperationsToolBar::GetMinToolbarWidth()
 
 void OperationsToolBar::EnableDisableButtons()
 {
-   if (!mCancel)
+   if (!mCancel || mRecordingChannels)
       return;
    const auto flags = mEffectProgress ? mEffectProgress->flags : 0;
    const bool stop = flags & BasicUI::ProgressShowStop;
@@ -516,8 +545,68 @@ void OperationsToolBar::EnableDisableButtons()
       Layout();
 }
 
+void OperationsToolBar::StartRecordingDisplay(double bytesPerSecond, unsigned channels)
+{
+   mRecordingBytesPerSecond = bytesPerSecond;
+   mRecordingChannels = channels;
+   if (!mRecordingClock)
+      return;
+
+   ToolManager::Get(mProject).Expose(ID(), true);
+   mOperationRows->ShowItems(false);
+   mRecordingRows->ShowItems(true);
+   mShownRecordSecond = -1;
+   mRecordingClock->SetLabel(wxT("00:00:00"));
+   mRecordingDetails->SetLabel(XO("%d recording channels").Format(channels).Translation());
+   mRecordingDetails->SetToolTip(ProjectFileIO::Get(mProject).GetFileName());
+   Layout();
+   UpdateRecordingDisplay();
+   mRecordingTimer.Start(250);
+}
+
+void OperationsToolBar::StopRecordingDisplay()
+{
+   mRecordingTimer.Stop();
+   mRecordingChannels = 0;
+   if (mRecordingRows) {
+      mRecordingRows->ShowItems(false);
+      mOperationRows->ShowItems(true);
+      UpdateDisplay();
+      Layout();
+   }
+}
+
+void OperationsToolBar::UpdateRecordingDisplay()
+{
+   auto *audio = AudioIO::Get();
+   if (!mRecordingChannels || !audio || !mRecordingClock ||
+       !ProjectAudioIO::Get(mProject).IsAudioActive())
+      return;
+   const auto time = audio->GetStreamTime();
+   if (!std::isfinite(time) || time < 0)
+      return;
+   const auto seconds = static_cast<long long>(time);
+   if (seconds != mShownRecordSecond) {
+      mShownRecordSecond = seconds;
+      mRecordingClock->SetLabel(wxString::Format(wxT("%02lld:%02lld:%02lld"),
+         seconds / 3600, (seconds / 60) % 60, seconds % 60));
+   }
+
+   const auto free = ProjectFileIO::Get(mProject).GetFreeDiskSpace().GetValue();
+   const auto details = free >= 0 && mRecordingBytesPerSecond > 0
+      ? XO("~%s left · %d ch").Format(
+           FormatTime(static_cast<long long>(free / mRecordingBytesPerSecond)),
+           mRecordingChannels)
+      : XO("%d recording channels · space unknown").Format(mRecordingChannels);
+   const auto message = details.Translation();
+   if (mRecordingDetails->GetLabel() != message)
+      mRecordingDetails->SetLabel(message);
+}
+
 void OperationsToolBar::UpdateDisplay()
 {
+   if (mRecordingChannels)
+      return;
    TranslatableString label;
    wxString timing;
    int progress{};

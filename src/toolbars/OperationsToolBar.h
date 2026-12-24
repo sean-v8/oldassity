@@ -14,6 +14,7 @@ namespace BasicUI { class ProgressDialog; }
 class wxButton;
 class wxGauge;
 class wxStaticText;
+class wxBoxSizer;
 
 class OperationsToolBar final : public ToolBar
 {
@@ -32,6 +33,8 @@ public:
       const TranslatableString &title, const TranslatableString &message,
       unsigned flags, bool allowEdits = false, bool allowScrolling = false, bool allowLog = false);
    void Cancel();
+   void StartRecordingDisplay(double bytesPerSecond, unsigned channels);
+   void StopRecordingDisplay();
 
    bool ShownByDefault() const override { return false; }
    DockID DefaultDockID() const override { return BotDockID; }
@@ -47,6 +50,7 @@ public:
 private:
    void OnTimer(wxTimerEvent &);
    void UpdateDisplay();
+   void UpdateRecordingDisplay();
    bool CanServiceRender(bool allowImport = false) const;
    void StartNextRender();
    void AdvanceRenderQueue();
@@ -65,6 +69,14 @@ private:
    std::unique_ptr<Render> mRender;
    std::deque<std::unique_ptr<Render>> mRenderQueue;
    wxTimer mTimer{ this };
+   wxTimer mRecordingTimer{ this };
+   double mRecordingBytesPerSecond{};
+   unsigned mRecordingChannels{};
+   long long mShownRecordSecond{-1};
+   wxBoxSizer *mOperationRows{};
+   wxBoxSizer *mRecordingRows{};
+   wxStaticText *mRecordingClock{};
+   wxStaticText *mRecordingDetails{};
    wxStaticText *mStatus{};
    wxGauge *mProgress{};
    wxStaticText *mTime{};
