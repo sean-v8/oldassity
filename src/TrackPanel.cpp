@@ -45,6 +45,7 @@ is time to refresh some aspect of the screen.
 
 
 #include "TrackPanel.h"
+#include "TrackPanelDrawingContext.h"
 #include "LabelTrack.h"
 #include "toolbars/TimeToolBar.h"
 #include "TrackPanelConstants.h"
@@ -570,6 +571,15 @@ class TrackMeterCell final : public CommonTrackPanelCell
 {
 public:
    explicit TrackMeterCell(std::shared_ptr<Track> track) : mTrack(std::move(track)) {}
+
+   void Draw(TrackPanelDrawingContext &context,
+      const wxRect &rect, unsigned pass) override
+   {
+      if (pass == TrackArtist::PassMargins) {
+         AColor::TrackPanelBackground(&context.dc, false);
+         context.dc.DrawRectangle(rect);
+      }
+   }
    std::shared_ptr<Track> DoFindTrack() override { return mTrack; }
    std::vector<UIHandlePtr> HitTest(const TrackPanelMouseState &state,
       const AudacityProject *) override
@@ -1061,7 +1071,6 @@ void TrackPanel::OnAudioIO(AudioIOEvent evt)
    CallAfter( [this]{ CellularPanel::HandleCursorForPresentMouseState(); } );
 }
 
-#include "TrackPanelDrawingContext.h"
 
 /// Draw the actual track areas.  We only draw the borders
 /// and the little buttons and menues and whatnot here, the
