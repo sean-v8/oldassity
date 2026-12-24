@@ -33,6 +33,7 @@ Paul Licameli split from ProjectManager.cpp
 #include "ProjectAudioIO.h"
 #include "ProjectFileIO.h"
 #include "LinkedWav.h"
+#include "Internat.h"
 #include "commands/CommandContext.h"
 #include "commands/CommandManager.h"
 #include <wx/filefn.h>
@@ -710,6 +711,73 @@ void ProjectAudioManager::ToggleTransportRecordArm()
 {
    if (HasRecordingInputs() && !AudioIO::Get()->IsBusy())
       mTransportRecordArmed = !mTransportRecordArmed;
+}
+
+bool ProjectAudioManager::SetupRecordingProject()
+{
+   auto *audio = AudioIO::Get();
+   auto &tracks = TrackList::Get(mProject);
+   if (!audio || audio->IsBusy() || !tracks.empty())
+      return false;
+
+   DeviceManager::Instance()->Rescan();
+   const auto devices = DeviceManager::Instance()->GetInputDeviceMaps();
+   std::vector<DeviceSourceMap> inputs;
+   wxArrayString choices;
+   int suggested = 0;
+   for (const auto &device : devices) {
+      if (device.numChannels <= 0)
+         continue;
+      if (inputs.empty() || inputs[suggested].numChannels < device.numChannels ||
+          (inputs[suggested].numChannels == device.numChannels &&
+           device.deviceString == AudioIORecordingDevice.Read() &&
+           device.hostString == AudioIOHost.Read() &&
+           device.sourceString == AudioIORecordingSource.Read()))
+         suggested = inputs.size();
+      inputs.push_back(device);
+      choices.Add(XO("%s · %s · %d inputs")
+         .Format(device.hostString, MakeDeviceSourceString(&device), device.numChannels)
+         .Translation());
+   }
+   if (choices.empty()) {
+      AudacityMessageBox(XO("No recording input device was found."));
+      return false;
+   }
+
+   auto &io = ProjectFileIO::Get(mProject);
+   const auto space = io.GetFreeDiskSpace();
+   auto details = XO("Confirm the recording interface. All its inputs will be armed.\n\nProject: %s\nProject sample rate: %d Hz")
+      .Format(io.GetFileName(), static_cast<int>(ProjectRate::Get(mProject).GetRate())).Translation();
+   if (space.GetValue() >= 0)
+      details += wxT("\n") + XO("Available space: %s").Format(Internat::FormatSize(space)).Translation();
+   wxSingleChoiceDialog dialog(&GetProjectFrame(mProject), details,
+      XO("Recording Project Setup").Translation(), choices);
+   dialog.SetSelection(suggested);
+   if (dialog.ShowModal() != wxID_OK || dialog.GetSelection() < 0 ||
+       audio->IsBusy() || !tracks.empty())
+      return false;
+
+   const auto &device = inputs[dialog.GetSelection()];
+   const auto count = std::min(256, device.numChannels);
+   AudioIOHost.Write(device.hostString);
+   AudioIORecordingDevice.Write(device.deviceString);
+   AudioIORecordingSourceIndex.Write(device.sourceIndex);
+   if (device.totalSources >= 1)
+      AudioIORecordingSource.Write(device.sourceString);
+   else
+      AudioIORecordingSource.Reset();
+   AudioIORecordChannels.Write(count);
+   gPrefs->Flush();
+   audio->HandleDeviceChange();
+
+   for (int input = 1; input <= count; ++input) {
+      auto track = WaveTrackFactory::Get(mProject).Create();
+      track->SetName(wxString::Format(wxT("%02d"), input));
+      track->SetRecordingInput(input);
+      tracks.Add(track);
+   }
+   ProjectHistory::Get(mProject).PushState(XO("Configured recording inputs"), XO("Recording Inputs"));
+   return true;
 }
 
 void ProjectAudioManager::ConfigureRecordingInputs()

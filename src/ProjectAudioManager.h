@@ -104,6 +104,7 @@ public:
    bool CanStopAudioStream () const;
 
    void ConfigureRecordingInputs();
+   bool SetupRecordingProject();
    bool HasRecordingInputs() const;
    bool IsTransportRecordArmed() const;
    void ToggleTransportRecordArm();
