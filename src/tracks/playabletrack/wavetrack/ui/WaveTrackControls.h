@@ -46,6 +46,7 @@ public:
    const TCPLines& GetTCPLines() const override;
 
    static unsigned DefaultWaveTrackHeight();
+   static void SetRecordingHeight(WaveTrack &track);
    static void CycleHeight(WaveTrack &track);
    static bool CycleAllHeights(TrackList &tracks);
    static void SetHeightsByPan(TrackList &tracks);

@@ -182,7 +182,11 @@ public:
       if (auto track = mTrack.lock(); track && track->GetOwner() &&
           mBounds.Contains(event.event.GetPosition()) && !AudioIO::Get()->IsBusy()) {
          track->SetRecordingInput(-track->GetRecordingInput());
-         ProjectHistory::Get(*project).PushState(XO("Changed recording arm"), XO("Recording Inputs"));
+         auto &panel = TrackPanel::Get(*project);
+         panel.RefreshTrack(track.get());
+         panel.Update();
+         ProjectHistory::Get(*project).PushState(XO("Changed recording arm"),
+            XO("Recording Inputs"), UndoPush::NOAUTOSAVE);
       }
       return RefreshCode::RefreshCell;
    }
@@ -1494,10 +1498,11 @@ void WaveTrackControls::GetPanRect(const wxPoint &topleft, wxRect & dest)
 }
 
 namespace {
-std::array<int, 4> TrackHeightPresets()
+std::array<int, 5> TrackHeightPresets()
 {
    const int pan = TrackInfo::TrackHeightForItem(waveTrackTCPLines, TCPLine::kItemPan);
    return {
+      TrackInfo::TrackHeightForItem(waveTrackTCPLines, TCPLine::kItemMute),
       TrackInfo::TrackHeightForItem(waveTrackTCPLines, TCPLine::kItemEffects),
       TrackInfo::TrackHeightForItem(waveTrackTCPLines, TCPLine::kItemGain),
       pan, 2 * pan
@@ -1536,6 +1541,11 @@ void ApplyTrackHeight(WaveTrack &track, int height)
 }
 }
 
+void WaveTrackControls::SetRecordingHeight(WaveTrack &track)
+{
+   ApplyTrackHeight(track, TrackHeightPresets().front());
+}
+
 void WaveTrackControls::CycleHeight(WaveTrack &track)
 {
    ApplyTrackHeight(track, NextTrackHeight(CurrentWaveTrackHeight(track)));
@@ -1561,7 +1571,7 @@ void WaveTrackControls::SetHeightsByPan(TrackList &tracks)
 {
    const auto heights = TrackHeightPresets();
    for (auto *track : tracks.Any<WaveTrack>())
-      ApplyTrackHeight(*track, track->GetPan() == 0.0f ? heights[1] : heights[2]);
+      ApplyTrackHeight(*track, track->GetPan() == 0.0f ? heights[2] : heights[3]);
 }
 
 unsigned WaveTrackControls::DefaultWaveTrackHeight()
