@@ -917,6 +917,7 @@ int AudioIO::StartStream(const TransportSequences &sequences,
    mSeek    = 0;
    mLastRecordingOffset = 0;
    mCaptureSequences = sequences.captureSequences;
+   mCaptureInputMask = sequences.captureInputMask;
    mPlaybackSequences = sequences.playbackSequences;
    SetTrackMetersEnabled(gPrefs->Read(TrackMetersPreference, false));
    for (const auto &sequence : mPlaybackSequences)
@@ -971,6 +972,12 @@ int AudioIO::StartStream(const TransportSequences &sequences,
          [](auto acc, const auto &pSequence) {
             return acc + pSequence->NChannels();
          });
+      if (!mCaptureInputMask.empty()) {
+         if (static_cast<size_t>(std::count(mCaptureInputMask.begin(),
+               mCaptureInputMask.end(), true)) != numCaptureChannels)
+            return 0;
+         numCaptureChannels = mCaptureInputMask.size();
+      }
       // I don't deal with the possibility of the capture sequences
       // having different sample formats, since it will never happen
       // with the current code.  This code wouldn't *break* if this
@@ -2355,6 +2362,10 @@ void AudioIO::DrainRecordBuffers()
          auto width = (*iter)->NChannels();
          size_t iChannel = 0;
          for (size_t i = 0; i < mNumCaptureChannels; ++i) {
+            if (!mCaptureInputMask.empty() && !mCaptureInputMask[i]) {
+               mCaptureBuffers[i]->Discard(avail);
+               continue;
+            }
             Finally Do {[&]{
                if (++iChannel == width) {
                   ++iter;

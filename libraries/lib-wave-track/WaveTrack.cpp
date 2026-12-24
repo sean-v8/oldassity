@@ -580,6 +580,7 @@ private:
    int mRate{ 44100 };
    double mOrigin{ 0.0 };
    int mWaveColorIndex{ 0 };
+   int mRecordingInput{};
    sampleFormat mFormat { floatSample };
 };
 
@@ -595,6 +596,7 @@ WaveTrackData::WaveTrackData(const WaveTrackData &other) {
    mRate = other.mRate;
    mOrigin = other.mOrigin;
    mWaveColorIndex = other.mWaveColorIndex;
+   mRecordingInput = other.mRecordingInput;
    mFormat = other.mFormat;
 }
 
@@ -2868,6 +2870,16 @@ bool WaveTrack::GetSolo() const
    return PlayableTrack::GetSolo();
 }
 
+int WaveTrack::GetRecordingInput() const
+{
+   return WaveTrackData::Get(*this).mRecordingInput;
+}
+
+void WaveTrack::SetRecordingInput(int input)
+{
+   WaveTrackData::Get(*this).mRecordingInput = input;
+}
+
 bool WaveTrack::HandleXMLTag(const std::string_view& tag, const AttributesList &attrs)
 {
    if (tag == "wavetrack") {
@@ -2905,6 +2917,9 @@ bool WaveTrack::HandleXMLTag(const std::string_view& tag, const AttributesList &
          else if (attr == "pan" && value.TryGet(dblValue) &&
                   (dblValue >= -1.0) && (dblValue <= 1.0))
             DoSetPan(dblValue);
+         else if (attr == "recordinginput" && value.TryGet(nValue) &&
+                  nValue >= -256 && nValue <= 256)
+            SetRecordingInput(static_cast<int>(nValue));
          else if (attr == "stereopan") {
             long long state{};
             if (value.TryGet(state) && state > 0) {
@@ -3042,6 +3057,8 @@ void WaveTrack::WriteOneXML(const WaveTrack &track, XMLWriter &xmlFile,
    if (stereoPan)
       xmlFile.WriteAttr(wxT("stereopan"), stereoPan);
    xmlFile.WriteAttr(wxT("colorindex"), track.GetWaveColorIndex());
+   if (const auto input = track.GetRecordingInput())
+      xmlFile.WriteAttr(wxT("recordinginput"), input);
 
    xmlFile.WriteAttr(wxT("sampleformat"), static_cast<long>(track.GetSampleFormat()));
 

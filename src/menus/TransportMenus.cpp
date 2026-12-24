@@ -207,6 +207,11 @@ void OnPause(const CommandContext &context)
    ProjectAudioManager::Get( context.project ).OnPause();
 }
 
+void OnConfigureRecordingInputs(const CommandContext &context)
+{
+   ProjectAudioManager::Get(context.project).ConfigureRecordingInputs();
+}
+
 void OnRecord(const CommandContext &context)
 {
    TransportUtilities::RecordAndWait(context, false);
@@ -788,6 +793,8 @@ BaseItemSharedPtr TransportMenu()
          ),
 
          Menu( wxT("Record"), XXO("&Recording"),
+            Command(wxT("ConfigureRecordingInputs"), XXO("Recording &Inputs..."),
+               OnConfigureRecordingInputs, AudioIONotBusyFlag()),
             /* i18n-hint: (verb)*/
             Command( wxT("Record1stChoice"), XXO("&Record"), OnRecord,
                CanStopFlags, wxT("R") ),

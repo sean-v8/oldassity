@@ -103,6 +103,7 @@ public:
    // A project is only allowed to stop an audio stream that it owns.
    bool CanStopAudioStream () const;
 
+   void ConfigureRecordingInputs();
    void OnRecord(bool altAppearance);
 
    bool DoRecord(AudacityProject &project,

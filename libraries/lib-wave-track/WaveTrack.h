@@ -365,6 +365,9 @@ public:
     */
    size_t CountBlocks() const;
 
+   // Positive is armed, negative is disarmed, zero is unassigned.
+   int GetRecordingInput() const;
+   void SetRecordingInput(int input);
    sampleFormat GetSampleFormat() const override;
 
    /*!
