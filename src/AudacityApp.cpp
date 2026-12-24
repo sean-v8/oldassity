@@ -51,7 +51,9 @@ It handles initialization and termination by subclassing wxApp.
 #include <map>
 
 #include <wx/file.h>
+#include <wx/cmdline.h>
 #include <wx/filename.h>
+#include <wx/filefn.h>
 
 #ifdef __WXGTK__
 #include <unistd.h>
@@ -796,6 +798,18 @@ static wxArrayString ofqueue;
 // A socket carries one desktop launch. Keep its arguments together until
 // the empty terminator so overlapping launches cannot mix their file lists.
 static constexpr auto desktopOpenMessage = wxT("oldassity:desktop-open");
+static const wxString recordingFolderPrefix{wxT("oldassity:recording-project:")};
+
+static wxString RecordingFolderRequest(const wxCmdLineParser &parser)
+{
+   wxString directory;
+   if (!parser.Found(wxT("recording-project"), &directory) || directory.empty())
+      return {};
+   auto path = wxFileName::DirName(directory);
+   if (!path.MakeAbsolute())
+      return {};
+   return recordingFolderPrefix + path.GetFullPath();
+}
 static std::map<wxSocketBase *, wxArrayString> desktopOpenSockets;
 static std::deque<wxArrayString> desktopOpenQueue;
 #endif
@@ -1100,6 +1114,48 @@ void AudacityApp::OnMRUFile(wxCommandEvent& event) {
 #ifdef __WXGTK__
 void AudacityApp::OpenDesktopFiles(const wxArrayString &paths)
 {
+   if (paths.size() == 1 && paths[0].StartsWith(recordingFolderPrefix)) {
+      GuardedCall([&] {
+         const auto folder = paths[0].Mid(recordingFolderPrefix.length());
+         const auto directory = wxFileName::DirName(folder);
+         if (!directory.DirExists() || directory.GetDirs().empty()) {
+            AudacityMessageBox(XO("Choose an existing project folder: %s").Format(folder));
+            return;
+         }
+         const auto path = wxFileName(folder, directory.GetDirs().Last(), wxT("olp")).GetFullPath();
+         for (const auto &open : AllProjects{})
+            if (ProjectFileIO::Get(*open).GetFileName() == path) {
+               GetProjectFrame(*open).Raise();
+               return;
+            }
+         auto active = GetActiveProject().lock();
+         if (wxFileExists(path)) {
+            ProjectManager::OpenProject(active.get(), path, true, false);
+            return;
+         }
+         if (!wxFileName::IsDirWritable(folder) || wxDirExists(path)) {
+            AudacityMessageBox(XO("Cannot create the recording project at %s.").Format(path));
+            return;
+         }
+         auto *audio = AudioIO::Get();
+         if (!audio || audio->IsBusy()) {
+            AudacityMessageBox(XO("Stop audio before setting up a recording project."));
+            return;
+         }
+
+         auto *project = active && TrackList::Get(*active).empty() &&
+            ProjectFileIO::Get(*active).IsTemporary()
+            ? active.get() : ProjectManager::New();
+         if (!project)
+            return;
+         GetProjectFrame(*project).Raise();
+         auto &files = ProjectFileManager::Get(*project);
+         if (files.SaveAs(path) && ProjectAudioManager::Get(*project).SetupRecordingProject())
+            files.Save();
+      });
+      return;
+   }
+
    const auto types = Importer::Get().GetFileTypes(
       {XO("Linked Audio"), {wxT("wav"), wxT("rf64"), wxT("w64"), wxT("flac")}, true});
    wxArrayString audio;
@@ -1718,6 +1774,14 @@ bool AudacityApp::InitPart2()
       //
       // Remainder of command line parsing, but only if we didn't recover
       //
+#ifdef __WXGTK__
+      const auto recordingFolder = RecordingFolderRequest(*parser);
+      if (project && !recordingFolder.empty()) {
+         wxArrayString request;
+         request.Add(recordingFolder);
+         desktopOpenQueue.push_back(std::move(request));
+      }
+#endif
       if (project && !didRecoverAnything)
       {
          if (parser->Found(wxT("t")))
@@ -1727,7 +1791,10 @@ bool AudacityApp::InitPart2()
          }
 
 #ifdef __WXGTK__
-         if (parser->Found(wxT("desktop-open")) && parser->GetParamCount()) {
+         if (!recordingFolder.empty()) {
+            // The folder request was already queued above.
+         }
+         else if (parser->Found(wxT("desktop-open")) && parser->GetParamCount()) {
             wxArrayString paths;
             for (size_t i = 0; i < parser->GetParamCount(); ++i)
                paths.Add(parser->GetParam(i));
@@ -2363,10 +2430,18 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
 #endif
 
 #ifdef __WXGTK__
-   if (parser->Found(wxT("desktop-open")) && parser->GetParamCount()) {
+   const auto recordingFolder = RecordingFolderRequest(*parser);
+   if (!recordingFolder.empty() ||
+       (parser->Found(wxT("desktop-open")) && parser->GetParamCount())) {
       const wxString message{desktopOpenMessage};
       auto text = message.c_str().AsWChar();
       sock->WriteMsg(text, (message.length() + 1) * sizeof(*text));
+   }
+   if (!recordingFolder.empty()) {
+      auto text = recordingFolder.c_str().AsWChar();
+      sock->WriteMsg(text, (recordingFolder.length() + 1) * sizeof(*text));
+      sock->WriteMsg(wxEmptyString, sizeof(wxChar));
+      return false;
    }
 #endif
 
@@ -2483,6 +2558,7 @@ std::unique_ptr<wxCmdLineParser> AudacityApp::ParseCommandLine()
    parser->AddSwitch(wxT("v"), wxT("version"), _("display Oldassity version"));
 #ifdef __WXGTK__
    parser->AddSwitch({}, wxT("desktop-open"), _("open a desktop file selection"));
+   parser->AddOption({}, wxT("recording-project"), _("create or open a recording project in a folder"));
 #endif
 
    /*i18n-hint: This is a list of one or more files that Audacity
