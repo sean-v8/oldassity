@@ -561,21 +561,24 @@ void ExportTrack(const WaveTrack &track, const std::vector<Span> &spans,
    Frame outputFrames, const StemOptions &options,
    const std::vector<wxString> &paths,
    OutputFiles &outputs, BasicUI::ProgressDialog *progress,
-   unsigned long long &done, unsigned long long total)
+   unsigned long long &done, unsigned long long total,
+   std::vector<size_t> &bakedInvertRows)
 {
    const auto channels = track.NChannels();
    const auto rate = options.rate;
-   bool invert = false;
    const auto owner = track.GetOwner();
    const auto *project = owner ? owner->GetOwner() : nullptr;
-   if (!project || RealtimeEffectList::Get(*project).AreProjectEffectsEnabled()) {
-      RealtimeEffectList::Get(track).Visit(
-         [&invert](const RealtimeEffectState &state, bool chainEnabled) {
-            if (chainEnabled && state.IsEnabled() &&
-                dynamic_cast<const EffectInvert *>(state.GetEffect()))
-               invert = !invert;
-         });
+   const auto &chain = RealtimeEffectList::Get(track);
+   if (chain.IsActive() &&
+       (!project || RealtimeEffectList::Get(*project).AreProjectEffectsEnabled())) {
+      for (size_t row = 0; row < chain.GetStatesCount(); ++row) {
+         const auto state = chain.GetStateAt(row);
+         if (state && state->IsEnabled() &&
+             dynamic_cast<const EffectInvert *>(state->GetEffect()))
+            bakedInvertRows.push_back(row);
+      }
    }
+   const bool invert = bakedInvertRows.size() % 2 != 0;
    const bool balance = options.balance && channels == 2;
    std::array<double, 2> gain{1.0, 1.0};
    if (options.normalize) {
@@ -973,13 +976,14 @@ void ExportStems(AudacityProject &project)
       if (!progress)
          throw ExportError{XO("The Operations toolbar is busy. Try again when the current operation finishes.")};
       unsigned long long done{};
+      std::vector<std::vector<size_t>> bakedInvertRows(tracks.size());
       const auto total = static_cast<unsigned long long>(outputFrames) * tracks.size() *
          ((options.normalize ? 2 : 1) + (options.replace ? 1 : 0));
       for (size_t index = 0; index < tracks.size(); ++index) {
          if (progress)
             progress->SetMessage(Verbatim(tracks[index]->GetName()));
          ExportTrack(*tracks[index], spans, outputFrames, options,
-            paths[index], outputs, progress.get(), done, total);
+            paths[index], outputs, progress.get(), done, total, bakedInvertRows[index]);
       }
       if (!syncText.empty()) {
          wxFile sync;
@@ -1002,6 +1006,10 @@ void ExportStems(AudacityProject &project)
          for (size_t index = 0; index < tracks.size(); ++index) {
             auto replacement = tracks[index]->Duplicate();
             auto *leader = *replacement->Any<WaveTrack>().begin();
+            auto &chain = RealtimeEffectList::Get(*leader);
+            const auto &rows = bakedInvertRows[index];
+            for (auto row = rows.rbegin(); row != rows.rend(); ++row)
+               chain.RemoveState(chain.GetStateAt(*row));
             for (auto channel : leader->Channels()) {
                auto &track = channel->GetTrack();
                while (!track.GetClips().empty())
