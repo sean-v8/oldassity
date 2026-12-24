@@ -13,6 +13,10 @@ Paul Licameli split from ProjectManager.cpp
 
 #include <wx/app.h>
 #include <wx/frame.h>
+#include <wx/choicdlg.h>
+#include <wx/datetime.h>
+#include <wx/numdlg.h>
+#include <cstdlib>
 #include <wx/statusbr.h>
 #include <algorithm>
 #include <numeric>
@@ -21,6 +25,7 @@ Paul Licameli split from ProjectManager.cpp
 #include "BasicUI.h"
 #include "CommonCommandFlags.h"
 #include "DefaultPlaybackPolicy.h"
+#include "DeviceManager.h"
 #include "Menus.h"
 #include "Meter.h"
 #include "Mix.h"
@@ -657,6 +662,93 @@ WritableSampleTrackArray ProjectAudioManager::ChooseExistingRecordingTracks(
    return {};
 }
 
+namespace {
+int AvailableRecordingInputs()
+{
+   const auto host = AudioIOHost.Read();
+   const auto name = AudioIORecordingDevice.Read();
+   const auto source = AudioIORecordingSource.Read();
+   for (const auto &device : DeviceManager::Instance()->GetInputDeviceMaps())
+      if (device.hostString == host && device.deviceString == name &&
+          device.sourceString == source && device.numChannels > 0)
+         return std::min(256, static_cast<int>(device.numChannels));
+   return std::clamp(AudioIORecordChannels.Read(), 1, 256);
+}
+
+std::vector<WaveTrack *> RecordingInputTracks(AudacityProject &project, int count)
+{
+   std::vector<WaveTrack *> tracks(count);
+   for (auto *track : TrackList::Get(project).Any<WaveTrack>()) {
+      const auto input = std::abs(track->GetRecordingInput());
+      if (!input)
+         continue;
+      if (input > count || track->NChannels() != 1 || tracks[input - 1]) {
+         AudacityMessageBox(XO("Recording inputs must have unique mono tracks within the configured channel count."),
+            XO("Recording Inputs"));
+         return {};
+      }
+      tracks[input - 1] = track;
+   }
+   return tracks;
+}
+}
+
+void ProjectAudioManager::ConfigureRecordingInputs()
+{
+   const auto available = AvailableRecordingInputs();
+   auto tracks = RecordingInputTracks(mProject, available);
+   if (tracks.empty())
+      return;
+   while (!tracks.empty() && !tracks.back())
+      tracks.pop_back();
+   auto &parent = GetProjectFrame(mProject);
+   if (tracks.empty()) {
+      const auto count = wxGetNumberFromUser(
+         XO("Create one mono track per input.").Translation(),
+         XO("Number of inputs").Translation(), XO("Recording Inputs").Translation(),
+         available, 1, available, &parent);
+      if (count < 1)
+         return;
+      tracks.resize(count);
+   }
+   const auto count = static_cast<int>(tracks.size());
+   wxArrayString labels;
+   wxArrayInt checked;
+   for (int index = 0; index < count; ++index) {
+      const auto *track = tracks[index];
+      const auto label = XO("Input %02d").Format(index + 1).Translation();
+      labels.Add(track ? label + wxT("   ") + track->GetName() : label);
+      if (!track || track->GetRecordingInput() > 0)
+         checked.Add(index);
+   }
+   wxMultiChoiceDialog dialog(&parent,
+      XO("Check the inputs to arm for recording.").Translation(),
+      XO("Recording Inputs").Translation(), labels);
+   dialog.SetSelections(checked);
+   if (dialog.ShowModal() != wxID_OK)
+      return;
+
+   const auto armed = dialog.GetSelections();
+   auto &trackList = TrackList::Get(mProject);
+   bool changed = false;
+   for (int index = 0; index < count; ++index) {
+      auto *track = tracks[index];
+      if (!track) {
+         auto created = WaveTrackFactory::Get(mProject).Create();
+         created->SetName(XO("Input %02d").Format(index + 1).Translation());
+         track = created.get();
+         trackList.Add(std::move(created));
+      }
+      const auto input = armed.Index(index) == wxNOT_FOUND ? -index - 1 : index + 1;
+      if (track->GetRecordingInput() != input) {
+         track->SetRecordingInput(input);
+         changed = true;
+      }
+   }
+   if (changed)
+      ProjectHistory::Get(mProject).PushState(XO("Configured recording inputs"), XO("Recording Inputs"));
+}
+
 /*! @excsafety{Strong} -- For state of current project's tracks */
 void ProjectAudioManager::OnRecord(bool altAppearance)
 {
@@ -677,6 +769,48 @@ void ProjectAudioManager::OnRecord(bool altAppearance)
 
       auto options = ProjectAudioIO::GetDefaultOptions(*p);
       WritableSampleTrackArray existingTracks;
+
+      const auto waveTracks = TrackList::Get(*p).Any<WaveTrack>();
+      const bool useArmedInputs = !altAppearance && std::any_of(waveTracks.begin(), waveTracks.end(),
+         [](const WaveTrack *track) { return track->GetRecordingInput() != 0; });
+      if (useArmedInputs) {
+         auto inputs = RecordingInputTracks(*p, AvailableRecordingInputs());
+         if (inputs.empty())
+            return;
+         while (!inputs.empty() && !inputs.back())
+            inputs.pop_back();
+         const auto count = static_cast<int>(inputs.size());
+         TransportSequences transport;
+         transport.captureInputMask.resize(count);
+         double start = 0.0;
+         for (int index = 0; index < count; ++index) {
+            auto *track = inputs[index];
+            if (!track || track->GetRecordingInput() < 0)
+               continue;
+            if (!transport.captureSequences.empty()) {
+               const auto &first = *transport.captureSequences.front();
+               if (track->GetRate() != first.GetRate() ||
+                   track->GetSampleFormat() != first.GetSampleFormat()) {
+                  AudacityMessageBox(XO("Armed tracks must use the same sample rate and format."),
+                     XO("Recording Inputs"));
+                  return;
+               }
+            }
+            transport.captureInputMask[index] = true;
+            transport.captureSequences.push_back(track->SharedPointer<WaveTrack>());
+         }
+         if (transport.captureSequences.empty()) {
+            AudacityMessageBox(XO("Arm at least one input in Recording Inputs before recording."),
+               XO("Recording Inputs"));
+            return;
+         }
+         for (const auto *track : waveTracks)
+            if (track->GetRecordingInput())
+               start = std::max(start, track->GetEndTime());
+         options.rate = transport.captureSequences.front()->GetRate();
+         DoRecord(*p, transport, start, DBL_MAX, false, options);
+         return;
+      }
 
       // Checking the selected tracks: counting them and
       // making sure they all have the same rate
@@ -823,7 +957,15 @@ bool ProjectAudioManager::DoRecord(AudacityProject &project,
 
    bool appendRecord = !sequences.captureSequences.empty();
 
+   const auto takeStamp = wxDateTime::Now().Format(wxT("%y%m%d_%H%M%S"));
    auto makeNewClipName = [&](WaveTrack* track) {
+      if (!sequences.captureInputMask.empty()) {
+         const auto base = wxString::Format(wxT("%s_%02d"), takeStamp, track->GetRecordingInput());
+         auto name = base;
+         for (int collision = 2; track->FindClipByName(name); ++collision)
+            name = wxString::Format(wxT("%s_%02d"), base, collision);
+         return name;
+      }
       for (auto i = 1; ; ++i) {
          //i18n-hint a numerical suffix added to distinguish otherwise like-named clips when new record started
          auto name = XC("%s #%d", "clip name template")

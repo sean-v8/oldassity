@@ -74,6 +74,10 @@ struct AUDIO_IO_API TransportSequences final {
 
    // This is a subset of playbackSequences
    ConstPlayableSequences prerollSequences;
+
+   // When present, one flag per physical input. Capture destinations are
+   // consumed in input order for true entries only.
+   std::vector<bool> captureInputMask;
 };
 
 /** brief The function which is called from PortAudio's callback thread
@@ -255,6 +259,7 @@ public:
    using RingBuffers = std::vector<std::unique_ptr<RingBuffer>>;
    RingBuffers mCaptureBuffers;
    RecordableSequences mCaptureSequences;
+   std::vector<bool> mCaptureInputMask;
    //!Buffers that hold outcome of transformations applied to each individual sample source.
    //!Number of buffers equals to the sum of number all source channels.
    std::vector<std::vector<float>> mProcessingBuffers;
