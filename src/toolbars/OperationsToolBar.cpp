@@ -891,10 +891,52 @@ void OperationsToolBar::StartNextRender()
    const auto *warp = render.timeTrack
       ? static_cast<const TimeTrack &>(**render.timeTrack->begin()).GetEnvelope()
       : nullptr;
+   auto &factory = WaveTrackFactory::Get(mProject);
+   if (!warp && render.effectsEnabled &&
+       !wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr)) {
+      const auto inputs = render.sources->Any<const WaveTrack>();
+      double start = std::numeric_limits<double>::infinity();
+      double end = 0.0;
+      for (const auto *track : inputs) {
+         end = std::max(end, track->GetEndTime());
+         if (track->GetStartTime() != track->GetEndTime())
+            start = std::min(start, track->GetStartTime());
+      }
+      if (start < end) {
+         for (const auto *track : inputs) {
+            if (track->GetRate() != render.rate || render.checkpoints.count(track) ||
+                track->GetStartTime() == track->GetEndTime())
+               continue;
+            size_t processedStages{};
+            bool cancelled = false;
+            std::unique_ptr<BasicUI::ProgressDialog> progress;
+            auto prepared = TrackWaveformPreview::RenderSparseExportSource(
+               *track, factory, start, end, processedStages, [&](size_t done, size_t total) {
+                  if (!progress)
+                     progress = StartEffectProgress(XO("Mix and Render"),
+                        XO("Processing %s").Format(track->GetName()),
+                        BasicUI::ProgressShowCancel);
+                  if (!progress)
+                     return false;
+                  cancelled = progress->Poll(done, total) != BasicUI::ProgressResult::Success;
+                  return !cancelled;
+               });
+            progress.reset();
+            if (cancelled) {
+               AdvanceRenderQueue();
+               return;
+            }
+            if (prepared)
+               render.checkpoints.emplace(track,
+                  std::make_pair(std::move(prepared), processedStages));
+         }
+      }
+   }
+
    render.job = MixRenderJob::Begin(
       render.sources->Any<const WaveTrack>(), Mixer::WarpOptions{warp},
       TrackList::Get(mProject).MakeUniqueTrackName(XO("Mix").Translation()),
-      WaveTrackFactory::Get(mProject), render.rate, render.format, 0.0, 0.0,
+      factory, render.rate, render.format, 0.0, 0.0,
       render.effectsEnabled, [&render](const WaveTrack &track) -> MixRenderJob::Checkpoint {
          const auto found = render.checkpoints.find(&track);
          if (found == render.checkpoints.end())
@@ -968,8 +1010,11 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
    }
 
    GuardedCall<void>([&] {
-      if (!mRender)
+      if (!mRender) {
          StartNextRender();
+         if (!mRender)
+            return;
+      }
       auto &render = *mRender;
       if (render.replaceSources && render.validateSources) {
          ValidateRenderSources(render);
