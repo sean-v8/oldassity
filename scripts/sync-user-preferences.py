@@ -40,7 +40,7 @@ GROUP_KEYS = {
               ZoomPreset1Choice ZoomPreset2Choice""",
     "GUI/Shortcuts": "FullDefaults",
     "GUI/TrackNames": "DateStamp RecodingTrackName RecordingNameCustom TimeStamp TrackNumber",
-    "Effects": "GroupBy RealtimeGroupBy SkipEffectsScanAtStartup",
+    "Effects": "GroupBy RealtimeGroupBy ScanForNewPluginsOnStartup",
     "Journal": "Enabled",
     "FFmpeg": "Enabled",
     "ExtendedImport": "OverrideExtendedImportByOpenFileDialogChoice",

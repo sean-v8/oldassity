@@ -38,7 +38,7 @@ constexpr char shippedPreferences[] =
 "[Effects]\012"
 "GroupBy=default\012"
 "RealtimeGroupBy=groupby:type:publisher\012"
-"SkipEffectsScanAtStartup=0\012"
+"ScanForNewPluginsOnStartup=0\012"
 "[Effects/NoiseReduction]\012"
 "AttackTime=0.02\012"
 "FreqSmoothing=6\012"
