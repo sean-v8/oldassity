@@ -1148,6 +1148,23 @@ std::array<float, 2> WaveTrack::TakePlaybackPeaks() const
       mPlaybackPeaks[1].exchange(0.0f, std::memory_order_relaxed)};
 }
 
+void WaveTrack::AccumulateCapturePeak(size_t channel, float value) const
+{
+   if (channel >= mCapturePeaks.size())
+      return;
+   auto &peak = mCapturePeaks[channel];
+   auto previous = peak.load(std::memory_order_relaxed);
+   while (previous < value &&
+          !peak.compare_exchange_weak(previous, value, std::memory_order_relaxed))
+   {}
+}
+
+std::array<float, 2> WaveTrack::TakeCapturePeaks() const
+{
+   return {mCapturePeaks[0].exchange(0.0f, std::memory_order_relaxed),
+      mCapturePeaks[1].exchange(0.0f, std::memory_order_relaxed)};
+}
+
 void WaveTrack::ResetPlaybackPeaks() const
 {
    TakePlaybackPeaks();

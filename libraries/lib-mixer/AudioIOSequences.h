@@ -48,6 +48,7 @@ using ConstPlayableSequences =
  */
 struct MIXER_API RecordableSequence {
    virtual ~RecordableSequence();
+   virtual void AccumulateCapturePeak(size_t, float) const {}
    virtual sampleFormat GetSampleFormat() const = 0;
    virtual double GetRate() const = 0;
 

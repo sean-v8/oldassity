@@ -262,6 +262,7 @@ class AUDACITY_DLL_API MeterPanel final
    int       mRulerHeight{};
 
    bool      mIsInput;
+   bool      mTrackClippingShown{};
 
    Style     mStyle{};
    Style     mDesiredStyle;

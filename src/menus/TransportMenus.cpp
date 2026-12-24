@@ -194,6 +194,12 @@ void OnPlayDefaultOrStop(const CommandContext &context)
    if (TransportUtilities::DoStopPlaying(project))
       return;
 
+   auto &audioManager = ProjectAudioManager::Get(project);
+   if (audioManager.IsTransportRecordArmed()) {
+      audioManager.OnRecord(false);
+      return;
+   }
+
    if( !MakeReadyToPlay(project) )
       return;
 

@@ -339,6 +339,8 @@ public:
    void AccumulatePlaybackPeaks(const std::array<float, 2> &peaks) const override;
    void ResetPlaybackPeaks() const override;
    std::array<float, 2> TakePlaybackPeaks() const;
+   void AccumulateCapturePeak(size_t channel, float peak) const override;
+   std::array<float, 2> TakeCapturePeaks() const;
 
    int GetWaveColorIndex() const;
    /*!
@@ -1120,6 +1122,7 @@ private:
     */
    WaveClipHolders mClips;
    mutable std::array<std::atomic<float>, 2> mPlaybackPeaks{{0.0f, 0.0f}};
+   mutable std::array<std::atomic<float>, 2> mCapturePeaks{{0.0f, 0.0f}};
 
    mutable int  mLegacyRate{ 0 }; //!< used only during deserialization
    sampleFormat mLegacyFormat{ undefinedSample }; //!< used only during deserialization

@@ -104,6 +104,9 @@ public:
    bool CanStopAudioStream () const;
 
    void ConfigureRecordingInputs();
+   bool HasRecordingInputs() const;
+   bool IsTransportRecordArmed() const;
+   void ToggleTransportRecordArm();
    void OnRecord(bool altAppearance);
 
    bool DoRecord(AudacityProject &project,
@@ -173,6 +176,7 @@ private:
    std::atomic<int> mPaused{ 0 };
 
    bool mAppending{ false };
+   bool mTransportRecordArmed{};
    bool mLooping{ false };
    bool mCutting{ false };
    bool mStopping{ false };

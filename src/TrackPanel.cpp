@@ -244,6 +244,11 @@ const TrackPanel &TrackPanel::Get( const AudacityProject &project )
    return Get( const_cast< AudacityProject & >( project ) );
 }
 
+TrackPanel *TrackPanel::Find(AudacityProject &project)
+{
+   return GetAttachedWindows(project).Find<TrackPanel>(sKey);
+}
+
 void TrackPanel::Destroy( AudacityProject &project )
 {
    auto *pPanel = GetAttachedWindows(project).Find<TrackPanel>( sKey );
@@ -444,8 +449,9 @@ void TrackPanel::OnTimer(wxTimerEvent& )
 
    UpdatePlaybackPosition();
 
-   UpdatePlaybackMeters(IsAudioActive() && gAudioIO &&
-      gAudioIO->GetNumPlaybackChannels() && !gAudioIO->IsPaused());
+   const auto audioActive = IsAudioActive() && gAudioIO && !gAudioIO->IsPaused();
+   UpdatePlaybackMeters(audioActive && gAudioIO->GetNumPlaybackChannels(),
+      audioActive && gAudioIO->GetNumCaptureChannels());
 
    if(IsAudioActive() && gAudioIO->GetNumCaptureChannels()) {
 
@@ -538,6 +544,57 @@ void TrackPanel::OnPaint(wxPaintEvent & /* event */)
 }
 
 namespace {
+class ClearTrackClippingHandle final : public UIHandle
+{
+public:
+   explicit ClearTrackClippingHandle(std::shared_ptr<Track> track)
+      : mTrack(std::move(track)) {}
+   HitTestPreview Preview(const TrackPanelMouseState &, AudacityProject *) override
+   { return {XO("Clear this track’s clipping indicator"), nullptr}; }
+   Result Click(const TrackPanelMouseEvent &event, AudacityProject *) override
+   { return event.event.LeftDown() ? RefreshCode::RefreshNone : RefreshCode::Cancelled; }
+   Result Drag(const TrackPanelMouseEvent &, AudacityProject *) override
+   { return RefreshCode::RefreshNone; }
+   Result Cancel(AudacityProject *) override
+   { return RefreshCode::RefreshNone; }
+   Result Release(const TrackPanelMouseEvent &, AudacityProject *project, wxWindow *) override
+   {
+      TrackPanel::Get(*project).ClearTrackClipping(mTrack.get());
+      return RefreshCode::RefreshNone;
+   }
+private:
+   std::shared_ptr<Track> mTrack;
+};
+
+class TrackMeterCell final : public CommonTrackPanelCell
+{
+public:
+   explicit TrackMeterCell(std::shared_ptr<Track> track) : mTrack(std::move(track)) {}
+   std::shared_ptr<Track> DoFindTrack() override { return mTrack; }
+   std::vector<UIHandlePtr> HitTest(const TrackPanelMouseState &state,
+      const AudacityProject *) override
+   {
+      if (dynamic_cast<WaveTrack *>(mTrack.get()) &&
+          !state.state.RightIsDown() && !state.state.MiddleIsDown())
+         return {std::make_shared<ClearTrackClippingHandle>(mTrack)};
+      return {};
+   }
+   const std::shared_ptr<Track> mTrack;
+};
+
+template<typename Visitor>
+void VisitTrackMeters(TrackPanel &panel, Visitor &&visitor)
+{
+   const wxRect viewport{0, 0, panel.GetClientSize().x, panel.GetScrollingViewportHeight()};
+   panel.VisitCells([&](const wxRect &rect, TrackPanelCell &cell) {
+      const auto *meter = dynamic_cast<const TrackMeterCell *>(&cell);
+      if (!meter || !rect.Intersects(viewport))
+         return;
+      if (const auto *track = dynamic_cast<const WaveTrack *>(meter->mTrack.get()))
+         visitor(*track, rect, viewport);
+   });
+}
+
 template<typename Visitor>
 void VisitPlaybackMeters(TrackPanel &panel, Visitor &&visitor)
 {
@@ -554,12 +611,21 @@ void VisitPlaybackMeters(TrackPanel &panel, Visitor &&visitor)
 }
 }
 
-void TrackPanel::UpdatePlaybackMeters(bool active)
+void TrackPanel::ClearTrackClipping(const Track *track)
 {
-   if (!gPrefs->Read(AudioIO::TrackMetersPreference, false)) {
-      mPlaybackMeters.clear();
-      return;
-   }
+   if (track)
+      mClippedTracks.erase(track->GetId());
+   else
+      mClippedTracks.clear();
+   wxWindow::Refresh(false);
+}
+
+void TrackPanel::UpdatePlaybackMeters(bool playing, bool recording)
+{
+   const auto inlineMeters = gPrefs->Read(AudioIO::TrackMetersPreference, false);
+   if (playing)
+      AudioIO::Get()->SetTrackMetersEnabled(true);
+   const auto active = playing || recording;
    if (!active && mPlaybackMeters.empty())
       return;
 
@@ -569,10 +635,21 @@ void TrackPanel::UpdatePlaybackMeters(bool active)
    if (active) {
       std::map<TrackId, PlaybackMeterState> current;
       for (const auto *track : GetTracks()->Any<WaveTrack>()) {
+         const auto playback = track->TakePlaybackPeaks();
+         auto peaks = playback;
+         if (recording) {
+            const auto pending = track->SubstitutePendingChangedTrack();
+            if (const auto *source = dynamic_cast<const WaveTrack *>(pending.get())) {
+               const auto capture = source->TakeCapturePeaks();
+               for (size_t channel = 0; channel < capture.size(); ++channel)
+                  peaks[channel] = std::max(peaks[channel], capture[channel]);
+            }
+         }
+         if (peaks[0] >= 1.0f || peaks[1] >= 1.0f)
+            mClippedTracks.insert(track->GetId());
          const auto id = track->GetId();
          auto entry = mPlaybackMeters.extract(id);
          auto &state = entry.empty() ? current[id] : current.insert(std::move(entry)).position->second;
-         const auto peaks = track->TakePlaybackPeaks();
          for (size_t channel = 0; channel < peaks.size(); ++channel) {
             state.levels[channel] = std::max(peaks[channel], state.levels[channel] * 0.76f);
             if (peaks[channel] >= state.held[channel] || now >= state.holdUntil[channel]) {
@@ -586,6 +663,12 @@ void TrackPanel::UpdatePlaybackMeters(bool active)
    else
       mPlaybackMeters.clear();
 
+   VisitTrackMeters(*this, [&](const WaveTrack &, wxRect rect, const wxRect &viewport) {
+      rect.Intersect(viewport);
+      wxWindow::Refresh(false, &rect);
+   });
+   if (!inlineMeters)
+      return;
    VisitPlaybackMeters(*this, [&](const WaveTrack &, const wxRect &rect) {
       // Reuse the backing bitmap. Only the meters need to be repainted.
       wxWindow::Refresh(false, &rect);
@@ -594,8 +677,6 @@ void TrackPanel::UpdatePlaybackMeters(bool active)
 
 void TrackPanel::DrawPlaybackMeters(wxDC &dc)
 {
-   if (!gPrefs->Read(AudioIO::TrackMetersPreference, false))
-      return;
    const auto widthFraction = [](float peak) {
       return peak > 0.0f
          ? std::clamp(1.0f + std::log10(peak) / 3.0f, 0.0f, 1.0f)
@@ -606,6 +687,36 @@ void TrackPanel::DrawPlaybackMeters(wxDC &dc)
    const wxBrush clipping{wxColour{224, 89, 79}};
    const wxPen marker{wxColour{235, 235, 235}};
    const PlaybackMeterState empty;
+   VisitTrackMeters(*this, [&](const WaveTrack &track, wxRect rect, const wxRect &viewport) {
+      wxDCClipper clip(dc, viewport);
+      rect.Deflate(1, 2);
+      if (rect.IsEmpty())
+         return;
+      const auto found = mPlaybackMeters.find(track.GetId());
+      const auto &state = found == mPlaybackMeters.end() ? empty : found->second;
+      const auto clipped = mClippedTracks.count(track.GetId()) != 0;
+      dc.SetPen(*wxTRANSPARENT_PEN);
+      dc.SetBrush(clipped ? clipping : background);
+      dc.DrawRectangle(rect);
+      const int channels = track.NChannels() == 2 ? 2 : 1;
+      const int width = (rect.width - channels + 1) / channels;
+      for (int channel = 0; channel < channels; ++channel) {
+         const auto x = rect.x + channel * (width + 1);
+         const auto height = static_cast<int>(rect.height * widthFraction(state.levels[channel]));
+         if (height > 0) {
+            dc.SetBrush(clipped ? clipping : level);
+            dc.DrawRectangle(x, rect.GetBottom() + 1 - height, width, height);
+         }
+         const auto held = static_cast<int>((rect.height - 1) * widthFraction(state.held[channel]));
+         if (held > 0) {
+            dc.SetPen(marker);
+            dc.DrawLine(x, rect.GetBottom() - held, x + width, rect.GetBottom() - held);
+            dc.SetPen(*wxTRANSPARENT_PEN);
+         }
+      }
+   });
+   if (!gPrefs->Read(AudioIO::TrackMetersPreference, false))
+      return;
    VisitPlaybackMeters(*this, [&](const WaveTrack &track, const wxRect &rect) {
       const auto entry = mPlaybackMeters.find(track.GetId());
       const auto &state = entry == mPlaybackMeters.end() ? empty : entry->second;
@@ -1678,6 +1789,8 @@ struct LabeledChannelGroup final : TrackPanelGroup {
       { rect.GetLeft(),
          TrackControls::Get(*mpTrack).shared_from_this() },
       { rect.GetLeft() + kTrackInfoWidth,
+        std::make_shared<TrackMeterCell>(mpTrack) },
+      { rect.GetLeft() + kTrackInfoWidth + kTrackMeterWidth,
         std::make_shared<ChannelStack>(mpTrack, mLeftOffset) }
    } }; }
 

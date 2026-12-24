@@ -14,6 +14,7 @@
 #include <array>
 #include <chrono>
 #include <map>
+#include <set>
 #include <vector>
 
 #include <wx/setup.h> // for wxUSE_* macros
@@ -69,6 +70,7 @@ class AUDACITY_DLL_API TrackPanel final
 {
  public:
    static TrackPanel &Get( AudacityProject &project );
+   static TrackPanel *Find(AudacityProject &project);
    static const TrackPanel &Get( const AudacityProject &project );
    static void Destroy( AudacityProject &project );
  
@@ -127,6 +129,8 @@ class AUDACITY_DLL_API TrackPanel final
    int GetScrollingViewportHeight();
    int GetMaxVerticalScroll();
    void ShowLabelLane(bool show);
+   bool HasTrackClipping() const { return !mClippedTracks.empty(); }
+   void ClearTrackClipping(const Track *track = nullptr);
    bool IsLabelLaneShown() const { return mShowLabelLane; }
 
    TrackPanelCell *GetFocusedCell() override;
@@ -241,7 +245,8 @@ protected:
       std::array<std::chrono::steady_clock::time_point, 2> holdUntil{};
    };
    std::map<TrackId, PlaybackMeterState> mPlaybackMeters;
-   void UpdatePlaybackMeters(bool active);
+   std::set<TrackId> mClippedTracks;
+   void UpdatePlaybackMeters(bool playing, bool recording);
    void DrawPlaybackMeters(wxDC &dc);
 
    bool mShowLabelLane{true};

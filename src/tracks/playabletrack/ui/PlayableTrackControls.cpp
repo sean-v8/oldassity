@@ -9,6 +9,7 @@ Paul Licameli split from TrackInfo.cpp
 **********************************************************************/
 #include "PlayableTrackControls.h"
 #include "PlayableTrack.h"
+#include "WaveTrack.h"
 #include "PlayableTrackButtonHandles.h"
 #include "AColor.h"
 #include "../../../TrackInfo.h"
@@ -23,6 +24,16 @@ Paul Licameli split from TrackInfo.cpp
 using TCPLine = TrackInfo::TCPLine;
 
 namespace {
+
+wxRect MuteSoloContents(wxRect rect, const Track *track)
+{
+   if (const auto *wave = dynamic_cast<const WaveTrack *>(track);
+       wave && wave->GetRecordingInput()) {
+      rect.x += 16;
+      rect.width -= 16;
+   }
+   return rect;
+}
 
 void GetNarrowMuteHorizontalBounds( const wxRect & rect, wxRect &dest )
 {
@@ -157,12 +168,20 @@ void MuteAndSoloDrawFunction
 {
    auto dc = &context.dc;
    bool bHasSoloButton = TrackInfo::HasSoloButton();
+   const auto buttons = MuteSoloContents(rect, pTrack);
+   if (buttons.x != rect.x) {
+      const auto *wave = static_cast<const WaveTrack *>(pTrack);
+      dc->SetPen(*wxTRANSPARENT_PEN);
+      dc->SetBrush(wxBrush(wave->GetRecordingInput() > 0
+         ? wxColour{225, 64, 64} : wxColour{130, 130, 130}));
+      dc->DrawCircle(rect.x + 8, rect.y + rect.height / 2, 4);
+   }
 
-   wxRect bev = rect;
+   wxRect bev = buttons;
    if ( bHasSoloButton )
-      GetNarrowMuteHorizontalBounds( rect, bev );
+      GetNarrowMuteHorizontalBounds( buttons, bev );
    else
-      GetWideMuteSoloHorizontalBounds( rect, bev );
+      GetWideMuteSoloHorizontalBounds( buttons, bev );
    {
       auto target = dynamic_cast<MuteButtonHandle*>( context.target.get() );
       bool hit = target && target->GetTrack().get() == pTrack;
@@ -174,7 +193,7 @@ void MuteAndSoloDrawFunction
    if( !bHasSoloButton )
       return;
 
-   GetNarrowSoloHorizontalBounds( rect, bev );
+   GetNarrowSoloHorizontalBounds( buttons, bev );
    {
       auto target = dynamic_cast<SoloButtonHandle*>( context.target.get() );
       bool hit = target && target->GetTrack().get() == pTrack;
@@ -218,16 +237,17 @@ void PlayableTrackControls::GetMuteSoloRect
 
    bool bSameRow = ( yMute == ySolo );
    bool bNarrow = bSameRow && bHasSoloButton;
+   const auto buttons = bSameRow ? MuteSoloContents(rect, pTrack) : rect;
 
    if( bNarrow )
    {
       if( solo )
-         GetNarrowSoloHorizontalBounds( rect, dest );
+         GetNarrowSoloHorizontalBounds( buttons, dest );
       else
-         GetNarrowMuteHorizontalBounds( rect, dest );
+         GetNarrowMuteHorizontalBounds( buttons, dest );
    }
    else
-      GetWideMuteSoloHorizontalBounds( rect, dest );
+      GetWideMuteSoloHorizontalBounds( buttons, dest );
 
    if( bSameRow || !solo )
       dest.y = rect.y + yMute;
