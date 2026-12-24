@@ -16,6 +16,7 @@ Paul Licameli split from ProjectManager.cpp
 #include <wx/choicdlg.h>
 #include <wx/datetime.h>
 #include <wx/numdlg.h>
+#include <wx/regex.h>
 #include <cstdlib>
 #include <wx/statusbr.h>
 #include <algorithm>
@@ -724,21 +725,55 @@ bool ProjectAudioManager::SetupRecordingProject()
    const auto devices = DeviceManager::Instance()->GetInputDeviceMaps();
    std::vector<DeviceSourceMap> inputs;
    wxArrayString choices;
-   int suggested = 0;
-   for (const auto &device : devices) {
-      if (device.numChannels <= 0)
-         continue;
-      if (inputs.empty() || inputs[suggested].numChannels < device.numChannels ||
-          (inputs[suggested].numChannels == device.numChannels &&
-           device.deviceString == AudioIORecordingDevice.Read() &&
-           device.hostString == AudioIOHost.Read() &&
-           device.sourceString == AudioIORecordingSource.Read()))
-         suggested = inputs.size();
-      inputs.push_back(device);
+   const auto currentHost = AudioIOHost.Read();
+   const auto currentDevice = AudioIORecordingDevice.Read();
+   const auto currentSource = AudioIORecordingSource.Read();
+   wxString lastPhysical;
+   gPrefs->Read(wxT("/AudioIO/RecordingProjectLastPhysical"), &lastPhysical, wxString{});
+
+   // PortAudio's ALSA hardware names end in (hw:card,device).
+   // Strip the volatile card number from the remembered identity.
+   const wxRegEx hardwarePattern(wxT(" \\(hw:([0-9]+),([0-9]+)\\)$"));
+   const auto physicalIdentity = [&](const DeviceSourceMap &device) {
+      if (device.hostString != wxT("ALSA") ||
+          !hardwarePattern.Matches(device.deviceString))
+         return wxString{};
+      return device.deviceString.Left(device.deviceString.length() -
+         hardwarePattern.GetMatch(device.deviceString, 0).length())
+         + wxT("|") + hardwarePattern.GetMatch(device.deviceString, 2)
+         + wxT("|") + device.sourceString;
+   };
+   const auto priority = [&](const DeviceSourceMap &device) {
+      const auto identity = physicalIdentity(device);
+      if (identity.empty())
+         return 0;
+      const bool remembered = identity == lastPhysical;
+      const auto card = hardwarePattern.GetMatch(device.deviceString, 1);
+      const bool usb = wxFileExists(wxT("/proc/asound/card") + card + wxT("/usbid"));
+      return usb ? (remembered ? 4 : 3) : (remembered ? 2 : 1);
+   };
+   const auto current = [&](const DeviceSourceMap &device) {
+      return device.hostString == currentHost &&
+         device.deviceString == currentDevice && device.sourceString == currentSource;
+   };
+   for (const auto &device : devices)
+      if (device.numChannels > 0)
+         inputs.push_back(device);
+
+   std::stable_sort(inputs.begin(), inputs.end(), [&](const auto &a, const auto &b) {
+      const auto pa = priority(a), pb = priority(b);
+      if (pa != pb)
+         return pa > pb;
+      if (pa == 0 && current(a) != current(b))
+         return current(a);
+      if (a.numChannels != b.numChannels)
+         return a.numChannels > b.numChannels;
+      return current(a) && !current(b);
+   });
+   for (const auto &device : inputs)
       choices.Add(XO("%s · %s · %d inputs")
          .Format(device.hostString, MakeDeviceSourceString(&device), device.numChannels)
          .Translation());
-   }
    if (choices.empty()) {
       AudacityMessageBox(XO("No recording input device was found."));
       return false;
@@ -752,7 +787,7 @@ bool ProjectAudioManager::SetupRecordingProject()
       details += wxT("\n") + XO("Available space: %s").Format(Internat::FormatSize(space)).Translation();
    wxSingleChoiceDialog dialog(&GetProjectFrame(mProject), details,
       XO("Recording Project Setup").Translation(), choices);
-   dialog.SetSelection(suggested);
+   dialog.SetSelection(0);
    if (dialog.ShowModal() != wxID_OK || dialog.GetSelection() < 0 ||
        audio->IsBusy() || !tracks.empty())
       return false;
@@ -767,6 +802,9 @@ bool ProjectAudioManager::SetupRecordingProject()
    else
       AudioIORecordingSource.Reset();
    AudioIORecordChannels.Write(count);
+   const auto identity = physicalIdentity(device);
+   if (!identity.empty())
+      gPrefs->Write(wxT("/AudioIO/RecordingProjectLastPhysical"), identity);
    gPrefs->Flush();
    audio->HandleDeviceChange();
 
