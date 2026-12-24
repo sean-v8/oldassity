@@ -38,6 +38,12 @@ Paul Licameli split from ProjectManager.cpp
 #include "commands/CommandContext.h"
 #include "commands/CommandManager.h"
 #include <wx/filefn.h>
+#include <wx/file.h>
+#include <wx/filename.h>
+#include <chrono>
+#include "AudacityException.h"
+#include "FileFormats.h"
+#include "ProjectFileManager.h"
 #include "ProjectHistory.h"
 #include "ProjectRate.h"
 #include "ProjectSettings.h"
@@ -1046,6 +1052,104 @@ bool ProjectAudioManager::UseDuplex()
    return duplex;
 }
 
+// A separate encoder per armed input. Append runs on the disk-buffer
+// worker; Flush and linking run after that worker is quiescent.
+struct ProjectAudioManager::FileCapture final : RecordableSequence
+{
+   using Clock = std::chrono::steady_clock;
+
+   FileCapture(std::shared_ptr<WaveTrack> track, wxString path, wxString name, double start)
+      : destination(std::move(track)), filePath(std::move(path)), clipName(std::move(name)),
+        startTime(start), rate(destination->GetRate())
+   {
+      if (!file.Create(filePath, false))
+         Fail(XO("Could not create recording file %s.").Format(filePath));
+      SF_INFO info{};
+      info.samplerate = static_cast<int>(rate);
+      info.channels = 1;
+      info.format = SF_FORMAT_RF64 | SF_FORMAT_FLOAT;
+      encoder.reset(sf_open_fd(file.fd(), SFM_WRITE, &info, SF_FALSE));
+      if (!encoder)
+         Fail(XO("Could not open the RF64 encoder for %s.").Format(filePath));
+      Checkpoint();
+   }
+
+   sampleFormat GetSampleFormat() const override { return floatSample; }
+   double GetRate() const override { return rate; }
+   size_t NChannels() const override { return 1; }
+   bool IsLeader() const override { return true; }
+
+   void AccumulateCapturePeak(size_t channel, float peak) const override
+   {
+      destination->AccumulateCapturePeak(channel, peak);
+   }
+
+   bool Append(constSamplePtr buffer, sampleFormat format, size_t len,
+      unsigned stride, sampleFormat, size_t) override
+   {
+      if (!len)
+         return false;
+      if (format != floatSample || stride != 1)
+         Fail(XO("Unexpected recording sample format for %s.").Format(filePath));
+
+      const auto wanted = static_cast<sf_count_t>(len);
+      const auto written = sf_writef_float(encoder.get(),
+         reinterpret_cast<const float *>(buffer), wanted);
+      if (written > 0)
+         frames += written;
+      if (written != wanted)
+         Fail(XO("Could not write all recording samples to %s. The file was kept.").Format(filePath));
+      if (Clock::now() - lastCheckpoint >= std::chrono::seconds{2})
+         Checkpoint();
+      // The audio is in the external file. No project sample block was added.
+      return false;
+   }
+
+   void Flush() override
+   {
+      if (!encoder)
+         return;
+      const auto closed = encoder.close() == 0;
+      const auto synced = file.Flush();
+      const auto descriptorClosed = file.Close();
+      finalized = closed && synced && descriptorClosed;
+      if (!finalized)
+         Fail(XO("Could not finish recording file %s. The file was kept.").Format(filePath));
+   }
+
+   void InsertSilence(double time, double duration) override
+   {
+      dropouts.emplace_back(time, duration);
+   }
+
+   std::shared_ptr<WaveTrack> destination;
+   const wxString filePath, clipName;
+   const double startTime, rate;
+   sf_count_t frames{};
+   bool finalized{};
+   std::vector<std::pair<double, double>> dropouts;
+
+private:
+   [[noreturn]] static void Fail(const TranslatableString &message)
+   {
+      throw SimpleMessageBoxException{ExceptionType::BadUserAction,
+         message, XO("Record to Files")};
+   }
+
+   void Checkpoint()
+   {
+      sf_command(encoder.get(), SFC_UPDATE_HEADER_NOW, nullptr, 0);
+      sf_write_sync(encoder.get());
+      if (sf_error(encoder.get()) != SF_ERR_NO_ERROR || !file.Flush())
+         Fail(XO("Could not sync recording file %s. The file was kept.").Format(filePath));
+      lastCheckpoint = Clock::now();
+   }
+
+   wxFile file;
+   SFFile encoder; // closes before its descriptor
+   Clock::time_point lastCheckpoint{};
+};
+
 bool ProjectAudioManager::DoRecord(AudacityProject &project,
    const TransportSequences &sequences,
    double t0, double t1,
@@ -1082,6 +1186,7 @@ bool ProjectAudioManager::DoRecord(AudacityProject &project,
    auto &trackList = TrackList::Get(project);
 
    bool appendRecord = !sequences.captureSequences.empty();
+   const auto recordToFiles = gPrefs->ReadBool(RecordToFilesPreference, false);
 
    const auto takeStamp = wxDateTime::Now().Format(wxT("%y%m%d_%H%M%S"));
    auto makeNewClipName = [&](WaveTrack* track) {
@@ -1102,7 +1207,46 @@ bool ProjectAudioManager::DoRecord(AudacityProject &project,
    };
 
    {
-      if (appendRecord) {
+      if (recordToFiles) {
+         if (sequences.captureInputMask.empty() || sequences.captureSequences.empty()) {
+            AudacityMessageBox(XO("Use armed mono inputs to record directly to files."),
+               XO("Record to Files"));
+            return false;
+         }
+         auto &fileIO = ProjectFileIO::Get(project);
+         if (fileIO.IsTemporary() && !ProjectFileManager::Get(project).SaveAs())
+            return false;
+         const auto directory = wxFileName(fileIO.GetFileName()).GetPath();
+         if (!wxFileName::IsDirWritable(directory)) {
+            AudacityMessageBox(XO("Cannot write recording files beside the project in %s.")
+               .Format(directory), XO("Record to Files"));
+            return false;
+         }
+
+         const auto prepare = [&] {
+            std::vector<std::shared_ptr<FileCapture>> captures;
+            for (const auto &sequence : sequences.captureSequences) {
+               const auto track = std::dynamic_pointer_cast<WaveTrack>(sequence);
+               if (!track || track->NChannels() != 1 || track->GetRecordingInput() <= 0)
+                  return false;
+               const auto base = wxString::Format(wxT("%s_%02d"), takeStamp, track->GetRecordingInput());
+               auto name = base;
+               auto path = wxFileName(directory, name, wxT("rf64")).GetFullPath();
+               for (int collision = 2; wxFileExists(path) || wxDirExists(path) || track->FindClipByName(name); ++collision) {
+                  name = wxString::Format(wxT("%s_%02d"), base, collision);
+                  path = wxFileName(directory, name, wxT("rf64")).GetFullPath();
+               }
+               captures.push_back(std::make_shared<FileCapture>(track, path, name, t0));
+            }
+            for (const auto &capture : captures)
+               transportSequences.captureSequences.push_back(capture);
+            mFileCaptures = std::move(captures);
+            return true;
+         };
+         if (!GuardedCall<bool>(prepare))
+            return false;
+      }
+      else if (appendRecord) {
          // Append recording:
          // Pad selected/all wave tracks to make them all the same length
          for (const auto &sequence : sequences.captureSequences) {
@@ -1357,6 +1501,7 @@ void ProjectAudioManager::CancelRecording()
 {
    const auto project = &mProject;
    TrackList::Get( *project ).ClearPendingTracks();
+   mFileCaptures.clear();
 }
 
 void ProjectAudioManager::OnAudioIORate(int rate)
@@ -1424,10 +1569,52 @@ void ProjectAudioManager::OnAudioIONewBlocks()
    wxTheApp->CallAfter( [&]{ projectFileIO.AutoSave(true); });
 }
 
+void ProjectAudioManager::LinkRecordedFiles()
+{
+   auto captures = std::move(mFileCaptures);
+   mFileCaptures.clear();
+   bool allLinked = true;
+   for (const auto &capture : captures) {
+      if (!capture->frames)
+         continue;
+      const auto link = [&] {
+         if (!capture->finalized || !capture->destination->GetOwner())
+            return false;
+         auto imported = ImportLinkedWav(mProject, capture->filePath, {},
+            [](double) { return true; });
+         if (!imported)
+            return false;
+         auto *source = *imported->Any<WaveTrack>().begin();
+         if (!source || source->NChannels() != 1 || source->GetRate() != capture->rate ||
+             source->GetClips().size() != 1 ||
+             source->GetClips().front()->GetVisibleSampleCount().as_long_long() != capture->frames)
+            return false;
+         source->MoveTo(capture->startTime);
+         for (const auto &[time, duration] : capture->dropouts)
+            source->InsertSilence(time, duration);
+         auto &destination = *capture->destination;
+         if (!destination.IsEmpty(source->GetStartTime(), source->GetEndTime()))
+            return false;
+         auto clip = source->RemoveAndReturnClip(source->GetClips().front().get());
+         clip->SetName(capture->clipName);
+         return destination.AddClip(std::move(clip));
+      };
+      const auto linked = GuardedCall<bool>(link);
+      allLinked = allLinked && linked;
+   }
+
+   if (!allLinked)
+      AudacityMessageBox(XO("Some takes could not be linked. Their RF64 files remain beside the project."),
+         XO("Record to Files"));
+}
+
 void ProjectAudioManager::OnCommitRecording()
 {
-   const auto project = &mProject;
-   TrackList::Get( *project ).ApplyPendingTracks();
+   if (!mFileCaptures.empty()) {
+      LinkRecordedFiles();
+      return;
+   }
+   TrackList::Get(mProject).ApplyPendingTracks();
 }
 
 void ProjectAudioManager::OnSoundActivationThreshold()

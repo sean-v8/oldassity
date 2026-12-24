@@ -213,6 +213,14 @@ void OnPause(const CommandContext &context)
    ProjectAudioManager::Get( context.project ).OnPause();
 }
 
+void OnToggleRecordToFiles(const CommandContext &)
+{
+   const auto key = ProjectAudioManager::RecordToFilesPreference;
+   gPrefs->Write(key, !gPrefs->ReadBool(key, false));
+   gPrefs->Flush();
+   ToolManager::ModifyAllProjectToolbarMenus();
+}
+
 void OnConfigureRecordingInputs(const CommandContext &context)
 {
    ProjectAudioManager::Get(context.project).ConfigureRecordingInputs();
@@ -801,6 +809,9 @@ BaseItemSharedPtr TransportMenu()
          Menu( wxT("Record"), XXO("&Recording"),
             Command(wxT("ConfigureRecordingInputs"), XXO("Recording &Inputs..."),
                OnConfigureRecordingInputs, AudioIONotBusyFlag()),
+            Command(wxT("RecordToFiles"), XXO("Record Directly to &RF64 Files"),
+               OnToggleRecordToFiles, AudioIONotBusyFlag(),
+               Options{}.CheckTest(ProjectAudioManager::RecordToFilesPreference, false)),
             /* i18n-hint: (verb)*/
             Command( wxT("Record1stChoice"), XXO("&Record"), OnRecord,
                CanStopFlags, wxT("R") ),

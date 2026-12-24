@@ -103,6 +103,7 @@ public:
    // A project is only allowed to stop an audio stream that it owns.
    bool CanStopAudioStream () const;
 
+   static constexpr auto RecordToFilesPreference = wxT("/AudioIO/RecordToFiles");
    void ConfigureRecordingInputs();
    bool SetupRecordingProject();
    bool HasRecordingInputs() const;
@@ -153,6 +154,9 @@ private:
 
    // Cancel the addition of temporary recording tracks into the project
    void CancelRecording();
+   struct FileCapture;
+   std::vector<std::shared_ptr<FileCapture>> mFileCaptures;
+   void LinkRecordedFiles();
 
    // Audio IO callback methods
    void OnAudioIORate(int rate) override;
