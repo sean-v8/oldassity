@@ -44,6 +44,8 @@
 #include <vector>
 #include <wx/button.h>
 #include <wx/dialog.h>
+#include <wx/dcclient.h>
+#include "Internat.h"
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/evtloop.h>
@@ -489,13 +491,16 @@ void OperationsToolBar::Populate()
    Add(rows, 1, wxEXPAND);
 
    mRecordingClock = safenew wxStaticText(this, wxID_ANY, wxT("00:00:00"),
-      wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+      wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxALIGN_CENTER);
    auto font = mRecordingClock->GetFont();
    font.SetFamily(wxFONTFAMILY_TELETYPE);
    font.SetWeight(wxFONTWEIGHT_BOLD);
-   font.SetPointSize(font.GetPointSize() * 2);
    mRecordingClock->SetFont(font);
-   mRecordingClock->SetMinSize(wxSize(-1, mRecordingClock->GetCharHeight()));
+   mRecordingClock->SetMinSize(wxSize(1, 1));
+   mRecordingClock->Bind(wxEVT_SIZE, [this](wxSizeEvent &event) {
+      event.Skip();
+      FitRecordingClock();
+   });
    mRecordingClock->SetForegroundColour(wxColour{235, 59, 59});
    mRecordingClock->SetName(XO("Recording position").Translation());
    mRecordingDetails = safenew wxStaticText(this, wxID_ANY, wxString{},
@@ -560,6 +565,7 @@ void OperationsToolBar::StartRecordingDisplay(double bytesPerSecond, unsigned ch
    mRecordingDetails->SetLabel(XO("%d recording channels").Format(channels).Translation());
    mRecordingDetails->SetToolTip(ProjectFileIO::Get(mProject).GetFileName());
    Layout();
+   FitRecordingClock();
    UpdateRecordingDisplay();
    mRecordingTimer.Start(250);
 }
@@ -576,6 +582,37 @@ void OperationsToolBar::StopRecordingDisplay()
    }
 }
 
+void OperationsToolBar::FitRecordingClock()
+{
+   if (!mRecordingClock || !mRecordingClock->IsShown())
+      return;
+   const auto size = mRecordingClock->GetClientSize();
+   if (size.x < 4 || size.y < 4)
+      return;
+
+   wxClientDC dc(mRecordingClock);
+   auto font = mRecordingClock->GetFont();
+   const auto label = mRecordingClock->GetLabel();
+   int low = 1, high = size.y, best = 1;
+   while (low <= high) {
+      const int points = low + (high - low) / 2;
+      font.SetPointSize(points);
+      dc.SetFont(font);
+      wxCoord width{}, height{};
+      dc.GetTextExtent(label, &width, &height);
+      if (width <= size.x - 4 && height <= size.y - 2) {
+         best = points;
+         low = points + 1;
+      }
+      else
+         high = points - 1;
+   }
+   if (mRecordingClock->GetFont().GetPointSize() != best) {
+      font.SetPointSize(best);
+      mRecordingClock->SetFont(font);
+   }
+}
+
 void OperationsToolBar::UpdateRecordingDisplay()
 {
    auto *audio = AudioIO::Get();
@@ -583,20 +620,23 @@ void OperationsToolBar::UpdateRecordingDisplay()
        !ProjectAudioIO::Get(mProject).IsAudioActive())
       return;
    const auto time = audio->GetStreamTime();
-   if (!std::isfinite(time) || time < 0)
-      return;
-   const auto seconds = static_cast<long long>(time);
-   if (seconds != mShownRecordSecond) {
-      mShownRecordSecond = seconds;
-      mRecordingClock->SetLabel(wxString::Format(wxT("%02lld:%02lld:%02lld"),
-         seconds / 3600, (seconds / 60) % 60, seconds % 60));
+   if (std::isfinite(time) && time >= 0) {
+      const auto seconds = static_cast<long long>(time);
+      if (seconds != mShownRecordSecond) {
+         const auto previousLength = mRecordingClock->GetLabel().length();
+         mShownRecordSecond = seconds;
+         mRecordingClock->SetLabel(wxString::Format(wxT("%02lld:%02lld:%02lld"),
+            seconds / 3600, (seconds / 60) % 60, seconds % 60));
+         if (mRecordingClock->GetLabel().length() != previousLength)
+            FitRecordingClock();
+      }
    }
 
    const auto free = ProjectFileIO::Get(mProject).GetFreeDiskSpace().GetValue();
    const auto details = free >= 0 && mRecordingBytesPerSecond > 0
-      ? XO("~%s left · %d ch").Format(
+      ? XO("~%s left · %s free · %d ch").Format(
            FormatTime(static_cast<long long>(free / mRecordingBytesPerSecond)),
-           mRecordingChannels)
+           Internat::FormatSize(wxLongLong(free)), mRecordingChannels)
       : XO("%d recording channels · space unknown").Format(mRecordingChannels);
    const auto message = details.Translation();
    if (mRecordingDetails->GetLabel() != message)

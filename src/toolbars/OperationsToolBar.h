@@ -51,6 +51,7 @@ private:
    void OnTimer(wxTimerEvent &);
    void UpdateDisplay();
    void UpdateRecordingDisplay();
+   void FitRecordingClock();
    bool CanServiceRender(bool allowImport = false) const;
    void StartNextRender();
    void AdvanceRenderQueue();

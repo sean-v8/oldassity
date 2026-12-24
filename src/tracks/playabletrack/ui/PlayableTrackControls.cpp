@@ -171,6 +171,9 @@ void MuteAndSoloDrawFunction
    const auto buttons = MuteSoloContents(rect, pTrack);
    if (buttons.x != rect.x) {
       const auto *wave = static_cast<const WaveTrack *>(pTrack);
+      const wxRect arm{rect.x, rect.y, buttons.x - rect.x - 1, rect.height};
+      AColor::Bevel2(*dc, true, arm, wave->GetSelected(),
+         arm.Contains(context.lastState.GetPosition()));
       dc->SetPen(*wxTRANSPARENT_PEN);
       dc->SetBrush(wxBrush(wave->GetRecordingInput() > 0
          ? wxColour{225, 64, 64} : wxColour{130, 130, 130}));

@@ -54,6 +54,7 @@ Paul Licameli split from ProjectManager.cpp
 #include "toolbars/OperationsToolBar.h"
 #include "tracks/ui/Scrubbing.h"
 #include "tracks/ui/ChannelView.h"
+#include "tracks/playabletrack/wavetrack/ui/WaveTrackControls.h"
 #include "widgets/MeterPanelBase.h"
 #include "AudacityMessageBox.h"
 
@@ -813,6 +814,7 @@ bool ProjectAudioManager::SetupRecordingProject()
       track->SetName(wxString::Format(wxT("%02d"), input));
       track->SetRecordingInput(input);
       tracks.Add(track);
+      WaveTrackControls::SetRecordingHeight(*track);
    }
    ProjectHistory::Get(mProject).PushState(XO("Configured recording inputs"), XO("Recording Inputs"));
    return true;
@@ -861,8 +863,8 @@ void ProjectAudioManager::ConfigureRecordingInputs()
       if (!track) {
          auto created = WaveTrackFactory::Get(mProject).Create();
          created->SetName(wxString::Format(wxT("%02d"), index + 1));
-         track = created.get();
-         trackList.Add(std::move(created));
+         track = trackList.Add(created);
+         WaveTrackControls::SetRecordingHeight(*track);
       }
       const auto input = armed.Index(index) == wxNOT_FOUND ? -index - 1 : index + 1;
       if (track->GetRecordingInput() != input) {
