@@ -713,6 +713,17 @@ struct PreviewSpan
    size_t start, end;
 };
 
+bool CanStartAfterSilence(const RealtimeEffectState &state)
+{
+   const auto &settings = state.GetSettings();
+   const auto *effect = state.GetEffect();
+   return (effect && effect->GetSymbol().Internal() == EffectInvert::Symbol.Internal()) ||
+      settings.cast<EffectBassTrebleSettings>() ||
+      settings.cast<EffectFourBandSettings>() ||
+      settings.cast<EffectReverbSettings>() ||
+      PreviewPeakGain::Read(settings).has_value();
+}
+
 struct SilenceRule
 {
    size_t period{};
@@ -944,6 +955,45 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       return true;
    }
 
+   const auto &previewChain = RealtimeEffectList::Get(track);
+   std::vector<SilenceRule> rules;
+   rules.reserve(limit);
+   bool needsMixOrigin = false;
+   for (size_t index = 0; index < limit; ++index) {
+      const auto state = previewChain.GetStateAt(stages.rows[index]);
+      rules.push_back(EffectSilenceRule(*state, effects[index].settings));
+      needsMixOrigin |= !CanStartAfterSilence(*state);
+   }
+   const auto toSample = [rate = result.rate](double time) {
+      return std::llround(time * rate);
+   };
+   const auto spanPlan = [&](double start) {
+      const auto frames = static_cast<size_t>(toSample(result.end) - toSample(start));
+      return PreviewSpans(track, effects, limit, frames, start, true, rules);
+   };
+   auto spans = spanPlan(result.start);
+   if (needsMixOrigin) {
+      auto projectStart = result.start;
+      for (const auto *source : TrackList::Get(*project).Any<const WaveTrack>())
+         if (source->GetStartTime() < source->GetEndTime())
+            projectStart = std::min(projectStart, source->GetStartTime());
+      const auto leading = toSample(result.start) - toSample(projectStart);
+      if (leading > 0) {
+         auto aligned = spanPlan(projectStart);
+         const auto firstAudio = std::find_if(aligned.begin(), aligned.end(),
+            [](const PreviewSpan &span) { return span.start < span.end; });
+         // Use the project origin if the extra lead-in is short, or if
+         // the span planner can skip most of it on the effects' grid.
+         constexpr double maxExtraSeconds = 10.0;
+         const auto skipped = firstAudio == aligned.end() ? 0 : firstAudio->start;
+         if (leading <= maxExtraSeconds * result.rate ||
+             skipped >= static_cast<size_t>(leading / 2)) {
+            result.start = projectStart;
+            spans = std::move(aligned);
+         }
+      }
+   }
+
    result.channels.resize(track.NChannels());
    const auto expected = static_cast<unsigned long long>(
       std::ceil((result.end - result.start) * result.rate));
@@ -958,7 +1008,6 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    stages.outputs.assign(limit, result);
    stages.audio.resize(limit);
    std::vector<bool> invertStages(limit);
-   const auto &previewChain = RealtimeEffectList::Get(track);
    for (size_t index = 1; index < limit; ++index)
       invertStages[index] = dynamic_cast<const EffectInvert *>(
          previewChain.GetStateAt(stages.rows[index])->GetEffect()) != nullptr;
@@ -975,7 +1024,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
        previous && previous->requestedResolution == resolution) {
       while (firstStage < stages.rows.size() && firstStage < previous->outputs.size()) {
          const auto &output = previous->outputs[firstStage];
-         if (output.row != stages.rows[firstStage] || output.IsStale(track))
+         if (output.row != stages.rows[firstStage] ||
+             toSample(output.start) != toSample(result.start) || output.IsStale(track))
             break;
          if (!virtualStage(firstStage)) {
             if (firstStage >= previous->audio.size() || !previous->audio[firstStage])
@@ -990,6 +1040,9 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       SelectStage(track, limit);
       return true;
    }
+
+   if (toSample(result.start) < toSample(track.GetStartTime()))
+      wxLogMessage("Preview: %s aligned to project audio start %.3f s", track.GetName(), result.start);
 
    for (size_t index = firstStage; index < stages.outputs.size(); ++index)
       if (!virtualStage(index))
@@ -1024,12 +1077,6 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          ++totalPasses;
    const auto timelineFrames = static_cast<size_t>(
       std::llround(result.end * result.rate) - std::llround(result.start * result.rate));
-   std::vector<SilenceRule> rules;
-   rules.reserve(limit);
-   for (size_t index = 0; index < limit; ++index)
-      rules.push_back(EffectSilenceRule(*previewChain.GetStateAt(stages.rows[index]),
-         effects[index].settings));
-   const auto spans = PreviewSpans(*source, effects, limit, timelineFrames, result.start, true, rules);
    const bool skipGaps = spans.size() > 1;
    std::vector<bool> reuseSpan(spans.size());
    std::vector<TrackListHolder> reusableAudio;
@@ -1043,6 +1090,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       const auto *previous = FindStages(track);
       const bool compatible = previous && previous->rows == stages.rows &&
          previous->requestedResolution == resolution &&
+         !previous->outputs.empty() &&
+         toSample(previous->outputs.front().start) == toSample(result.start) &&
          previous->inputWithoutEnvelopes == stages.inputWithoutEnvelopes &&
          previous->audio.size() == limit &&
          std::all_of(previous->audio.begin(), previous->audio.end(),
@@ -1180,6 +1229,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          };
          for (size_t spanIndex = 0; spanIndex < spans.size(); ++spanIndex) {
             const auto span = spans[spanIndex];
+            if (span.start == span.end)
+               continue;
             const auto gap = span.start > frames ? span.start - frames : 0;
             if (gap) {
                for (auto index = begin; index < boundary; ++index) {
@@ -1542,43 +1593,31 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
    if (rows.empty())
       return miss(wxT("no active effects"));
 
-   // The live mixer processes leading silence from the mix start. Reuse
-   // a later-starting checkpoint only when that silence leaves every stage
-   // in its initial state and produces no output.
    const auto rate = track.GetRate();
    const auto sameSample = [rate](double a, double b) {
       return std::llround(a * rate) == std::llround(b * rate);
    };
    if (!std::isfinite(mixStart) || mixStart > track.GetStartTime())
       return miss(wxT("track does not fit render start"));
-   auto usable = rows.end();
-   if (!sameSample(mixStart, track.GetStartTime())) {
-      const auto &chain = RealtimeEffectList::Get(track);
-      const auto canSkipSilence = [&](size_t row) {
-         const auto state = chain.GetStateAt(row);
-         const auto &settings = state->GetSettings();
-         const auto *effect = state->GetEffect();
-         return (effect && effect->GetSymbol().Internal() == EffectInvert::Symbol.Internal()) ||
-            settings.cast<EffectBassTrebleSettings>() ||
-            settings.cast<EffectFourBandSettings>() ||
-            settings.cast<EffectReverbSettings>() ||
-            PreviewPeakGain::Read(settings).has_value();
-      };
-      usable = std::find_if_not(rows.begin(), rows.end(), canSkipSilence);
-   }
+   const auto &chain = RealtimeEffectList::Get(track);
+   const auto firstSensitive = std::find_if(rows.begin(), rows.end(), [&](size_t row) {
+      return !CanStartAfterSilence(*chain.GetStateAt(row));
+   });
 
    const auto findStage = [&](size_t row) -> std::optional<size_t> {
       const auto found = std::lower_bound(stages->rows.begin(), stages->rows.end(), row);
       if (found == stages->rows.end() || *found != row)
          return {};
       const auto index = static_cast<size_t>(found - stages->rows.begin());
-      return stages->outputs[index].IsStale(track) ? std::nullopt : std::optional{index};
+      const auto &output = stages->outputs[index];
+      const bool sensitive = firstSensitive != rows.end() && row >= *firstSensitive;
+      if (output.IsStale(track) || (sensitive && !sameSample(output.start, mixStart)))
+         return {};
+      return index;
    };
-   auto count = static_cast<size_t>(usable - rows.begin());
-   std::optional<size_t> index;
-   if (count == rows.size())
-      index = findStage(rows.back());
-   if (count < rows.size() || !index) {
+   auto count = rows.size();
+   auto index = findStage(rows.back());
+   if (!index) {
       // Find the last available physical checkpoint even when the edit
       // added a new effect after a previously complete Preview.
       for (; count > 0; --count) {
@@ -1595,7 +1634,7 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
       // A normalization stop can be a virtual copy of its parent's audio.
       if (rows.size() < 2 || rows[rows.size() - 2] + 1 != rows.back())
          return {};
-      const auto state = RealtimeEffectList::Get(track).GetStateAt(rows.back());
+      const auto state = chain.GetStateAt(rows.back());
       const auto &settings = state->GetSettings();
       if (!PreviewPeakGain::ReadNormalization(settings))
          return {};
@@ -1613,9 +1652,9 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
    if (!audio || output.rate != track.GetRate() || audio->GetRate() != output.rate ||
        audio->NChannels() != track.NChannels())
       return miss(wxT("checkpoint rate or channel count differs"));
-   if (!sameSample(audio->GetStartTime(), track.GetStartTime()) ||
+   if (!sameSample(audio->GetStartTime(), output.start) ||
        !sameSample(audio->GetEndTime(), track.GetEndTime()) ||
-       !sameSample(output.start, track.GetStartTime()) ||
+       output.start > track.GetStartTime() ||
        !sameSample(output.end, track.GetEndTime()))
       return miss(wxT("checkpoint boundaries differ from track"));
 
