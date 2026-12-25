@@ -103,6 +103,16 @@ struct OperationsToolBar::Render {
    // alive until after the mixer and its detached output have been destroyed.
    TrackListHolder sources{ TrackList::Create(nullptr) };
    std::map<const WaveTrack *, std::pair<TrackListHolder, size_t>> checkpoints;
+   struct Capture {
+      TrackId original;
+      wxString signature;
+      size_t stages{};
+      size_t frames{}, expectedFrames{};
+      TrackListHolder audio;
+      std::vector<WaveClip *> clips;
+   };
+   std::map<const WaveTrack *, Capture> captures;
+   double mixStart{}, mixEnd{};
    TrackListHolder timeTrack;
    std::unique_ptr<MixRenderJob> job;
    std::vector<std::pair<TrackId, wxString>> originals;
@@ -793,10 +803,13 @@ void OperationsToolBar::StartMixRender(bool replaceSources, bool nullTest, bool 
    if (!allowCheckpoints)
       wxLogMessage("Mix and Render: Preview reuse disabled (time track %d, effects enabled %d, environment override %d)",
          int(time != nullptr), int(render->effectsEnabled), int(disabledByEnvironment));
-   double mixStart = std::numeric_limits<double>::infinity();
-   for (const auto *track : selected)
+   auto &mixStart = render->mixStart;
+   mixStart = std::numeric_limits<double>::infinity();
+   for (const auto *track : selected) {
+      render->mixEnd = std::max(render->mixEnd, track->GetEndTime());
       if (track->GetStartTime() != track->GetEndTime())
          mixStart = std::min(mixStart, track->GetStartTime());
+   }
 
    double nullGain = 1.0;
    if (nullTest && matchNullLevels) {
@@ -840,9 +853,21 @@ void OperationsToolBar::StartMixRender(bool replaceSources, bool nullTest, bool 
       if (allowCheckpoints && track->GetRate() != render->rate)
          wxLogMessage("Mix and Render: Preview miss for %s (track rate %.0f, render rate %.0f)",
             track->GetName(), track->GetRate(), render->rate);
-      auto checkpoint = allowCheckpoints && track->GetRate() == render->rate
-         ? TrackWaveformPreview::MakeRenderSource(*track, mixStart, processedStages) : nullptr;
+      const auto stages = allowCheckpoints && track->GetRate() == render->rate
+         ? GetEffectStages(*track).size() : 0;
+      auto checkpoint = stages && mixStart < render->mixEnd
+         ? TrackWaveformPreview::FindMixCheckpoint(*track, mixStart, render->mixEnd, processedStages)
+         : nullptr;
+      const bool reusedMix = static_cast<bool>(checkpoint);
+      if (!checkpoint && stages)
+         checkpoint = TrackWaveformPreview::MakeRenderSource(*track, mixStart, processedStages);
       auto snapshot = track->Duplicate();
+      const auto *copyTrack = *snapshot->Any<const WaveTrack>().begin();
+      if (!replaceSources && stages > processedStages && mixStart < track->GetEndTime()) {
+         Render::Capture capture{track->GetId(), TrackWaveformPreview::RenderCacheSignature(*track)};
+         capture.stages = stages;
+         render->captures.emplace(copyTrack, std::move(capture));
+      }
       if (nullTest) {
          auto *copy = *snapshot->Any<WaveTrack>().begin();
          copy->SetPan(0.0f);
@@ -855,14 +880,16 @@ void OperationsToolBar::StartMixRender(bool replaceSources, bool nullTest, bool 
             }
       }
       if (checkpoint) {
-         render->checkpoints.emplace(*snapshot->Any<const WaveTrack>().begin(),
+         render->checkpoints.emplace(copyTrack,
             std::make_pair(std::move(checkpoint), processedStages));
-         wxLogMessage("Mix and Render: reused Preview checkpoint for %s (%llu stages)",
+         wxLogMessage(reusedMix
+            ? wxT("Mix and Render: reused previous mix checkpoint for %s (%llu stages)")
+            : wxT("Mix and Render: reused Preview checkpoint for %s (%llu stages)"),
             track->GetName(), static_cast<unsigned long long>(processedStages));
       }
       render->sources->Append(std::move(*snapshot));
    }
-   wxLogMessage("Mix and Render: reused Preview checkpoints for %llu of %llu tracks",
+   wxLogMessage("Mix and Render: reused effect checkpoints for %llu of %llu tracks",
       static_cast<unsigned long long>(render->checkpoints.size()),
       static_cast<unsigned long long>(render->sourceCount));
 
@@ -895,13 +922,8 @@ void OperationsToolBar::StartNextRender()
    if (!warp && render.effectsEnabled &&
        !wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr)) {
       const auto inputs = render.sources->Any<const WaveTrack>();
-      double start = std::numeric_limits<double>::infinity();
-      double end = 0.0;
-      for (const auto *track : inputs) {
-         end = std::max(end, track->GetEndTime());
-         if (track->GetStartTime() != track->GetEndTime())
-            start = std::min(start, track->GetStartTime());
-      }
+      const auto start = render.mixStart;
+      const auto end = render.mixEnd;
       if (start < end) {
          for (const auto *track : inputs) {
             if (track->GetRate() != render.rate || track->GetStartTime() == track->GetEndTime())
@@ -929,9 +951,13 @@ void OperationsToolBar::StartNextRender()
                AdvanceRenderQueue();
                return;
             }
-            if (prepared)
+            if (prepared) {
+               const auto capture = render.captures.find(track);
+               if (capture != render.captures.end() && processedStages == capture->second.stages)
+                  capture->second.audio = prepared;
                render.checkpoints.insert_or_assign(track,
                   std::make_pair(std::move(prepared), processedStages));
+            }
          }
       }
    }
@@ -946,6 +972,48 @@ void OperationsToolBar::StartNextRender()
             return {};
          const auto &[audio, processedStages] = found->second;
          return {*audio->Any<const WaveTrack>().begin(), processedStages};
+      }, [&render, &factory](const WaveTrack &track) -> MixRenderJob::Observer {
+         const auto found = render.captures.find(&track);
+         if (found == render.captures.end() || found->second.audio)
+            return {};
+         auto &capture = found->second;
+         const auto checkpoint = render.checkpoints.find(&track);
+         const auto *input = checkpoint == render.checkpoints.end() ? &track
+            : *checkpoint->second.first->Any<const WaveTrack>().begin();
+         const auto origin = std::llround(render.mixStart * render.rate);
+         const auto end = std::llround(std::min(render.mixEnd, input->GetEndTime()) * render.rate);
+         if (end <= origin)
+            return {};
+         capture.expectedFrames = static_cast<size_t>(end - origin);
+         capture.audio = factory.Create(track.NChannels(), floatSample, render.rate);
+         auto *audio = *capture.audio->Any<WaveTrack>().begin();
+         capture.clips.resize(track.NChannels());
+         return [&capture, audio, origin, rate = render.rate](
+            const AudioGraph::Buffers &buffers, size_t count) {
+            const auto samples = buffers.Positions();
+            const bool silent = std::all_of(samples, samples + capture.clips.size(),
+               [count](const float *channel) {
+                  return std::all_of(channel, channel + count, [](float value) { return value == 0; });
+               });
+            if (silent) {
+               for (auto *&clip : capture.clips) {
+                  if (clip)
+                     clip->Flush();
+                  clip = nullptr;
+               }
+            }
+            else {
+               const double time = (origin + static_cast<double>(capture.frames)) / rate;
+               for (size_t channel = 0; channel < capture.clips.size(); ++channel) {
+                  auto *&clip = capture.clips[channel];
+                  if (!clip)
+                     clip = audio->GetChannel(channel)->GetTrack().CreateClip(time);
+                  constSamplePtr input[]{reinterpret_cast<constSamplePtr>(samples[channel])};
+                  clip->Append(input, floatSample, count, 1, floatSample);
+               }
+            }
+            capture.frames += count;
+         };
       });
    render.started = Clock::now();
    UpdateDisplay();
@@ -1077,6 +1145,20 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
       }
 
       auto result = render.job->Finish();
+      for (auto &entry : render.captures) {
+         auto &capture = entry.second;
+         if (!capture.audio || capture.frames != capture.expectedFrames)
+            continue;
+         auto *audio = *capture.audio->Any<WaveTrack>().begin();
+         if (!audio->GetNumClips())
+            continue;
+         auto *track = dynamic_cast<WaveTrack *>(tracks.FindById(capture.original));
+         if (!track)
+            continue;
+         audio->Flush();
+         TrackWaveformPreview::RememberMixCheckpoint(*track, capture.signature,
+            render.mixStart, render.mixEnd, std::move(capture.audio), capture.stages);
+      }
       auto &mix = static_cast<WaveTrack &>(**result->begin());
       mix.SetSelected(std::any_of(originals.begin(), originals.end(),
          [](const Track *track) { return track->GetSelected(); }));

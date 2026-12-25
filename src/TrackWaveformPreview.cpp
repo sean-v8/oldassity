@@ -80,6 +80,13 @@ struct PreviewCache : ClientData::Base, XMLTagHandler
    TrackId previewing;
    std::optional<TrackWaveformPreview::Progress> progress;
    std::map<TrackId, TrackStages> entries;
+   struct MixCheckpoint {
+      wxString signature;
+      double start{}, end{};
+      TrackListHolder audio;
+      size_t stages{};
+   };
+   std::map<TrackId, MixCheckpoint> mixCheckpoints;
    TrackWaveformPreview::Color color{TrackWaveformPreview::Color::Automatic};
 };
 
@@ -629,6 +636,7 @@ void TrackWaveformPreview::Clear(WaveTrack &track)
    if (!cache)
       return;
    RestorePreviews(*cache);
+   cache->mixCheckpoints.erase(track.GetId());
    if (cache->entries.erase(track.GetId()))
       TrackPanel::Get(*project).RefreshTrack(&track);
 }
@@ -1415,6 +1423,8 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
          Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0},
             toTime(span.start), toTime(span.end), static_cast<unsigned>(track.NChannels()),
             8192, false, rate, floatSample, true, nullptr, false};
+         if (!mixer.AllSourceEffectsInitialized())
+            return {};
          std::vector<WaveClip *> clips;
          size_t spanFrames{};
          while (const auto count = mixer.Process()) {
@@ -1470,6 +1480,51 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
    if (output)
       processedStages = preparedStages;
    return output;
+}
+
+wxString TrackWaveformPreview::RenderCacheSignature(const WaveTrack &track)
+{
+   return Signature(track);
+}
+
+std::shared_ptr<TrackList> TrackWaveformPreview::FindMixCheckpoint(
+   const WaveTrack &track, double start, double end, size_t &processedStages)
+{
+   const auto *cache = FindCache(track);
+   if (!cache)
+      return {};
+   const auto found = cache->mixCheckpoints.find(track.GetId());
+   if (found == cache->mixCheckpoints.end())
+      return {};
+   const auto &entry = found->second;
+   if (entry.start != start || entry.end != end || entry.signature != Signature(track))
+      return {};
+   auto copy = (*entry.audio->Any<const WaveTrack>().begin())->Duplicate();
+   auto *source = *copy->Any<WaveTrack>().begin();
+   source->SetGain(track.GetGain());
+   source->SetPan(track.GetPan());
+   source->SetStereoPan(track.GetStereoPan());
+   processedStages = entry.stages;
+   return copy;
+}
+
+void TrackWaveformPreview::RememberMixCheckpoint(WaveTrack &track, const wxString &signature,
+   double start, double end, std::shared_ptr<TrackList> audio, size_t processedStages)
+{
+   const auto [cache, project] = GetCache(track);
+   if (!cache || signature != Signature(track))
+      return;
+   auto &entries = cache->mixCheckpoints;
+   auto &tracks = TrackList::Get(*project);
+   for (auto it = entries.begin(); it != entries.end();) {
+      if (!tracks.FindById(it->first))
+         it = entries.erase(it);
+      else
+         ++it;
+   }
+   entries.insert_or_assign(track.GetId(),
+      PreviewCache::MixCheckpoint{signature, start, end, std::move(audio), processedStages});
+   wxLogMessage("Mix and Render: cached %zu stages for %s", processedStages, track.GetName());
 }
 
 std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(

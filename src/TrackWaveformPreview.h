@@ -61,6 +61,11 @@ struct TrackWaveformPreview
       const WaveTrack &track, WaveTrackFactory &factory, double start, double end,
       size_t &processedStages, const std::function<bool(size_t, size_t)> &progress,
       const WaveTrack *checkpoint = nullptr, size_t checkpointStages = 0);
+   static wxString RenderCacheSignature(const WaveTrack &track);
+   static std::shared_ptr<TrackList> FindMixCheckpoint(const WaveTrack &track,
+      double start, double end, size_t &processedStages);
+   static void RememberMixCheckpoint(WaveTrack &track, const wxString &signature,
+      double start, double end, std::shared_ptr<TrackList> audio, size_t processedStages);
    static void InsertedBypassedStage(WaveTrack &track, size_t row);
 
    bool IsStale(const WaveTrack &track) const;
