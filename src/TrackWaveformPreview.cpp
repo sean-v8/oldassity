@@ -273,6 +273,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
       if (!entry.stages || !remainingMixClips || entry.signature.empty() ||
           !std::isfinite(entry.start) || !std::isfinite(entry.end) || entry.end <= entry.start ||
           channels < 1 || channels > 2 || !std::isfinite(rate) || rate <= 0) {
+         wxLogMessage("Preview restore: mix checkpoint %zu has invalid metadata", readingTrack + 1);
          restoredMix.erase(readingTrack);
          return false;
       }
@@ -284,7 +285,8 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
       if (found == restoredMix.end() || found->second.signature.empty())
          return false;
       auto &entry = found->second;
-      const auto reject = [&] {
+      const auto reject = [&](const wxChar *reason) {
+         wxLogMessage("Preview restore: mix checkpoint %zu rejected (%s)", readingTrack + 1, reason);
          entry.signature.clear();
          readingMixClip = nullptr;
          return false;
@@ -298,7 +300,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
              !std::isfinite(start) || !readingMixSamples ||
              start < entry.start - 0.5 / audio->GetRate() ||
              start + readingMixSamples / audio->GetRate() > entry.end + 0.5 / audio->GetRate())
-            return reject();
+            return reject(wxT("invalid clip bounds or sample count"));
          readingMixClip = audio->GetChannel(channel)->GetTrack().CreateClip(start);
          --remainingMixClips;
          return true;
@@ -306,20 +308,20 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
       const auto id = Attribute<long long>(attrs, "blockid");
       if (!readingMixClip || !id ||
           id < -static_cast<long long>(readingMixClip->GetSequence(0)->GetMaxBlockSize()))
-         return reject();
+         return reject(wxT("invalid sample block reference"));
       try {
          const AttributesList blockAttrs{{"blockid", XMLAttributeValueView{id}}};
          auto block = WaveTrackFactory::Get(project).GetSampleBlockFactory()
             ->CreateFromXML(floatSample, blockAttrs);
          if (!block || block->GetSampleCount() > readingMixSamples)
-            return reject();
+            return reject(wxT("sample block missing or longer than clip"));
          readingMixSamples -= block->GetSampleCount();
          block->CloseLock();
          readingMixClip->AppendSharedBlock(block);
          return true;
       }
       catch (const AudacityException &) {
-         return reject();
+         return reject(wxT("could not load or append sample block"));
       }
    }
 
@@ -434,14 +436,25 @@ void PreviewCache::HandleXMLEndTag(const std::string_view &tag)
          return;
       auto &entry = found->second;
       if (tag == "mixclip") {
-         if (!readingMixClip || readingMixSamples)
+         if (!readingMixClip || readingMixSamples) {
+            if (!entry.signature.empty())
+               wxLogMessage("Preview restore: mix checkpoint %zu has an incomplete clip (%zu samples missing)",
+                  readingTrack + 1, readingMixSamples);
             entry.signature.clear();
+         }
          readingMixClip = nullptr;
       }
-      else if (remainingMixClips || entry.signature.empty())
+      else if (remainingMixClips || entry.signature.empty()) {
+         if (!entry.signature.empty())
+            wxLogMessage("Preview restore: mix checkpoint %zu is missing %zu clips",
+               readingTrack + 1, remainingMixClips);
          restoredMix.erase(found);
-      else
+      }
+      else {
          (*entry.audio->Any<WaveTrack>().begin())->Flush();
+         wxLogMessage("Preview restore: loaded mix checkpoint blocks for track %zu",
+            readingTrack + 1);
+      }
       return;
    }
    if (tag != "previewstage")
@@ -495,9 +508,15 @@ void RestorePreviews(PreviewCache &cache)
       if (mix != cache.restoredMix.end()) {
          auto &entry = mix->second;
          const auto *audio = *entry.audio->Any<const WaveTrack>().begin();
-         if (!entry.signature.empty() && entry.signature == Signature(*track, {}, true) &&
-             entry.stages == GetEffectStages(*track).size() &&
-             audio->GetRate() == track->GetRate() && audio->NChannels() == track->NChannels()) {
+         const auto *reason = audio->GetRate() != track->GetRate() ||
+               audio->NChannels() != track->NChannels() ? wxT("rate or channel count changed")
+            : entry.stages != GetEffectStages(*track).size() ? wxT("effect stage count changed")
+            : entry.signature != Signature(*track, {}, true) ? wxT("source or effect signature changed")
+            : nullptr;
+         if (reason)
+            wxLogMessage("Preview restore: rejected mix checkpoint for %s (%s)",
+               track->GetName(), reason);
+         else {
             entry.signature = Signature(*track);
             cache.mixCheckpoints.try_emplace(track->GetId(), std::move(entry));
             wxLogMessage("Preview restore: restored mix checkpoint for %s", track->GetName());
@@ -608,6 +627,8 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
                }
             }
             writer.EndTag("mixcheckpoint");
+            wxLogMessage("Preview cache: saved mix checkpoint for %s (%zu clips, %zu stages)",
+               track->GetName(), clips, entry.stages);
          }
          for (size_t stage = 0; stages && stage < stages->outputs.size(); ++stage) {
             const auto &output = stages->outputs[stage];
@@ -1720,8 +1741,15 @@ std::shared_ptr<TrackList> TrackWaveformPreview::FindMixCheckpoint(
    if (found == cache->mixCheckpoints.end())
       return {};
    const auto &entry = found->second;
-   if (entry.start != start || entry.end != end || entry.signature != Signature(track))
+   if (entry.start != start || entry.end != end) {
+      wxLogMessage("Preview cache: %s mix range changed (cached %.9f–%.9f s, requested %.9f–%.9f s)",
+         track.GetName(), entry.start, entry.end, start, end);
       return {};
+   }
+   if (entry.signature != Signature(track)) {
+      wxLogMessage("Preview cache: %s mix checkpoint is stale", track.GetName());
+      return {};
+   }
    auto copy = (*entry.audio->Any<const WaveTrack>().begin())->Duplicate();
    auto *source = *copy->Any<WaveTrack>().begin();
    source->SetGain(track.GetGain());
