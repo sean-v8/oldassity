@@ -127,7 +127,22 @@ ExportTask ExportTaskBuilder::Build(AudacityProject& project)
             else
                ::wxRemoveFile(actualFilename.GetFullPath());
          } );
-         result = processor->Process(delegate);
+         class FileProgress final : public ExportProcessorDelegate
+         {
+         public:
+            explicit FileProgress(ExportProcessorDelegate &delegate) : mDelegate{delegate} {}
+            bool IsCancelled() const override { return mDelegate.IsCancelled(); }
+            bool IsStopped() const override { return mDelegate.IsStopped(); }
+            void SetStatusString(const TranslatableString &) override {}
+            void OnProgress(double progress) override { mDelegate.OnProgress(progress); }
+
+         private:
+            ExportProcessorDelegate &mDelegate;
+         };
+
+         delegate.SetStatusString(XO("Exporting %s").Format(targetFilename.GetFullName()));
+         FileProgress fileProgress{delegate};
+         result = processor->Process(fileProgress);
          return result;
       });
 }
