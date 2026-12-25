@@ -58,6 +58,8 @@ struct TrackStages
    std::vector<TrackWaveformPreview> outputs;
    std::vector<size_t> rows;
    std::vector<TrackListHolder> audio;
+   wxString inputWithoutEnvelopes;
+   std::vector<wxString> envelopes;
    size_t requestedResolution{};
    size_t selected{}; // Zero displays the ordinary waveform.
 };
@@ -86,7 +88,7 @@ const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
 };
 
 wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
-   bool persistent = false, bool effectsOnly = false)
+   bool persistent = false, bool effectsOnly = false, bool includeEnvelopes = true)
 {
    XMLStringWriter writer;
    writer.StartTag("preview");
@@ -128,7 +130,8 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
                writer.EndTag("block");
             }
          }
-         clip->GetEnvelope()->WriteXML(writer);
+         if (includeEnvelopes)
+            clip->GetEnvelope()->WriteXML(writer);
          writer.EndTag("clip");
       }
    writer.EndTag("preview");
@@ -993,6 +996,56 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          effects[index].settings));
    const auto spans = PreviewSpans(*source, effects, limit, timelineFrames, result.start, true, rules);
    const bool skipGaps = spans.size() > 1;
+   std::vector<bool> reuseSpan(spans.size());
+   std::vector<TrackListHolder> reusableAudio;
+   // Each sparse span already starts a fresh mixer. Reuse complete spans
+   // only when input geometry, source audio and effect settings still match.
+   bool hasVirtualStage = false;
+   for (size_t index = 0; index < limit; ++index)
+      hasVirtualStage |= virtualStage(index);
+   if (skipGaps && firstStage == 0 && totalPasses == 1 && !hasVirtualStage) {
+      stages.inputWithoutEnvelopes = Signature(track, throughRow, false, false, false);
+      const auto *previous = FindStages(track);
+      const bool compatible = previous && previous->rows == stages.rows &&
+         previous->requestedResolution == resolution &&
+         previous->inputWithoutEnvelopes == stages.inputWithoutEnvelopes &&
+         previous->audio.size() == limit &&
+         std::all_of(previous->audio.begin(), previous->audio.end(),
+            [](const auto &audio) { return static_cast<bool>(audio); });
+      std::vector<bool> affected(spans.size());
+      const auto origin = std::llround(result.start * result.rate);
+      for (const auto channel : source->Channels()) {
+         for (const auto &clip : channel->GetTrack().GetClips()) {
+            XMLStringWriter writer;
+            clip->GetEnvelope()->WriteXML(writer);
+            const auto index = stages.envelopes.size();
+            stages.envelopes.emplace_back(writer);
+            if (!compatible || index >= previous->envelopes.size() ||
+                stages.envelopes.back() == previous->envelopes[index])
+               continue;
+            const auto start = std::llround(clip->GetPlayStartTime() * result.rate) - origin;
+            const auto end = std::llround(clip->GetPlayEndTime() * result.rate) - origin;
+            for (size_t span = 0; span < spans.size(); ++span)
+               if (start < static_cast<long long>(spans[span].end) &&
+                   end > static_cast<long long>(spans[span].start))
+                  affected[span] = true;
+         }
+      }
+      if (compatible && previous->envelopes.size() == stages.envelopes.size() &&
+          std::any_of(affected.begin(), affected.end(), [](bool value) { return value; })) {
+         size_t reused{};
+         for (size_t span = 0; span < spans.size(); ++span) {
+            reuseSpan[span] = !affected[span] && spans[span].start < spans[span].end;
+            if (reuseSpan[span])
+               ++reused;
+         }
+         if (reused) {
+            reusableAudio = previous->audio;
+            wxLogMessage("Preview: %s reusing %zu unchanged spans after envelope edit",
+               track.GetName(), reused);
+         }
+      }
+   }
    size_t workFrames = expected;
    if (skipGaps) {
       workFrames = 0;
@@ -1029,16 +1082,14 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          std::vector<size_t> pendingSilence(boundary - begin);
          constexpr double meterSettleSeconds = 2.0;
          auto &factory = *WaveTrackFactory::Get(*project).GetSampleBlockFactory();
-         const auto observe = [&](size_t stage, const AudioGraph::Buffers &buffers,
-                                        size_t count) {
-            stage += sourceStage;
+         const auto observe = [&](size_t stage, const auto &samplesForChannel, size_t count) {
             if (stage < begin)
                return;
             auto *rendered = *stages.audio[stage]->Any<WaveTrack>().begin();
             auto &pending = pendingSilence[stage - begin];
             bool silent = true;
             for (size_t channel = 0; channel < result.channels.size() && silent; ++channel) {
-               const auto *samples = buffers.Positions()[channel];
+               const auto *samples = samplesForChannel(channel);
                silent = std::all_of(samples, samples + count, [](float sample) { return sample == 0; });
             }
             const auto fastMeter = silent && pending >= meterSettleSeconds * result.rate;
@@ -1051,7 +1102,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
                }
                for (size_t channel = 0; channel < result.channels.size(); ++channel)
                   rendered->GetChannel(channel)->Append(
-                     reinterpret_cast<constSamplePtr>(buffers.Positions()[channel]), floatSample, count);
+                     reinterpret_cast<constSamplePtr>(samplesForChannel(channel)), floatSample, count);
             }
             auto &output = stages.outputs[stage];
             auto &meter = *meters[stage - begin];
@@ -1065,7 +1116,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
                   auto &buckets = output.channels[channel].front();
                   if ((output.frames + frame) % output.resolution == 0)
                      buckets.emplace_back();
-                  const auto value = buffers.Positions()[channel][frame];
+                  const auto value = samplesForChannel(channel)[frame];
                   Include(buckets.back(), {value, value, double(value) * value, 1});
                   output.fullPeak = std::max(output.fullPeak, std::abs(value));
                   meter.ProcessSampleFromChannel(value, channel);
@@ -1075,7 +1126,25 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
             output.frames += count;
          };
          size_t frames{}, worked{};
-         for (const auto span : spans) {
+         const auto advance = [&](size_t count) {
+            frames += count;
+            worked += count;
+            const auto completed = pass * workFrames + std::min(worked, workFrames);
+            const auto total = totalPasses * workFrames;
+            activity.fraction = total ? static_cast<double>(completed) / total : 0.0;
+            const auto elapsed = std::chrono::duration<double>(
+               std::chrono::steady_clock::now() - started).count();
+            if (elapsed >= 1.0 && activity.fraction > 0.0)
+               activity.etaSeconds = static_cast<int>(std::min(86400.0,
+                  elapsed * (1.0 - activity.fraction) / activity.fraction));
+            if (progress->Poll(completed, total) != BasicUI::ProgressResult::Success)
+               return false;
+            if (onUpdate)
+               onUpdate();
+            return true;
+         };
+         for (size_t spanIndex = 0; spanIndex < spans.size(); ++spanIndex) {
+            const auto span = spans[spanIndex];
             const auto gap = span.start > frames ? span.start - frames : 0;
             if (gap) {
                for (auto index = begin; index < boundary; ++index) {
@@ -1089,30 +1158,41 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
                return (std::llround(result.start * result.rate) + static_cast<double>(frame)) /
                   result.rate;
             };
+            if (reuseSpan[spanIndex]) {
+               constexpr size_t block = 8192;
+               std::vector<std::vector<float>> samples(result.channels.size(),
+                  std::vector<float>(block));
+               while (frames < span.end) {
+                  const auto count = std::min(block, span.end - frames);
+                  for (auto index = begin; index < boundary; ++index) {
+                     const auto *audio = *reusableAudio[index]->Any<const WaveTrack>().begin();
+                     const auto start = audio->TimeToLongSamples(toTime(frames));
+                     for (size_t channel = 0; channel < samples.size(); ++channel)
+                        if (!audio->GetChannel(channel)->GetFloats(samples[channel].data(), start, count))
+                           return false;
+                     observe(index, [&](size_t channel) { return samples[channel].data(); }, count);
+                  }
+                  if (!advance(count))
+                     return false;
+               }
+               continue;
+            }
             Mixer::Inputs inputs;
             inputs.emplace_back(StretchingSequence::Create(*input, input->GetClipInterfaces()),
                Mixer::Stages(effects.begin() + sourceStage, effects.begin() + boundary));
-            inputs.back().observeStage = observe;
+            inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
+                                            size_t count) {
+               observe(sourceStage + stage, [&](size_t channel) {
+                  return buffers.Positions()[channel];
+               }, count);
+            };
             Mixer mixer{std::move(inputs), true, Mixer::WarpOptions{0.0, 0.0},
                skipGaps ? toTime(span.start) : result.start, skipGaps ? toTime(span.end) : result.end,
                static_cast<unsigned>(result.channels.size()), 8192, false,
                result.rate, floatSample, true, nullptr, false};
-            while (const auto count = mixer.Process()) {
-               frames += count;
-               worked += count;
-               const auto completed = pass * workFrames + std::min(worked, workFrames);
-               const auto total = totalPasses * workFrames;
-               activity.fraction = total ? static_cast<double>(completed) / total : 0.0;
-               const auto elapsed = std::chrono::duration<double>(
-                  std::chrono::steady_clock::now() - started).count();
-               if (elapsed >= 1.0 && activity.fraction > 0.0)
-                  activity.etaSeconds = static_cast<int>(std::min(86400.0,
-                     elapsed * (1.0 - activity.fraction) / activity.fraction));
-               if (progress->Poll(completed, total) != BasicUI::ProgressResult::Success)
+            while (const auto count = mixer.Process())
+               if (!advance(count))
                   return false;
-               if (onUpdate)
-                  onUpdate();
-            }
             if (skipGaps && frames != span.end)
                return false;
          }
