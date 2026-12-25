@@ -1004,7 +1004,7 @@ void WaveformView::DoDraw(TrackPanelDrawingContext &context, size_t channel,
 
    const auto &leader = *static_cast<const WaveTrack *>(pLeader);
    const auto *preview = TrackWaveformPreview::Find(leader);
-   if (preview && preview->sourceInverted && preview->IsStale(leader))
+   if (preview && preview->IsStale(leader))
       preview = nullptr;
 
    for (const auto pInterval :
