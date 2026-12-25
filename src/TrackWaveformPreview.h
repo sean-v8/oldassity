@@ -59,7 +59,8 @@ struct TrackWaveformPreview
       const WaveTrack &track, double mixStart, size_t &processedStages);
    static std::shared_ptr<TrackList> RenderSparseExportSource(
       const WaveTrack &track, WaveTrackFactory &factory, double start, double end,
-      size_t &processedStages, const std::function<bool(size_t, size_t)> &progress);
+      size_t &processedStages, const std::function<bool(size_t, size_t)> &progress,
+      const WaveTrack *checkpoint = nullptr, size_t checkpointStages = 0);
    static void InsertedBypassedStage(WaveTrack &track, size_t row);
 
    bool IsStale(const WaveTrack &track) const;

@@ -759,7 +759,7 @@ SilenceRule EffectSilenceRule(const RealtimeEffectState &state, const EffectSett
 
 std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stages &effects,
    size_t limit, size_t frames, double startTime, bool fillTrailingSilence = true,
-   const std::vector<SilenceRule> &rules = {})
+   const std::vector<SilenceRule> &rules = {}, bool scanSilentBlocks = false)
 {
    const auto rate = track.GetRate();
    double settledSeconds = 10.0;
@@ -809,8 +809,27 @@ std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stage
       for (const auto &clip : channel->GetTrack().GetClips()) {
          const auto first = toFrame(clip->GetPlayStartTime());
          const auto last = toFrame(clip->GetPlayEndTime());
-         if (first < last)
+         if (first >= last)
+            continue;
+         const auto *sequence = clip->GetSequence(0);
+         if (!scanSilentBlocks || clip->GetStretchRatio() != 1.0 ||
+             clip->GetRate() != rate || sequence->GetAppendBufferLen()) {
             clips.push_back({first, last});
+            continue;
+         }
+         // Preview PCM uses SQLite silent sample blocks for exact zeros.
+         // Preserve ordinary blocks, including any residual effect tails.
+         for (const auto &block : sequence->GetBlockArray()) {
+            if (block.sb->GetBlockID() <= 0)
+               continue;
+            const auto offset = clip->GetSequenceStartTime() +
+               block.start.as_double() / rate;
+            const auto blockFirst = std::max(first, toFrame(offset));
+            const auto blockLast = std::min(last,
+               toFrame(offset + static_cast<double>(block.sb->GetSampleCount()) / rate));
+            if (blockFirst < blockLast)
+               clips.push_back({blockFirst, blockLast});
+         }
       }
    std::sort(clips.begin(), clips.end(),
       [](const auto &a, const auto &b) { return a.start < b.start; });
@@ -1292,7 +1311,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
 
 std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
    const WaveTrack &track, WaveTrackFactory &factory, double start, double end,
-   size_t &processedStages, const std::function<bool(size_t, size_t)> &progress)
+   size_t &processedStages, const std::function<bool(size_t, size_t)> &progress,
+   const WaveTrack *checkpoint, size_t checkpointStages)
 {
    processedStages = 0;
    const auto rate = track.GetRate();
@@ -1310,6 +1330,10 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       std::llround(start * rate));
    std::vector<size_t> rows;
    const auto effects = GetEffectStages(track, &rows);
+   if (checkpointStages >= effects.size())
+      return {};
+   const auto &initialSource = checkpoint ? *checkpoint : track;
+   auto preparedStages = checkpointStages;
    const auto &chain = RealtimeEffectList::Get(track);
    struct Pass {
       Mixer::Stages stages;
@@ -1317,10 +1341,11 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       bool sparse{};
    };
    std::vector<Pass> passes;
-   for (size_t index = 0; index < effects.size(); ++index) {
+   for (size_t index = checkpointStages; index < effects.size(); ++index) {
       const auto state = chain.GetStateAt(rows[index]);
       const auto rule = EffectSilenceRule(*state, effects[index].settings);
-      const auto spans = PreviewSpans(track, {effects[index]}, 1, frames, start, false, {rule});
+      const auto spans = PreviewSpans(initialSource, {effects[index]}, 1, frames, start, false,
+         {rule}, checkpoint != nullptr);
       size_t work{};
       for (const auto &span : spans)
          work += span.end - span.start;
@@ -1341,13 +1366,13 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       passes.pop_back();
 
    TrackListHolder output;
-   const auto *source = &track;
+   const auto *source = &initialSource;
    const auto toTime = [rate, origin = std::llround(start * rate)](size_t frame) {
       return (origin + static_cast<double>(frame)) / rate;
    };
    for (const auto &pass : passes) {
       const auto spans = pass.sparse
-         ? PreviewSpans(*source, pass.stages, pass.stages.size(), frames, start, false, pass.rules)
+         ? PreviewSpans(*source, pass.stages, pass.stages.size(), frames, start, false, pass.rules, source == checkpoint)
          : std::vector<PreviewSpan>{{0, frames}};
       size_t work{};
       for (const auto &span : spans)
@@ -1412,7 +1437,6 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
          if (spanFrames != span.end - span.start) {
             wxLogMessage("Sparse render: %s preparation discarded: span produced %zu of %zu frames",
                track.GetName(), spanFrames, span.end - span.start);
-            processedStages = 0;
             return {};
          }
          for (auto *clip : clips)
@@ -1422,20 +1446,21 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
       if (!rendered->GetNumClips()) {
          wxLogMessage("Sparse render: %s preparation discarded: pass produced no nonzero blocks",
             track.GetName());
-         processedStages = 0;
          return {};
       }
       wxLogMessage("Sparse render: %s stages %zu-%zu prepared, skipped %.2f s of timeline in %.2f s",
-         track.GetName(), processedStages + 1, processedStages + pass.stages.size(),
+         track.GetName(), preparedStages + 1, preparedStages + pass.stages.size(),
          (frames - work) / rate,
          std::chrono::duration<double>(std::chrono::steady_clock::now() - passStart).count());
       rendered->SetGain(track.GetGain());
       rendered->SetPan(track.GetPan());
       rendered->SetStereoPan(track.GetStereoPan());
-      processedStages += pass.stages.size();
+      preparedStages += pass.stages.size();
       source = rendered;
       output = std::move(next);
    }
+   if (output)
+      processedStages = preparedStages;
    return output;
 }
 
@@ -1490,9 +1515,9 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
    std::optional<size_t> index;
    if (count == rows.size())
       index = findStage(rows.back());
-   else {
-      // A prefix checkpoint supplies the safe stages' PCM. The remaining
-      // effects still process the mix's leading silence in the usual graph.
+   if (count < rows.size() || !index) {
+      // Find the last available physical checkpoint even when the edit
+      // added a new effect after a previously complete Preview.
       for (; count > 0; --count) {
          index = findStage(rows[count - 1]);
          if (index && stages->audio[*index])
