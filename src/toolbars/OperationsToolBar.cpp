@@ -56,7 +56,8 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-constexpr auto renderBudget = std::chrono::milliseconds{12};
+constexpr auto activeRenderBudget = std::chrono::milliseconds{12};
+constexpr auto idleRenderBudget = std::chrono::milliseconds{32};
 constexpr int nextSliceMs = 1;
 constexpr int blockedPollMs = 100;
 constexpr int progressRange = 10000;
@@ -126,6 +127,7 @@ struct OperationsToolBar::Render {
    int waveColor{};
    int progress{};
    Clock::duration processingTime{};
+   Clock::duration mixerSliceTime{};
    Clock::time_point previousSliceEnd{};
    Clock::time_point lastDisplay{};
    Clock::time_point started{};
@@ -1074,19 +1076,24 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
       }
       if (!render.complete) {
          const auto start = Clock::now();
-         const auto deadline = start + renderBudget;
+         const auto deadline = start + (ProjectAudioIO::Get(mProject).IsAudioActive()
+            ? activeRenderBudget : idleRenderBudget);
          do {
             render.complete = !render.job->ProcessNext(samplesPerStep);
          } while (!render.complete && Clock::now() < deadline);
 
          const auto now = Clock::now();
+         render.mixerSliceTime += now - start;
          const auto previousEnd = render.previousSliceEnd;
          render.processingTime += now - (previousEnd == Clock::time_point{} ? start : previousEnd);
          render.previousSliceEnd = now;
          if (render.complete) {
             render.finished = now;
-            wxLogMessage("Mix and Render: audio processing finished in %.2f seconds",
-               std::chrono::duration<double>(now - render.started).count());
+            const auto elapsed = now - render.started;
+            wxLogMessage("Mix and Render: audio processing finished in %.2f seconds (%.2f s in mixer slices, %.2f s between slices)",
+               std::chrono::duration<double>(elapsed).count(),
+               std::chrono::duration<double>(render.mixerSliceTime).count(),
+               std::chrono::duration<double>(elapsed - render.mixerSliceTime).count());
          }
          const auto duration = render.job->Duration();
          const auto fraction = duration > 0.0
