@@ -87,6 +87,10 @@ struct PreviewCache : ClientData::Base, XMLTagHandler
       size_t stages{};
    };
    std::map<TrackId, MixCheckpoint> mixCheckpoints;
+   std::map<size_t, MixCheckpoint> restoredMix;
+   WaveClip *readingMixClip{};
+   size_t readingMixSamples{};
+   size_t remainingMixClips{};
    TrackWaveformPreview::Color color{TrackWaveformPreview::Color::Automatic};
 };
 
@@ -239,6 +243,8 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
 {
    if (tag == cacheTag) {
       restored.clear();
+      restoredMix.clear();
+      readingMixClip = nullptr;
       readValid = Attribute<int>(attrs, "version") == 1 &&
          Attribute<int>(attrs, "byteorder") == wxBYTE_ORDER;
       return true;
@@ -248,9 +254,73 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
    if (tag == "previewtrack") {
       readingTrack = Attribute<unsigned long long>(attrs, "index");
       restored[readingTrack] = {};
+      restoredMix.erase(readingTrack);
       restored[readingTrack].requestedResolution =
          Attribute<unsigned long long>(attrs, "requested");
       return true;
+   }
+
+   if (tag == "mixcheckpoint") {
+      readingMixClip = nullptr;
+      remainingMixClips = Attribute<unsigned long long>(attrs, "clips");
+      auto &entry = restoredMix[readingTrack];
+      entry.start = Attribute<double>(attrs, "start");
+      entry.end = Attribute<double>(attrs, "end");
+      entry.stages = Attribute<unsigned long long>(attrs, "stages");
+      entry.signature = TextAttribute(attrs, "signature");
+      const auto channels = Attribute<unsigned>(attrs, "channels");
+      const auto rate = Attribute<double>(attrs, "rate");
+      if (!entry.stages || !remainingMixClips || entry.signature.empty() ||
+          !std::isfinite(entry.start) || !std::isfinite(entry.end) || entry.end <= entry.start ||
+          channels < 1 || channels > 2 || !std::isfinite(rate) || rate <= 0) {
+         restoredMix.erase(readingTrack);
+         return false;
+      }
+      entry.audio = WaveTrackFactory::Get(project).Create(channels, floatSample, rate);
+      return true;
+   }
+   if (tag == "mixclip" || tag == "mixblock") {
+      const auto found = restoredMix.find(readingTrack);
+      if (found == restoredMix.end() || found->second.signature.empty())
+         return false;
+      auto &entry = found->second;
+      const auto reject = [&] {
+         entry.signature.clear();
+         readingMixClip = nullptr;
+         return false;
+      };
+      auto *audio = *entry.audio->Any<WaveTrack>().begin();
+      if (tag == "mixclip") {
+         const auto start = Attribute<double>(attrs, "start");
+         const auto channel = Attribute<unsigned>(attrs, "channel");
+         readingMixSamples = Attribute<unsigned long long>(attrs, "samples");
+         if (readingMixClip || !remainingMixClips || channel >= audio->NChannels() ||
+             !std::isfinite(start) || !readingMixSamples ||
+             start < entry.start - 0.5 / audio->GetRate() ||
+             start + readingMixSamples / audio->GetRate() > entry.end + 0.5 / audio->GetRate())
+            return reject();
+         readingMixClip = audio->GetChannel(channel)->GetTrack().CreateClip(start);
+         --remainingMixClips;
+         return true;
+      }
+      const auto id = Attribute<long long>(attrs, "blockid");
+      if (!readingMixClip || !id ||
+          id < -static_cast<long long>(readingMixClip->GetSequence(0)->GetMaxBlockSize()))
+         return reject();
+      try {
+         const AttributesList blockAttrs{{"blockid", XMLAttributeValueView{id}}};
+         auto block = WaveTrackFactory::Get(project).GetSampleBlockFactory()
+            ->CreateFromXML(floatSample, blockAttrs);
+         if (!block || block->GetSampleCount() > readingMixSamples)
+            return reject();
+         readingMixSamples -= block->GetSampleCount();
+         block->CloseLock();
+         readingMixClip->AppendSharedBlock(block);
+         return true;
+      }
+      catch (const AudacityException &) {
+         return reject();
+      }
    }
 
    const auto track = restored.find(readingTrack);
@@ -350,12 +420,31 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
 XMLTagHandler *PreviewCache::HandleXMLChild(const std::string_view &tag)
 {
    return readValid && (tag == "previewtrack" || tag == "previewstage" ||
-      tag == "previewpeaks" || tag == "previewblock") ? this : nullptr;
+      tag == "previewpeaks" || tag == "previewblock" ||
+      tag == "mixcheckpoint" || tag == "mixclip" || tag == "mixblock") ? this : nullptr;
 }
 
 void PreviewCache::HandleXMLEndTag(const std::string_view &tag)
 {
-   if (tag != "previewstage" || !readValid)
+   if (!readValid)
+      return;
+   if (tag == "mixclip" || tag == "mixcheckpoint") {
+      const auto found = restoredMix.find(readingTrack);
+      if (found == restoredMix.end())
+         return;
+      auto &entry = found->second;
+      if (tag == "mixclip") {
+         if (!readingMixClip || readingMixSamples)
+            entry.signature.clear();
+         readingMixClip = nullptr;
+      }
+      else if (remainingMixClips || entry.signature.empty())
+         restoredMix.erase(found);
+      else
+         (*entry.audio->Any<WaveTrack>().begin())->Flush();
+      return;
+   }
+   if (tag != "previewstage")
       return;
    const auto track = restored.find(readingTrack);
    if (track == restored.end() || track->second.outputs.empty())
@@ -398,10 +487,22 @@ const PreviewCache *FindCache(const WaveTrack &track)
 
 void RestorePreviews(PreviewCache &cache)
 {
-   if (cache.restored.empty())
+   if (cache.restored.empty() && cache.restoredMix.empty())
       return;
    size_t index{};
    for (auto *track : TrackList::Get(cache.project).Any<WaveTrack>()) {
+      const auto mix = cache.restoredMix.find(index);
+      if (mix != cache.restoredMix.end()) {
+         auto &entry = mix->second;
+         const auto *audio = *entry.audio->Any<const WaveTrack>().begin();
+         if (!entry.signature.empty() && entry.signature == Signature(*track, {}, true) &&
+             entry.stages == GetEffectStages(*track).size() &&
+             audio->GetRate() == track->GetRate() && audio->NChannels() == track->NChannels()) {
+            entry.signature = Signature(*track);
+            cache.mixCheckpoints.try_emplace(track->GetId(), std::move(entry));
+            wxLogMessage("Preview restore: restored mix checkpoint for %s", track->GetName());
+         }
+      }
       const auto found = cache.restored.find(index++);
       if (found == cache.restored.end())
          continue;
@@ -432,6 +533,7 @@ void RestorePreviews(PreviewCache &cache)
       cache.entries.try_emplace(track->GetId(), std::move(stages));
    }
    cache.restored.clear();
+   cache.restoredMix.clear();
 }
 
 const TrackStages *FindStages(const WaveTrack &track)
@@ -467,21 +569,54 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
       size_t index{};
       for (const auto *track : TrackList::Get(project).Any<const WaveTrack>()) {
          const auto found = cache->entries.find(track->GetId());
+         const auto mix = cache->mixCheckpoints.find(track->GetId());
+         const auto persistent = mix != cache->mixCheckpoints.end() &&
+             mix->second.signature == Signature(*track) ? Signature(*track, {}, true) : wxString{};
          ++index;
-         if (found == cache->entries.end())
+         if (found == cache->entries.end() && persistent.empty())
             continue;
-         const auto &stages = found->second;
+         const auto *stages = found == cache->entries.end() ? nullptr : &found->second;
          writer.StartTag("previewtrack");
          writer.WriteAttr("index", index - 1);
-         writer.WriteAttr("requested", stages.requestedResolution);
-         for (size_t stage = 0; stage < stages.outputs.size(); ++stage) {
-            const auto &output = stages.outputs[stage];
+         writer.WriteAttr("requested", stages ? stages->requestedResolution : size_t{});
+         if (!persistent.empty()) {
+            const auto &entry = mix->second;
+            const auto *audio = *entry.audio->Any<const WaveTrack>().begin();
+            size_t clips{};
+            for (const auto channel : audio->Channels())
+               clips += channel->GetTrack().GetClips().size();
+            writer.StartTag("mixcheckpoint");
+            writer.WriteAttr("signature", persistent);
+            writer.WriteAttr("start", entry.start, 17);
+            writer.WriteAttr("end", entry.end, 17);
+            writer.WriteAttr("stages", entry.stages);
+            writer.WriteAttr("channels", audio->NChannels());
+            writer.WriteAttr("rate", audio->GetRate(), 17);
+            writer.WriteAttr("clips", clips);
+            for (size_t channel = 0; channel < audio->NChannels(); ++channel) {
+               for (const auto &clip : audio->GetChannel(channel)->GetTrack().GetClips()) {
+                  writer.StartTag("mixclip");
+                  writer.WriteAttr("channel", channel);
+                  writer.WriteAttr("start", clip->GetPlayStartTime(), 17);
+                  writer.WriteAttr("samples", clip->GetVisibleSampleCount().as_long_long());
+                  for (const auto &block : clip->GetSequence(0)->GetBlockArray()) {
+                     writer.StartTag("mixblock");
+                     writer.WriteAttr("blockid", block.sb->GetBlockID());
+                     writer.EndTag("mixblock");
+                  }
+                  writer.EndTag("mixclip");
+               }
+            }
+            writer.EndTag("mixcheckpoint");
+         }
+         for (size_t stage = 0; stages && stage < stages->outputs.size(); ++stage) {
+            const auto &output = stages->outputs[stage];
             if (output.sourceInverted || output.IsStale(*track))
                break;
             const auto signature = Signature(*track, output.row, true);
             if (signature.empty())
                break;
-            const auto audio = stage < stages.audio.size() ? stages.audio[stage] : nullptr;
+            const auto audio = stage < stages->audio.size() ? stages->audio[stage] : nullptr;
             const auto &fine = output.channels.front().front();
             const auto stride = std::max<size_t>(1, (fine.size() + savedBuckets - 1) / savedBuckets);
             writer.StartTag("previewstage");
@@ -648,6 +783,10 @@ bool TrackWaveformPreview::HasAudioCache(AudacityProject &project)
       return false;
    RestorePreviews(*cache);
    for (const auto *track : TrackList::Get(project).Any<WaveTrack>()) {
+      const auto mix = cache->mixCheckpoints.find(track->GetId());
+      if (mix != cache->mixCheckpoints.end() && mix->second.signature == Signature(*track) &&
+          !Signature(*track, {}, true).empty())
+         return true;
       const auto entry = cache->entries.find(track->GetId());
       if (entry != cache->entries.end() && !entry->second.audio.empty() &&
           entry->second.audio.front() && !entry->second.outputs.front().IsStale(*track))
@@ -670,6 +809,13 @@ bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project)
          if (audio)
             for (auto *track : audio->Any<WaveTrack>())
                track->CloseLock();
+   for (const auto *track : TrackList::Get(project).Any<WaveTrack>()) {
+      const auto mix = cache.mixCheckpoints.find(track->GetId());
+      if (mix != cache.mixCheckpoints.end() && mix->second.signature == Signature(*track) &&
+          !Signature(*track, {}, true).empty())
+         for (auto *audio : mix->second.audio->Any<WaveTrack>())
+            audio->CloseLock();
+   }
    return true;
 }
 
@@ -677,6 +823,8 @@ void TrackWaveformPreview::ClearAudioCache(AudacityProject &project)
 {
    if (auto *cache = project.Find<PreviewCache>(cacheKey)) {
       cache->restored.clear();
+      cache->restoredMix.clear();
+      cache->mixCheckpoints.clear();
       for (auto &[id, stages] : cache->entries)
          stages.audio.clear();
    }
@@ -1541,9 +1689,10 @@ wxString TrackWaveformPreview::RenderCacheSignature(const WaveTrack &track)
 std::shared_ptr<TrackList> TrackWaveformPreview::FindMixCheckpoint(
    const WaveTrack &track, double start, double end, size_t &processedStages)
 {
-   const auto *cache = FindCache(track);
+   const auto [cache, project] = GetCache(const_cast<WaveTrack &>(track));
    if (!cache)
       return {};
+   RestorePreviews(*cache);
    const auto found = cache->mixCheckpoints.find(track.GetId());
    if (found == cache->mixCheckpoints.end())
       return {};
