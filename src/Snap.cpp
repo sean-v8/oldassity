@@ -196,6 +196,18 @@ bool SnapManager::SnapToPoints(Track *currentTrack,
 {
    *outT = t;
 
+   // In the Labels lane, snap only to actual label boundaries.
+   if (dynamic_cast<const LabelTrack *>(currentTrack)) {
+      for (size_t i = 0; i < mSnapPoints.size(); ++i) {
+         if (dynamic_cast<const LabelTrack *>(mSnapPoints[i].track) &&
+             PixelDiff(t, i) < mPixelTolerance) {
+            *outT = Get(i);
+            return true;
+         }
+      }
+      return false;
+   }
+
    size_t cnt = mSnapPoints.size();
    if (cnt == 0)
    {
