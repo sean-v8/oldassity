@@ -20,22 +20,36 @@ endif()
 include(CMakePushCheckState)
 include(CheckCXXSourceCompiles)
 cmake_push_check_state(RESET)
-set(CMAKE_REQUIRED_LIBRARIES FLAC::FLAC FLAC::FLAC++)
+
+set(CMAKE_REQUIRED_LIBRARIES FLAC::FLAC)
+set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
+
+unset(OLDASSITY_FLAC_VERBATIM_SUPPORTED CACHE)
 check_cxx_source_compiles([=[
-   #include <FLAC++/encoder.h>
+   #include <FLAC/stream_encoder.h>
+
    extern "C" FLAC_API FLAC__bool FLAC__stream_encoder_disable_constant_subframes(
       FLAC__StreamEncoder *, FLAC__bool);
    extern "C" FLAC_API FLAC__bool FLAC__stream_encoder_disable_fixed_subframes(
       FLAC__StreamEncoder *, FLAC__bool);
-   struct Encoder : FLAC::Encoder::File {
-      bool Configure() {
-         return FLAC__stream_encoder_disable_constant_subframes(encoder_, true) &&
-            FLAC__stream_encoder_disable_fixed_subframes(encoder_, true);
-      }
-   };
-   int main() { Encoder encoder; return encoder.Configure() ? 0 : 1; }
+
+   int main() {
+      auto *encoder = FLAC__stream_encoder_new();
+      if (!encoder)
+         return 1;
+      const bool ok =
+         FLAC__stream_encoder_disable_constant_subframes(encoder, true) &&
+         FLAC__stream_encoder_disable_fixed_subframes(encoder, true);
+      FLAC__stream_encoder_delete(encoder);
+      return ok ? 0 : 1;
+   }
 ]=] OLDASSITY_FLAC_VERBATIM_SUPPORTED)
+
 cmake_pop_check_state()
+
+if(NOT OLDASSITY_FLAC_VERBATIM_SUPPORTED)
+   message(WARNING "Uncompressed FLAC export is unavailable: encoder capability test failed")
+endif()
 
 audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
 if(OLDASSITY_FLAC_VERBATIM_SUPPORTED)
