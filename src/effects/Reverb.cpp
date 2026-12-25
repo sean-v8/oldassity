@@ -299,7 +299,8 @@ struct EffectReverb::Instance
       EffectReverbState& data, ChannelNames chanMap, bool forceStereo);
 
    size_t InstanceProcess(EffectSettings& settings, EffectReverbState& data,
-      const float* const* inBlock, float* const* outBlock, size_t blockLen);
+      const float* const* inBlock, float* const* outBlock, size_t blockLen,
+      float monoWetScale = 1.0f);
 
    EffectReverbState mState;
    std::vector<EffectReverb::Instance> mSlaves;
@@ -362,12 +363,10 @@ static size_t BLOCK = 16384;
 bool EffectReverb::Instance::ProcessInitialize(EffectSettings& settings,
    double sampleRate, ChannelNames chanMap)
 {
-   // For descructive processing, fix the number of channels, maybe as 1 not 2
-   auto& rs = GetSettings(settings);
-   mChannels = rs.mStereoWidth ? 2 : 1;
-
-   return InstanceInit(settings,
+   const auto initialized = InstanceInit(settings,
       sampleRate, mState, chanMap, /* forceStereo = */ false);
+   mChannels = mState.mNumChans;
+   return initialized;
 }
 
 
@@ -415,11 +414,14 @@ bool EffectReverb::Instance::ProcessFinalize() noexcept
 size_t EffectReverb::Instance::ProcessBlock(EffectSettings& settings,
    const float* const* inBlock, float* const* outBlock, size_t blockLen)
 {
-   return InstanceProcess(settings, mState, inBlock, outBlock, blockLen);
+   // Playback feeds a mono track into the left input of the stereo
+   // processor with silence on the right. Its wet sum has a 0.5 factor.
+   return InstanceProcess(settings, mState, inBlock, outBlock, blockLen, 0.5f);
 }
 
 size_t EffectReverb::Instance::InstanceProcess(EffectSettings& settings, EffectReverbState& state,
-   const float* const* inBlock, float* const* outBlock, size_t blockLen)
+   const float* const* inBlock, float* const* outBlock, size_t blockLen,
+   float monoWetScale)
 {
    auto& rs = GetSettings(settings);
 
@@ -466,7 +468,7 @@ size_t EffectReverb::Instance::InstanceProcess(EffectSettings& settings, EffectR
          {
             ochans[0][i] = dryMult * 
                            state.mP[0].dry[i] +
-                           state.mP[0].wet[0][i];
+                           monoWetScale * state.mP[0].wet[0][i];
          }
       }
 

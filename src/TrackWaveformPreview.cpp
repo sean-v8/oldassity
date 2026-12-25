@@ -100,8 +100,16 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
    writer.WriteAttr("trackEnabled", chain.IsActive());
    const auto count = lastRow ? std::min(*lastRow + 1, chain.GetStatesCount())
                               : chain.GetStatesCount();
-   for (size_t index = 0; index < count; ++index)
-      chain.GetStateAt(index)->WriteXML(writer);
+   for (size_t index = 0; index < count; ++index) {
+      const auto state = chain.GetStateAt(index);
+      state->WriteXML(writer);
+      // Checkpoints generated with the older wet mix must be regenerated.
+      if (state->GetSettings().cast<EffectReverbSettings>()) {
+         writer.StartTag("reverb-render");
+         writer.WriteAttr("version", 2);
+         writer.EndTag("reverb-render");
+      }
+   }
    if (effectsOnly) {
       writer.EndTag("preview");
       return writer;
