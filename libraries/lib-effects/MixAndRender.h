@@ -64,12 +64,14 @@ public:
       const WaveTrack *audio{};
       size_t processedStages{};
    };
+   using Observer = std::function<void(const AudioGraph::Buffers &, size_t)>;
    static std::unique_ptr<MixRenderJob> Begin(
       const TrackIterRange<const WaveTrack> &tracks,
       const Mixer::WarpOptions &warpOptions, const wxString &newTrackName,
       WaveTrackFactory &factory, double rate, sampleFormat format,
       double startTime, double endTime, bool effectsEnabled = true,
-      const std::function<Checkpoint(const WaveTrack &)> &checkpointFor = {});
+      const std::function<Checkpoint(const WaveTrack &)> &checkpointFor = {},
+      const std::function<Observer(const WaveTrack &)> &observerFor = {});
 
    //! Process up to maxSamples. False means end of input.
    bool ProcessNext(size_t maxSamples);

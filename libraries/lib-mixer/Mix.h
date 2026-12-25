@@ -46,7 +46,11 @@ class MIXER_API Mixer : private AudioGraph::Source {
       Stages stages;
       // Called with the latency-compensated output of a track effect.
       std::function<void(size_t, const AudioGraph::Buffers &, size_t)> observeStage;
+      std::function<void(const AudioGraph::Buffers &, size_t)> observeCompletedChain;
    };
+   // True if every requested source effect was initialized.
+   bool AllSourceEffectsInitialized() const;
+
    using Inputs = std::vector<Input>;
 
    //

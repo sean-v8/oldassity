@@ -65,6 +65,12 @@ size_t FindBufferSize(const Mixer::Inputs &inputs, const Mixer::Stages &master,
 
 }
 
+bool Mixer::AllSourceEffectsInitialized() const
+{
+   return std::all_of(mStages.begin(), mStages.end(),
+      [](const auto &stage) { return static_cast<bool>(stage); });
+}
+
 Mixer::Mixer(Inputs inputs,
    const bool mayThrow,
    const WarpOptions &warpOptions,
@@ -144,6 +150,8 @@ Mixer::Mixer(Inputs inputs,
          warpOptions, highQuality, mayThrow, mTimesAndSpeed,
          (pMixerSpec ? &pMixerSpec->mMap[i] : nullptr));
       AudioGraph::Source *pDownstream = &source;
+      EffectStage *lastStage = nullptr;
+      bool completeChain = true;
       for (size_t index = 0; index < input.stages.size(); ++index) {
          const auto &stage = input.stages[index];
          // Make a mutable copy of stage.settings
@@ -170,15 +178,19 @@ Mixer::Mixer(Inputs inputs,
                   [observer = input.observeStage, index](const auto &buffers, size_t count) {
                      observer(index, buffers, count);
                   });
-            pDownstream = pNewDownstream.get();
+            lastStage = pNewDownstream.get();
+            pDownstream = lastStage;
          }
          else {
+            completeChain = false;
             // Just omit the failed stage from rendering
             // TODO propagate the error?
             mStageBuffers.pop_back();
             mSettings.pop_back();
          }
       }
+      if (completeChain && lastStage && input.observeCompletedChain)
+         lastStage->SetOutputObserver(input.observeCompletedChain);
       mDecoratedSources.emplace_back(Source{ source, *pDownstream });
    }
 

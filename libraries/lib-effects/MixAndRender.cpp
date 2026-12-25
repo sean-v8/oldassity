@@ -27,7 +27,8 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
    const Mixer::WarpOptions &warpOptions, const wxString &newTrackName,
    WaveTrackFactory &trackFactory, double rate, sampleFormat format,
    double startTime, double endTime, bool effectsEnabled,
-   const std::function<Checkpoint(const WaveTrack &)> &checkpointFor)
+   const std::function<Checkpoint(const WaveTrack &)> &checkpointFor,
+   const std::function<Observer(const WaveTrack &)> &observerFor)
 {
    if (trackRange.empty())
       return {};
@@ -79,6 +80,8 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
       waveArray.emplace_back(stretchingSequence, useCheckpoint
          ? Mixer::Stages(stages.begin() + checkpoint.processedStages, stages.end())
          : std::move(stages));
+      if (observerFor && !waveArray.back().stages.empty())
+         waveArray.back().observeCompletedChain = observerFor(*wt);
       tstart = wt->GetStartTime();
       tend = wt->GetEndTime();
       if (tend > mixEndTime)
