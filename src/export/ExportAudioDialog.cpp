@@ -1065,7 +1065,9 @@ bool ExportAudioDialog::RunExport()
          const Track *lastLabels = nullptr;
          for (const auto *labels : tracks.Any<const LabelTrack>())
             lastLabels = labels;
-         tracks.Insert(lastLabels, std::move(*imported));
+         const auto *before = !tracks.empty() && *tracks.rbegin() == lastLabels
+            ? lastLabels : nullptr;
+         tracks.Insert(before, std::move(*imported));
          ProjectHistory::Get(mProject).PushState(XO("Added exported audio reference"), XO("Export Reference"));
          ProjectWindow::Get(mProject).RedrawProject();
       });
@@ -1490,7 +1492,7 @@ ExportResult ExportAudioDialog::DoExport(const ExportPlugin& plugin,
       wxLogDebug(wxT("Whole Project"));
 
    wxFileName backup;
-   if (mOverwriteExisting->GetValue()) {
+   if (mOverwriteExisting->GetValue() && filename.FileExists()) {
       name = filename;
       backup.Assign(name);
 
@@ -1501,7 +1503,8 @@ ExportResult ExportAudioDialog::DoExport(const ExportPlugin& plugin,
          ++suffix;
       }
       while (backup.FileExists());
-      ::wxRenameFile(filename.GetFullPath(), backup.GetFullPath());
+      if (!::wxRenameFile(filename.GetFullPath(), backup.GetFullPath(), false))
+         return ExportResult::Error;
    }
    else {
       name = filename;
