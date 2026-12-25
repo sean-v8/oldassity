@@ -116,7 +116,8 @@ bool SelectAllIfNoneAndAllowed( AudacityProject &project )
 }
 
 void DoListSelection(
-   AudacityProject &project, Track &t, bool shift, bool ctrl, bool modifyState)
+   AudacityProject &project, Track &t, bool shift, bool ctrl, bool modifyState,
+   bool selectTrackBounds)
 {
    auto &tracks = TrackList::Get(project);
    auto &selectionState = SelectionState::Get(project);
@@ -132,6 +133,13 @@ void DoListSelection(
    selectionState.HandleListSelection(
       tracks, viewInfo, *pT,
       shift, ctrl, isSyncLocked);
+
+   if (selectTrackBounds && (shift || ctrl)) {
+      const auto selected = tracks.Selected();
+      if (!selected.empty())
+         viewInfo.selectedRegion.setTimes(selected.min(&Track::GetStartTime),
+            selected.max(&Track::GetEndTime));
+   }
 
    if (!ctrl)
       TrackFocus::Get(project).Set(&t);

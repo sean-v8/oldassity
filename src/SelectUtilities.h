@@ -24,7 +24,7 @@ AUDACITY_DLL_API void SelectAllIfNone( AudacityProject &project );
 AUDACITY_DLL_API bool SelectAllIfNoneAndAllowed( AudacityProject &project );
 AUDACITY_DLL_API void SelectNone( AudacityProject &project );
 AUDACITY_DLL_API void DoListSelection(AudacityProject &project, Track &t,
-   bool shift, bool ctrl, bool modifyState);
+   bool shift, bool ctrl, bool modifyState, bool selectTrackBounds = false);
 AUDACITY_DLL_API void DoSelectAll( AudacityProject &project );
 AUDACITY_DLL_API void DoSelectAllAudio( AudacityProject &project );
 AUDACITY_DLL_API void DoSelectSomething( AudacityProject &project );
