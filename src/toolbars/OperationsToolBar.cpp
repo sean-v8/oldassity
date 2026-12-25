@@ -904,9 +904,12 @@ void OperationsToolBar::StartNextRender()
       }
       if (start < end) {
          for (const auto *track : inputs) {
-            if (track->GetRate() != render.rate || render.checkpoints.count(track) ||
-                track->GetStartTime() == track->GetEndTime())
+            if (track->GetRate() != render.rate || track->GetStartTime() == track->GetEndTime())
                continue;
+            const auto cached = render.checkpoints.find(track);
+            const auto *checkpoint = cached == render.checkpoints.end() ? nullptr
+               : *cached->second.first->Any<const WaveTrack>().begin();
+            const auto checkpointStages = checkpoint ? cached->second.second : 0;
             size_t processedStages{};
             bool cancelled = false;
             std::unique_ptr<BasicUI::ProgressDialog> progress;
@@ -920,14 +923,14 @@ void OperationsToolBar::StartNextRender()
                      return false;
                   cancelled = progress->Poll(done, total) != BasicUI::ProgressResult::Success;
                   return !cancelled;
-               });
+               }, checkpoint, checkpointStages);
             progress.reset();
             if (cancelled) {
                AdvanceRenderQueue();
                return;
             }
             if (prepared)
-               render.checkpoints.emplace(track,
+               render.checkpoints.insert_or_assign(track,
                   std::make_pair(std::move(prepared), processedStages));
          }
       }
