@@ -12,6 +12,8 @@
 
 class TrackList;
 class WaveTrack;
+class WaveClip;
+namespace AudioGraph { class Buffers; }
 class AudacityProject;
 class WaveTrackFactory;
 
@@ -61,6 +63,8 @@ struct TrackWaveformPreview
       const WaveTrack &track, WaveTrackFactory &factory, double start, double end,
       size_t &processedStages, const std::function<bool(size_t, size_t)> &progress,
       const WaveTrack *checkpoint = nullptr, size_t checkpointStages = 0);
+   static void AppendMixCheckpointBlock(WaveTrack &audio, std::vector<WaveClip *> &clips,
+      double time, const AudioGraph::Buffers &buffers, size_t count);
    static wxString RenderCacheSignature(const WaveTrack &track);
    static std::shared_ptr<TrackList> FindMixCheckpoint(const WaveTrack &track,
       double start, double end, size_t &processedStages);

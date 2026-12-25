@@ -40,7 +40,8 @@ std::unique_ptr<Mixer> ExportPluginHelpers::CreateMixer(const TrackList &tracks,
          double startTime, double stopTime,
          unsigned numOutChannels, size_t outBufferSize, bool outInterleaved,
          double outRate, sampleFormat outFormat,
-         MixerOptions::Downmix *mixerSpec, const PreparedInput &preparedInput)
+         MixerOptions::Downmix *mixerSpec, const PreparedInput &preparedInput,
+         const std::function<EffectObserver(const WaveTrack &)> &observe)
 {
    Mixer::Inputs inputs;
    const auto *scope = PreparedInputScope::sCurrent;
@@ -58,6 +59,8 @@ std::unique_ptr<Mixer> ExportPluginHelpers::CreateMixer(const TrackList &tracks,
          stages = Mixer::Stages(stages.begin() + processed, stages.end());
       inputs.emplace_back(
          StretchingSequence::Create(audio, audio.GetClipInterfaces()), std::move(stages));
+      if (observe && !inputs.back().stages.empty())
+         inputs.back().observeCompletedChain = observe(*pTrack);
    }
    auto master = !mixerSpec && numOutChannels <= 2 && tracks.GetOwner()
       ? GetMasterEffectStages(*tracks.GetOwner()) : Mixer::Stages{};

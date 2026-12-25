@@ -253,6 +253,7 @@ void ExportFilePanel::PopulateOrExchange(ShuttleGui& S, const TranslatableString
             mUseExportMacro->Bind(wxEVT_CHECKBOX, [this, enabledKey, nameKey](wxCommandEvent &event) {
                const bool enabled = event.IsChecked();
                mExportMacro->Enable(enabled);
+               mKeepMacroPreviews->Enable(enabled);
                gPrefs->Write(enabledKey, enabled);
                gPrefs->Write(nameKey, mExportMacro->GetStringSelection());
                gPrefs->Flush();
@@ -263,6 +264,8 @@ void ExportFilePanel::PopulateOrExchange(ShuttleGui& S, const TranslatableString
             });
          }
          S.EndMultiColumn();
+         mKeepMacroPreviews = S.AddCheckBox(XO("Keep Export Macro previews"), false);
+         mKeepMacroPreviews->Enable(mUseExportMacro->GetValue());
          S.EndPanel();
       }
    }
@@ -379,6 +382,11 @@ const ExportPlugin* ExportFilePanel::GetPlugin() const
 int ExportFilePanel::GetFormat() const
 {
    return mSelectedFormatIndex;
+}
+
+bool ExportFilePanel::KeepMacroPreviews() const
+{
+   return GetExportMacroSelection() != wxNOT_FOUND && mKeepMacroPreviews->GetValue();
 }
 
 int ExportFilePanel::GetExportMacroSelection() const

@@ -22,6 +22,7 @@
 class TrackList;
 class WaveTrack;
 class Mixer;
+namespace AudioGraph { class Buffers; }
 
 namespace MixerOptions
 {
@@ -56,12 +57,14 @@ public:
       const PreparedInputScope *mPrevious;
    };
 
+   using EffectObserver = std::function<void(const AudioGraph::Buffers &, size_t)>;
    static std::unique_ptr<Mixer> CreateMixer(const TrackList &tracks,
          bool selectionOnly,
          double startTime, double stopTime,
          unsigned numOutChannels, size_t outBufferSize, bool outInterleaved,
          double outRate, sampleFormat outFormat,
-         MixerOptions::Downmix *mixerSpec, const PreparedInput &preparedInput = {});
+         MixerOptions::Downmix *mixerSpec, const PreparedInput &preparedInput = {},
+         const std::function<EffectObserver(const WaveTrack &)> &observe = {});
 
    ///\brief Sends progress update to delegate and retrieves state update from it.
    ///Typically used inside each export iteration.

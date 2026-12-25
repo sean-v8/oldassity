@@ -65,6 +65,7 @@ public:
    int GetFormat() const;
    int GetSampleRate() const;
    int GetExportMacroSelection() const;
+   bool KeepMacroPreviews() const;
    ExportProcessor::Parameters GetParameters() const;
    int GetChannels() const;
 
@@ -99,6 +100,7 @@ private:
    wxChoice* mRates{};
    wxChoice* mExportMacro{};
    wxCheckBox* mUseExportMacro{};
+   wxCheckBox* mKeepMacroPreviews{};
    wxWindow* mAudioOptionsPanel{};
 
    wxTextCtrl* mFolder{};
