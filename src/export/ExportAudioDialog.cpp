@@ -583,7 +583,7 @@ ExportResult RunOrdinaryExport(ExportTaskBuilder &builder, AudacityProject &proj
 
 ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratch,
    const wxString &name, bool selectedOnly, double t0, double t1,
-   unsigned channels, double rate)
+   unsigned channels, double rate, bool keepPreviews)
 {
    MacroCommands macro{scratch};
    if (macro.ReadMacro(name).empty() || !macro.GetCount()) {
@@ -626,6 +626,14 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
       auto *mix = *output->Any<WaveTrack>().begin();
       const auto &sourceTracks = TrackList::Get(source);
       std::vector<TrackListHolder> preparedTracks;
+      struct Capture {
+         wxString signature;
+         size_t stages{}, frames{}, expected{};
+         TrackListHolder audio;
+         std::vector<WaveClip *> clips;
+      };
+      std::map<TrackId, Capture> captures;
+      auto &previewFactory = WaveTrackFactory::Get(source);
       bool cancelled = false;
       const auto prepareStart = std::chrono::steady_clock::now();
       ExportPluginHelpers::PreparedInput prepare;
@@ -640,22 +648,52 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
                return nullptr;
             }
             TrackListHolder prepared;
-            // A checkpoint ending earlier than this export may omit a tail.
-            if (t1 == track.GetEndTime() &&
-                !wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr))
-               prepared = TrackWaveformPreview::MakeRenderSource(track, t0, processed);
-            const bool checkpoint = static_cast<bool>(prepared);
-            if (!prepared && !wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr)) {
+            if (!wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr)) {
+               prepared = TrackWaveformPreview::FindMixCheckpoint(track, t0, t1, processed);
+               // A manually generated Preview ending earlier may omit a tail.
+               if (!prepared && t1 == track.GetEndTime())
+                  prepared = TrackWaveformPreview::MakeRenderSource(track, t0, processed);
+            }
+            const auto reusedStages = processed;
+            const bool cacheThisTrack = keepPreviews && processed < stages &&
+               t0 <= track.GetStartTime() && t1 >= track.GetEndTime() &&
+               track.GetEndTime() > track.GetStartTime();
+            if (cacheThisTrack) {
+               auto &capture = captures[track.GetId()];
+               capture.signature = TrackWaveformPreview::RenderCacheSignature(track);
+               capture.stages = stages;
+            }
+            if (processed < stages && !wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr)) {
+               const auto *prefix = prepared ? *prepared->Any<const WaveTrack>().begin() : nullptr;
+               size_t preparedStages{};
                std::unique_ptr<BasicUI::ProgressDialog> progress;
-               prepared = TrackWaveformPreview::RenderSparseExportSource(
-                  track, factory, t0, t1, processed, [&](size_t done, size_t total) {
+               auto sparse = TrackWaveformPreview::RenderSparseExportSource(
+                  track, cacheThisTrack ? previewFactory : factory, t0, t1, preparedStages,
+                  [&](size_t done, size_t total) {
                      if (!progress)
                         progress = ExportProgressUI::MakeProgress(&source, XO("Export Macro"),
                            XO("Processing %s").Format(track.GetName()),
                            BasicUI::ProgressShowCancel);
                      cancelled = progress->Poll(done, total) != BasicUI::ProgressResult::Success;
                      return !cancelled;
-                  });
+                  }, prefix, processed);
+               if (sparse) {
+                  prepared = std::move(sparse);
+                  processed = preparedStages;
+                  if (cacheThisTrack && processed == stages)
+                     captures.at(track.GetId()).audio = prepared;
+               }
+            }
+            if (cacheThisTrack && processed < stages) {
+               auto &capture = captures.at(track.GetId());
+               const auto *input = prepared ? *prepared->Any<const WaveTrack>().begin() : &track;
+               const auto frames = std::llround(std::min(t1, input->GetEndTime()) * rate) -
+                  std::llround(t0 * rate);
+               if (frames > 0) {
+                  capture.expected = static_cast<size_t>(frames);
+                  capture.audio = previewFactory.Create(track.NChannels(), floatSample, rate);
+                  capture.clips.resize(track.NChannels());
+               }
             }
             if (cancelled)
                return nullptr;
@@ -665,7 +703,7 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
                return nullptr;
             }
             wxLogMessage("Export Macro: %s prepared %zu/%zu stages via %s; %zu run in the mixer",
-               track.GetName(), processed, stages, checkpoint ? wxT("Preview checkpoint") : wxT("export preparation"),
+               track.GetName(), processed, stages, processed == reusedStages ? wxT("Preview checkpoint") : wxT("export preparation"),
                stages - std::min(stages, processed));
             preparedTracks.push_back(std::move(prepared));
             return *preparedTracks.back()->Any<const WaveTrack>().begin();
@@ -674,7 +712,21 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
       else
          wxLogMessage("Export Macro: a time track is active; all track effects run in the mixer");
       auto mixer = ExportPluginHelpers::CreateMixer(sourceTracks, selectedOnly,
-         t0, t1, channels, 8192, false, rate, floatSample, nullptr, prepare);
+         t0, t1, channels, 8192, false, rate, floatSample, nullptr, prepare,
+         [&](const WaveTrack &track) -> ExportPluginHelpers::EffectObserver {
+            const auto found = captures.find(track.GetId());
+            if (found == captures.end() || !found->second.audio || !found->second.expected)
+               return {};
+            auto &capture = found->second;
+            auto *audio = *capture.audio->Any<WaveTrack>().begin();
+            return [&capture, audio, origin = std::llround(t0 * rate), rate](
+               const AudioGraph::Buffers &buffers, size_t count) {
+               const double time = (origin + static_cast<double>(capture.frames)) / rate;
+               TrackWaveformPreview::AppendMixCheckpointBlock(
+                  *audio, capture.clips, time, buffers, count);
+               capture.frames += count;
+            };
+         });
       if (cancelled)
          return ExportResult::Cancelled;
       const auto mixStart = std::chrono::steady_clock::now();
@@ -697,6 +749,17 @@ ExportResult PrepareExportMacro(AudacityProject &source, AudacityProject &scratc
          return ExportResult::Error;
       }
       mix->Flush();
+      for (auto &[id, capture] : captures) {
+         if (!capture.audio || capture.frames != capture.expected)
+            continue;
+         auto *audio = *capture.audio->Any<WaveTrack>().begin();
+         auto *track = dynamic_cast<WaveTrack *>(TrackList::Get(source).FindById(id));
+         if (!track || !audio->GetNumClips())
+            continue;
+         audio->Flush();
+         TrackWaveformPreview::RememberMixCheckpoint(*track, capture.signature,
+            t0, t1, std::move(capture.audio), capture.stages);
+      }
       wxLogMessage("Export Macro: mixing finished in %.2f s",
          std::chrono::duration<double>(std::chrono::steady_clock::now() - mixStart).count());
       tracks.Append(std::move(*output));
@@ -829,7 +892,8 @@ bool ExportAudioDialog::RunExport()
       ExportProgressUI::ExceptionWrappedCall([&] {
          scratch = std::make_unique<InvisibleTemporaryProject>();
          prepared = PrepareExportMacro(mProject, scratch->Project(), macroName, selectedOnly,
-            t0, t1, channels, mExportOptionsPanel->GetSampleRate());
+            t0, t1, channels, mExportOptionsPanel->GetSampleRate(),
+            mExportOptionsPanel->KeepMacroPreviews());
       });
       return prepared == ExportResult::Success;
    };

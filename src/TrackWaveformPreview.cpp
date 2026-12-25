@@ -1681,6 +1681,29 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
    return output;
 }
 
+void TrackWaveformPreview::AppendMixCheckpointBlock(WaveTrack &audio,
+   std::vector<WaveClip *> &clips, double time, const AudioGraph::Buffers &buffers, size_t count)
+{
+   const auto samples = buffers.Positions();
+   const bool silent = std::all_of(samples, samples + clips.size(), [count](const float *channel) {
+      return std::all_of(channel, channel + count, [](float value) { return value == 0; });
+   });
+   for (size_t channel = 0; channel < clips.size(); ++channel) {
+      auto *&clip = clips[channel];
+      if (silent) {
+         if (clip)
+            clip->Flush();
+         clip = nullptr;
+      }
+      else {
+         if (!clip)
+            clip = audio.GetChannel(channel)->GetTrack().CreateClip(time);
+         constSamplePtr input[]{reinterpret_cast<constSamplePtr>(samples[channel])};
+         clip->Append(input, floatSample, count, 1, floatSample);
+      }
+   }
+}
+
 wxString TrackWaveformPreview::RenderCacheSignature(const WaveTrack &track)
 {
    return Signature(track);

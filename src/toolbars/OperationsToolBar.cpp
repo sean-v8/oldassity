@@ -990,28 +990,9 @@ void OperationsToolBar::StartNextRender()
          capture.clips.resize(track.NChannels());
          return [&capture, audio, origin, rate = render.rate](
             const AudioGraph::Buffers &buffers, size_t count) {
-            const auto samples = buffers.Positions();
-            const bool silent = std::all_of(samples, samples + capture.clips.size(),
-               [count](const float *channel) {
-                  return std::all_of(channel, channel + count, [](float value) { return value == 0; });
-               });
-            if (silent) {
-               for (auto *&clip : capture.clips) {
-                  if (clip)
-                     clip->Flush();
-                  clip = nullptr;
-               }
-            }
-            else {
-               const double time = (origin + static_cast<double>(capture.frames)) / rate;
-               for (size_t channel = 0; channel < capture.clips.size(); ++channel) {
-                  auto *&clip = capture.clips[channel];
-                  if (!clip)
-                     clip = audio->GetChannel(channel)->GetTrack().CreateClip(time);
-                  constSamplePtr input[]{reinterpret_cast<constSamplePtr>(samples[channel])};
-                  clip->Append(input, floatSample, count, 1, floatSample);
-               }
-            }
+            const double time = (origin + static_cast<double>(capture.frames)) / rate;
+            TrackWaveformPreview::AppendMixCheckpointBlock(
+               *audio, capture.clips, time, buffers, count);
             capture.frames += count;
          };
       });
