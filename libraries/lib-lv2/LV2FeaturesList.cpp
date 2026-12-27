@@ -189,6 +189,7 @@ LV2_URID LV2FeaturesList::URID_Map(const char *uri) const
    if (urid > 0)
       return urid;
    // Map local URIs to higher indices
+   const std::lock_guard lock{mURIDMutex};
    urid = Lookup_URI(mURIDMap, uri);
    if (urid > 0)
       return urid + gURIDMap.size();
@@ -210,6 +211,7 @@ const char *LV2FeaturesList::URID_Unmap(LV2_URID urid)
          return gURIDMap[urid - 1].get();
       // Unmap higher indices to local URIs
       urid -= gURIDMap.size();
+      const std::lock_guard lock{mURIDMutex};
       if (urid <= static_cast<LV2_URID>(mURIDMap.size()))
          return mURIDMap[urid - 1].get();
    }

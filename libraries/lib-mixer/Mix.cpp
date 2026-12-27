@@ -16,6 +16,7 @@
 *//*******************************************************************/
 #include "Mix.h"
 #include "MixerSource.h"
+#include "OfflineMixerWorkers.h"
 
 #include <cmath>
 #include "EffectStage.h"
@@ -79,7 +80,7 @@ Mixer::Mixer(Inputs inputs,
    const size_t outBufferSize, const bool outInterleaved,
    double outRate, sampleFormat outFormat,
    const bool highQuality, MixerSpec *const mixerSpec,
-   const bool applyTrackGains, Stages masterEffects
+   const bool applyTrackGains, Stages masterEffects, unsigned offlineWorkers
 )  : mNumChannels{ numOutChannels }
    , mInputs{ move(inputs) }
    , mBufferSize{ FindBufferSize(mInputs, masterEffects, outBufferSize) }
@@ -137,8 +138,21 @@ Mixer::Mixer(Inputs inputs,
    mSettings.reserve(nStages + masterEffects.size());
    mStageBuffers.reserve(nStages + masterEffects.size());
 
+   const auto workerEligible = [](const auto &input) {
+      return !input.stages.empty() && !input.observeStage &&
+         std::all_of(input.stages.begin(), input.stages.end(),
+            [](const auto &stage) { return stage.allowOfflineWorker; });
+   };
+   if (offlineWorkers > 1) {
+      const auto count = std::min<size_t>(offlineWorkers,
+         std::count_if(mInputs.begin(), mInputs.end(), workerEligible));
+      if (count > 1)
+         mOfflineWorkers = std::make_unique<OfflineMixerWorkers>(count);
+   }
+
    size_t i = 0;
    for (auto &input : mInputs) {
+      auto *worker = mOfflineWorkers && workerEligible(input) ? mOfflineWorkers.get() : nullptr;
       const auto &sequence = input.pSequence;
       if (!sequence) {
          assert(false);
@@ -189,9 +203,21 @@ Mixer::Mixer(Inputs inputs,
             mSettings.pop_back();
          }
       }
-      if (completeChain && lastStage && input.observeCompletedChain)
-         lastStage->SetOutputObserver(input.observeCompletedChain);
-      mDecoratedSources.emplace_back(Source{ source, *pDownstream });
+      if (completeChain && lastStage && input.observeCompletedChain) {
+         auto observer = input.observeCompletedChain;
+         if (worker)
+            lastStage->SetOutputObserver([worker, observer](const auto &data, size_t count) {
+               worker->OnOwner([&] { observer(data, count); });
+            });
+         else
+            lastStage->SetOutputObserver(observer);
+      }
+      if (worker) {
+         source.SetOfflineWorkers(worker);
+         mWorkerSources.push_back(mDecoratedSources.size());
+      }
+      mDecoratedSources.push_back({source, *pDownstream,
+         worker ? std::make_unique<Buffers>(3, mBufferSize, 1, 1) : nullptr, {}});
    }
 
    AudioGraph::Source *master = this;
@@ -224,8 +250,11 @@ Mixer::Mixer(Inputs inputs,
    std::tie(mNeedsDither, mEffectiveFormat) = NeedsDither(needsDither, outRate);
 }
 
-Mixer::~Mixer()
+Mixer::~Mixer() = default;
+
+size_t Mixer::OfflineWorkerCount() const
 {
+   return mOfflineWorkers ? mOfflineWorkers->Size() : 1;
 }
 
 std::pair<bool, sampleFormat>
@@ -358,8 +387,15 @@ std::optional<size_t> Mixer::MixInputs(const size_t maxToProcess)
    // TODO: more-than-two-channels
    auto maxChannels = std::max(2u, mFloatBuffers.Channels());
 
-   for (auto &[ upstream, downstream ] : mDecoratedSources) {
-      auto oResult = downstream.Acquire(mFloatBuffers, maxToProcess);
+   if (mOfflineWorkers)
+      mOfflineWorkers->Run(mWorkerSources.size(), [&](size_t index) {
+         auto &source = mDecoratedSources[mWorkerSources[index]];
+         source.workerResult = source.downstream.Acquire(*source.workerBuffer, maxToProcess);
+      });
+
+   for (auto &[upstream, downstream, workerBuffer, workerResult] : mDecoratedSources) {
+      auto &buffers = workerBuffer ? *workerBuffer : mFloatBuffers;
+      auto oResult = workerBuffer ? workerResult : downstream.Acquire(buffers, maxToProcess);
       // One of MixVariableRates or MixSameRate assigns into mTemp[*][*] which
       // are the sources for the CopySamples calls, and they copy into
       // mBuffer[*][*]
@@ -372,7 +408,7 @@ std::optional<size_t> Mixer::MixInputs(const size_t maxToProcess)
 
       const auto limit = std::min<size_t>(upstream.Channels(), maxChannels);
       for (size_t j = 0; j < limit; ++j) {
-         const auto pFloat = (const float *)mFloatBuffers.GetReadPosition(j);
+         const auto pFloat = (const float *)buffers.GetReadPosition(j);
          auto &sequence = upstream.GetSequence();
          std::array<float, 4> stereo{};
          if (mApplyTrackGains && mNumChannels == 2 && j < 2 &&
@@ -398,8 +434,8 @@ std::optional<size_t> Mixer::MixInputs(const size_t maxToProcess)
       }
 
       downstream.Release();
-      mFloatBuffers.Advance(result);
-      mFloatBuffers.Rotate();
+      buffers.Advance(result);
+      buffers.Rotate();
    }
 
    if (backwards)

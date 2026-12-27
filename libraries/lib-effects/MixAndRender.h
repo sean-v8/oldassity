@@ -71,7 +71,11 @@ public:
       WaveTrackFactory &factory, double rate, sampleFormat format,
       double startTime, double endTime, bool effectsEnabled = true,
       const std::function<Checkpoint(const WaveTrack &)> &checkpointFor = {},
-      const std::function<Observer(const WaveTrack &)> &observerFor = {});
+      const std::function<Observer(const WaveTrack &)> &observerFor = {},
+      unsigned offlineWorkers = 1,
+      const std::function<bool(const WaveTrack &, size_t)> &allowWorkerForRow = {});
+
+   size_t OfflineWorkerCount() const;
 
    //! Process up to maxSamples. False means end of input.
    bool ProcessNext(size_t maxSamples);

@@ -108,6 +108,7 @@ struct StageSpecification final {
    EffectSettings settings;
 
    mutable std::shared_ptr<EffectInstance> mpFirstInstance;
+   bool allowOfflineWorker{};
 };
 
 }

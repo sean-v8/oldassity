@@ -917,6 +917,14 @@ void OperationsToolBar::StartNextRender()
    mRender = std::move(mRenderQueue.front());
    mRenderQueue.pop_front();
    auto &render = *mRender;
+   const auto prepStart = Clock::now();
+   wxString workerPreference;
+   long workerCount = 1;
+   if (wxGetEnv(wxT("OLDASSITY_OFFLINE_WORKERS"), &workerPreference)) {
+      long requested{};
+      if (workerPreference.ToLong(&requested) && requested >= 1 && requested <= 32)
+         workerCount = requested;
+   }
    const auto *warp = render.timeTrack
       ? static_cast<const TimeTrack &>(**render.timeTrack->begin()).GetEnvelope()
       : nullptr;
@@ -997,8 +1005,12 @@ void OperationsToolBar::StartNextRender()
                *audio, capture.clips, time, buffers, count);
             capture.frames += count;
          };
-      });
+      }, warp ? 1u : static_cast<unsigned>(workerCount),
+      TrackWaveformPreview::AllowLspOfflineWorker);
    render.started = Clock::now();
+   wxLogMessage("Mix and Render: %ld requested offline workers, %zu active; prep %.2f s",
+      workerCount, render.job->OfflineWorkerCount(),
+      std::chrono::duration<double>(render.started - prepStart).count());
    UpdateDisplay();
 }
 

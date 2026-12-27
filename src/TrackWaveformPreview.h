@@ -65,6 +65,7 @@ struct TrackWaveformPreview
       const WaveTrack *checkpoint = nullptr, size_t checkpointStages = 0);
    static void AppendMixCheckpointBlock(WaveTrack &audio, std::vector<WaveClip *> &clips,
       double time, const AudioGraph::Buffers &buffers, size_t count);
+   static bool AllowLspOfflineWorker(const WaveTrack &track, size_t row);
    static wxString RenderCacheSignature(const WaveTrack &track);
    static std::shared_ptr<TrackList> FindMixCheckpoint(const WaveTrack &track,
       double start, double end, size_t &processedStages);

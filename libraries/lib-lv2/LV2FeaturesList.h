@@ -16,6 +16,8 @@
 
 #if USE_LV2
 
+#include <mutex>
+
 #include "lv2/log/log.h"
 #include "lv2/uri-map/uri-map.h"
 
@@ -132,6 +134,7 @@ protected:
     const as a mapping, assuming all reverse lookups of any urid (integer) are
     done only after at least one lookup of the related uri (string)
     */
+   mutable std::mutex mURIDMutex;
    mutable LV2Symbols::URIDMap mURIDMap;
 
    std::vector<LV2_Feature> mFeatures;

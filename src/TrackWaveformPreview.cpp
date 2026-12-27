@@ -1725,6 +1725,21 @@ void TrackWaveformPreview::AppendMixCheckpointBlock(WaveTrack &audio,
    }
 }
 
+bool TrackWaveformPreview::AllowLspOfflineWorker(const WaveTrack &track, size_t row)
+{
+#if USE_LV2
+   const auto state = RealtimeEffectList::Get(track).GetStateAt(row);
+   const auto *plugin = state ? PluginManager::Get().GetPlugin(state->GetID()) : nullptr;
+   // Reuse the same LSP family and internal-sidechain check as sparse renders.
+   return plugin && plugin->GetPath().StartsWith(wxT("http://lsp-plug.in/plugins/lv2/")) &&
+      EffectSilenceRule(*state, state->GetSettings()).period != 0;
+#else
+   (void)track;
+   (void)row;
+   return false;
+#endif
+}
+
 wxString TrackWaveformPreview::RenderCacheSignature(const WaveTrack &track)
 {
    return Signature(track);

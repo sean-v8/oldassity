@@ -28,7 +28,8 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
    WaveTrackFactory &trackFactory, double rate, sampleFormat format,
    double startTime, double endTime, bool effectsEnabled,
    const std::function<Checkpoint(const WaveTrack &)> &checkpointFor,
-   const std::function<Observer(const WaveTrack &)> &observerFor)
+   const std::function<Observer(const WaveTrack &)> &observerFor, unsigned offlineWorkers,
+   const std::function<bool(const WaveTrack &, size_t)> &allowWorkerForRow)
 {
    if (trackRange.empty())
       return {};
@@ -71,7 +72,14 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
    Mixer::Inputs waveArray;
 
    for (auto wt : trackRange) {
-      auto stages = effectsEnabled ? GetEffectStages(*wt) : Mixer::Stages{};
+      std::vector<size_t> rows;
+      const bool extendEligibility = offlineWorkers > 1 && static_cast<bool>(allowWorkerForRow);
+      auto stages = effectsEnabled
+         ? GetEffectStages(*wt, extendEligibility ? &rows : nullptr) : Mixer::Stages{};
+      if (extendEligibility)
+         for (size_t index = 0; index < stages.size(); ++index)
+            if (!stages[index].allowOfflineWorker)
+               stages[index].allowOfflineWorker = allowWorkerForRow(*wt, rows[index]);
       const auto checkpoint = effectsEnabled && checkpointFor ? checkpointFor(*wt) : Checkpoint{};
       const auto useCheckpoint = checkpoint.audio && checkpoint.processedStages <= stages.size();
       const auto &audio = useCheckpoint ? *checkpoint.audio : *wt;
@@ -131,7 +139,7 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
       // Throw to abort mix-and-render if read fails:
       true, warpOptions,
       startTime, endTime, mono ? 1 : 2, maxBlockLen, false,
-      rate, format);
+      rate, format, true, nullptr, true, Mixer::Stages{}, offlineWorkers);
    return std::unique_ptr<MixRenderJob>(new MixRenderJob(
       std::move(result), std::move(mixer), format, startTime, endTime));
 }
@@ -157,6 +165,11 @@ bool MixRenderJob::ProcessNext(size_t maxSamples)
          mMixer->EffectiveFormat());
    }
    return true;
+}
+
+size_t MixRenderJob::OfflineWorkerCount() const
+{
+   return mMixer->OfflineWorkerCount();
 }
 
 double MixRenderJob::Elapsed()
@@ -229,9 +242,22 @@ std::vector<MixerOptions::StageSpecification> GetEffectStagesFor(const Host &hos
          continue;
       if (rows)
          rows->push_back(i);
+      const auto *definition = dynamic_cast<const EffectDefinitionInterface *>(pEffect);
+      const auto path = definition ? definition->GetPath() : wxString{};
+      const bool allowWorker = path == wxT("Built-in Effect: Four Band") ||
+         path == wxT("Built-in Effect: Bass and Treble") ||
+         path == wxT("Built-in Effect: Limiter (Realtime)") ||
+         path == wxT("Built-in Effect: Preview Peak Gain") ||
+         path == wxT("Built-in Effect: Invert") ||
+         path == wxT("Built-in Effect: Reverb") ||
+         path == wxT("Built-in Effect: Noise Reduction (Realtime)") ||
+         path == wxT("Built-in Effect: Compressor (Realtime)") ||
+         path == wxT("Built-in Effect: Distortion") ||
+         path == wxT("Built-in Effect: Phaser") ||
+         path == wxT("Built-in Effect: Wahwah");
       result.emplace_back(MixerOptions::StageSpecification{
          [pEffect]{ return pEffect->MakeInstance(); },
-         settings });
+         settings, {}, allowWorker });
    }
    return result;
 }

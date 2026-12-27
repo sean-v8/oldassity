@@ -20,6 +20,7 @@
 #include <memory>
 
 class Resample;
+class OfflineMixerWorkers;
 class SampleTrack;
 class WideSampleSequence;
 
@@ -62,9 +63,13 @@ public:
    bool Terminates() const override;
    void Reposition(double time, bool skipping);
 
+   void SetOfflineWorkers(OfflineMixerWorkers *workers) { mOfflineWorkers = workers; }
+
    bool VariableRates() const { return mResampleParameters.mVariableRates; }
 
 private:
+   std::optional<size_t> AcquireOnOwner(Buffers &data, size_t bound);
+   OfflineMixerWorkers *mOfflineWorkers{};
    void MakeResamplers();
 
    //! Cut the queue into blocks of this finer size

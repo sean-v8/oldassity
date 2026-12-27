@@ -12,6 +12,7 @@
 
 **********************************************************************/
 #include "MixerSource.h"
+#include "OfflineMixerWorkers.h"
 
 #include "AudioGraphBuffers.h"
 #include "Envelope.h"
@@ -338,6 +339,13 @@ bool MixerSource::AcceptsBlockSize(size_t blockSize) const
 #define stackAllocate(T, count) static_cast<T*>(alloca(count * sizeof(T)))
 
 std::optional<size_t> MixerSource::Acquire(Buffers &data, size_t bound)
+{
+   if (mOfflineWorkers)
+      return mOfflineWorkers->OnOwner([&] { return AcquireOnOwner(data, bound); });
+   return AcquireOnOwner(data, bound);
+}
+
+std::optional<size_t> MixerSource::AcquireOnOwner(Buffers &data, size_t bound)
 {
    assert(AcceptsBuffers(data));
    assert(AcceptsBlockSize(data.BlockSize()));

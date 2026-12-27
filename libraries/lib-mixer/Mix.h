@@ -24,6 +24,7 @@ class BoundedEnvelope;
 class EffectStage;
 namespace AudioGraph{ class Source; }
 class MixerSource;
+class OfflineMixerWorkers;
 class TrackList;
 class WideSampleSequence;
 
@@ -72,7 +73,9 @@ class MIXER_API Mixer : private AudioGraph::Source {
          //! Null or else must have a lifetime enclosing this object's
          MixerSpec *mixerSpec = nullptr,
          bool applytTrackGains = true,
-         Stages masterEffects = {});
+         Stages masterEffects = {}, unsigned offlineWorkers = 1);
+
+   size_t OfflineWorkerCount() const;
 
    Mixer(const Mixer&) = delete;
    Mixer &operator=(const Mixer&) = delete;
@@ -178,7 +181,14 @@ class MIXER_API Mixer : private AudioGraph::Source {
    std::vector<AudioGraph::Buffers> mStageBuffers;
    std::vector<std::unique_ptr<EffectStage>> mStages;
 
-   struct Source { MixerSource &upstream; AudioGraph::Source &downstream; };
+   struct Source {
+      MixerSource &upstream;
+      AudioGraph::Source &downstream;
+      std::unique_ptr<Buffers> workerBuffer;
+      std::optional<size_t> workerResult;
+   };
+   std::vector<size_t> mWorkerSources;
+   std::unique_ptr<OfflineMixerWorkers> mOfflineWorkers;
    std::vector<Source> mDecoratedSources;
 };
 #endif
