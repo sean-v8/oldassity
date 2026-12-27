@@ -2035,12 +2035,15 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          return;
       const int x = mPreviewStage->GetClientSize().x / 2;
       const auto &rows = TrackWaveformPreview::StageRows(*track);
-      const auto selected = TrackWaveformPreview::SelectedStage(*track);
+      const auto *displayed = TrackWaveformPreview::Find(*track);
+      // Match WaveformView: a stale selected preview draws the source waveform.
+      const auto selected = displayed && !displayed->IsStale(*track)
+         ? TrackWaveformPreview::SelectedStage(*track) : 0;
       const auto selectedRow = selected && selected <= rows.size()
          ? rows[selected - 1] + 1
          : TrackWaveformPreview::IsShowingBeforeClipNormalization(*track) ? 0 : sourceGainStop;
       const auto &chain = RealtimeEffectList::Get(*track);
-      const auto alias = mBypassedPreviewRow && *mBypassedPreviewRow == selectedRow
+      const auto alias = selected && mBypassedPreviewRow && *mBypassedPreviewRow == selectedRow
          ? chain.GetStateAt(*mBypassedPreviewRow) : nullptr;
       const auto selectedStop = mPreviewDragStop.value_or(
          IsPreviewNormalization(alias) && !alias->IsEnabled() ? selectedRow + 1 : selectedRow);
