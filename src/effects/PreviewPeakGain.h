@@ -7,6 +7,12 @@ struct EffectSettings;
 class EffectSettingsAccess;
 
 namespace PreviewPeakGain {
+// Match the two-decimal gain display without quantizing audible changes.
+constexpr double NormalizationGain(double db)
+{
+   return db > -0.005 && db < 0.005 ? 0.0 : db;
+}
+
 struct Normalization {
    int mode{}; // 0: legacy fixed gain, 1: peak, 2: loudness
    double peakTarget{-0.02};

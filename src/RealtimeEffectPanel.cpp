@@ -553,6 +553,7 @@ namespace
    {
       SourceNormalization result;
       bool first = true;
+      bool hasNormalizationAdjustment = false;
       double gain{};
       for (const auto &interval : track.Intervals())
          for (size_t channel = 0; channel < track.NChannels(); ++channel) {
@@ -562,8 +563,10 @@ namespace
             const auto target = clip->GetClipGainTarget();
             const auto value = target
                ? std::optional{std::make_pair(clip->IsClipGainLoudness(), *target)} : std::nullopt;
-            const auto gainDb = 20.0 * std::log10(
-               clip->GetClipGain() / clip->GainBeforeClipNormalization());
+            const auto base = clip->GainBeforeClipNormalization();
+            const auto gainDb = PreviewPeakGain::NormalizationGain(
+               20.0 * std::log10(clip->GetClipGain() / base));
+            hasNormalizationAdjustment |= target.has_value() && gainDb != 0.0;
             if (first) {
                result.gainDb = gainDb;
                result.target = value;
@@ -575,7 +578,9 @@ namespace
                result.mixedGain |= std::abs(gainDb - result.gainDb) >= 0.005;
             }
          }
-      if (result.mixed)
+      // A stored target alone does not mean normalization changes the audio.
+      // Keep the group active if any clip/channel has a real adjustment.
+      if (result.mixed || !hasNormalizationAdjustment)
          result.target.reset();
       return result;
    }
@@ -919,7 +924,8 @@ namespace
             style(mLoudnessTarget);
             const auto showResult = [&](wxStaticText *control, int mode) {
                style(control);
-               update(control, active && norm->mode == mode
+               update(control, active && norm->mode == mode &&
+                  PreviewPeakGain::NormalizationGain(gain) != 0.0
                   ? wxString::Format("(%+.2f dB)", gain) : wxString{});
             };
             showResult(mPeakResult, 1);
@@ -1002,7 +1008,7 @@ namespace
             }
             target = value;
          }
-         const bool active = edit ? wasActive : !(wasActive && norm->mode == mode);
+         bool active = edit ? wasActive : !(wasActive && norm->mode == mode);
          if (!edit || !wasActive)
             norm->mode = mode;
          std::optional<double> gain;
@@ -1012,13 +1018,15 @@ namespace
                                                   : 10.0 * std::log10(preview->loudness);
             const auto value = (norm->mode == 1 ? norm->peakTarget : norm->loudnessTarget) - measured;
             if (std::isfinite(value) && std::abs(value) <= 300.0)
-               gain = value;
+               gain = PreviewPeakGain::NormalizationGain(value);
          }
          if (!edit && active && !gain) {
             RefreshPreviewGainLabel();
             BasicUI::ShowMessageBox(XO("Generate a fresh preview with measurable audio before enabling this normalization."));
             return;
          }
+         if (gain && *gain == 0.0)
+            active = false;
          auto settings = current;
          PreviewPeakGain::SetNormalization(settings, *norm);
          if (gain)

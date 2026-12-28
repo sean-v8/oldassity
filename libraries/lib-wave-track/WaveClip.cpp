@@ -417,7 +417,10 @@ void WaveClip::SetClipGain(double gain, std::optional<double> target, bool loudn
 {
    if (!std::isfinite(gain) || gain <= 0.0)
       return;
-   if (std::round(2000.0 * std::log10(gain)) == 0.0)
+   if (target && normalizationBase && *normalizationBase > 0.0 &&
+       std::round(2000.0 * std::log10(gain / *normalizationBase)) == 0.0)
+      gain = *normalizationBase;
+   else if (std::round(2000.0 * std::log10(gain)) == 0.0)
       gain = 1.0;
    if (!target) {
       loudness = false;

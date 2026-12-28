@@ -1488,8 +1488,9 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
             ? normalization.peakTarget - 20.0 * std::log10(peak)
             : normalization.loudnessTarget - 10.0 * std::log10(input.loudness);
          if (std::isfinite(gain) && std::abs(gain) <= 300.0) {
-            PreviewPeakGain::SetGain(settings, gain);
-            updatedGains.emplace_back(stages.rows[boundary], gain);
+            const auto adjustment = PreviewPeakGain::NormalizationGain(gain);
+            PreviewPeakGain::SetGain(settings, adjustment);
+            updatedGains.emplace_back(stages.rows[boundary], adjustment);
          }
          // Reuse the unscaled audio checkpoint. The next batch runs this gain
          // before its first measured effect, with no extra PCM copy.
@@ -1508,7 +1509,17 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
    for (const auto &[row, gain] : updatedGains) {
       const auto state = chain.GetStateAt(row);
       auto settings = state->GetSettings();
-      if (PreviewPeakGain::Read(settings) == gain)
+      if (gain == 0.0) {
+         // This virtual stage passed its input through unchanged. Remove
+         // its rail stop before signing the remaining stages for the new chain.
+         settings.extra.SetActive(false);
+         const auto pos = std::find(stages.rows.begin(), stages.rows.end(), row);
+         const auto index = pos - stages.rows.begin();
+         stages.rows.erase(pos);
+         stages.outputs.erase(stages.outputs.begin() + index);
+         stages.audio.erase(stages.audio.begin() + index);
+      }
+      else if (PreviewPeakGain::Read(settings) == gain)
          continue;
       PreviewPeakGain::SetGain(settings, gain);
       state->RestoreSettings(std::move(settings));
