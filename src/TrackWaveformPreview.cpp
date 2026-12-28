@@ -54,7 +54,6 @@ constexpr size_t levelRatio = 16;
 
 struct TrackStages
 {
-   std::weak_ptr<const WaveTrack> sourceTrack;
    std::vector<TrackWaveformPreview> outputs;
    std::vector<size_t> rows;
    std::vector<TrackListHolder> audio;
@@ -76,7 +75,7 @@ struct PreviewCache : ClientData::Base, XMLTagHandler
    std::map<size_t, TrackStages> restored;
    size_t readingTrack{};
    bool readValid{};
-   bool writeOnClose{};
+   std::vector<TrackListHolder> *writingAudio{};
    TrackId previewing;
    std::optional<TrackWaveformPreview::Progress> progress;
    std::map<TrackId, TrackStages> entries;
@@ -99,7 +98,8 @@ const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
 };
 
 wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
-   bool persistent = false, bool effectsOnly = false, bool includeEnvelopes = true)
+   bool persistent = false, bool effectsOnly = false, bool includeEnvelopes = true,
+   std::optional<size_t> omitRow = {})
 {
    XMLStringWriter writer;
    writer.StartTag("preview");
@@ -112,6 +112,8 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
    const auto count = lastRow ? std::min(*lastRow + 1, chain.GetStatesCount())
                               : chain.GetStatesCount();
    for (size_t index = 0; index < count; ++index) {
+      if (omitRow && index == *omitRow)
+         continue;
       const auto state = chain.GetStateAt(index);
       state->WriteXML(writer);
       // Checkpoints generated with the older wet mix must be regenerated.
@@ -128,10 +130,8 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
    for (const auto channel : track.Channels())
       for (const auto &clip : channel->GetTrack().GetClips()) {
          writer.StartTag("clip");
-         if (!persistent) {
-            writer.WriteAttr("identity", wxString::Format("%p", static_cast<const void *>(clip.get())));
-            writer.WriteAttr("revision", static_cast<long>(clip->GetAudioRevision()));
-         }
+         if (!persistent)
+            writer.WriteAttr("identity", clip->GetAudioIdentity());
          const int digits = persistent ? 8 : 17;
          writer.WriteAttr("offset", clip->GetSequenceStartTime(), digits);
          writer.WriteAttr("trimLeft", clip->GetTrimLeft(), digits);
@@ -548,7 +548,6 @@ void RestorePreviews(PreviewCache &cache)
       stages.rows.resize(valid);
       stages.audio.resize(valid);
       stages.selected = valid;
-      stages.sourceTrack = track->SharedPointer<WaveTrack>();
       cache.entries.try_emplace(track->GetId(), std::move(stages));
    }
    cache.restored.clear();
@@ -567,11 +566,7 @@ const TrackStages *FindStages(const WaveTrack &track)
    if (found == cache->entries.end())
       return nullptr;
    const auto &stages = found->second;
-   // Undo restores a new track object with the same ID. Only a preview
-   // drawn from the live source can follow it without fresh rendering.
-   if (stages.sourceTrack.lock().get() != &track &&
-       (stages.outputs.empty() || !stages.outputs.front().sourceInverted))
-      return nullptr;
+   // Per-stage signatures validate audio across Undo track replacements.
    return &stages;
 }
 
@@ -580,7 +575,7 @@ const TrackStages *FindStages(const WaveTrack &track)
 static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
    [](const AudacityProject &project, XMLWriter &writer) {
       const auto *cache = const_cast<AudacityProject &>(project).Find<PreviewCache>(cacheKey);
-      if (!cache || !cache->writeOnClose)
+      if (!cache || !cache->writingAudio)
          return;
       writer.StartTag(cacheTag);
       writer.WriteAttr("version", 1);
@@ -600,6 +595,7 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
          writer.WriteAttr("requested", stages ? stages->requestedResolution : size_t{});
          if (!persistent.empty()) {
             const auto &entry = mix->second;
+            cache->writingAudio->push_back(entry.audio);
             const auto *audio = *entry.audio->Any<const WaveTrack>().begin();
             size_t clips{};
             for (const auto channel : audio->Channels())
@@ -666,6 +662,7 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
                writer.EndTag("previewpeaks");
             }
             if (audio) {
+               cache->writingAudio->push_back(audio);
                const auto *leader = *audio->Any<const WaveTrack>().begin();
                for (size_t channel = 0; channel < leader->NChannels(); ++channel)
                   for (const auto &block : leader->GetChannel(channel)->GetTrack()
@@ -688,7 +685,8 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
 const TrackWaveformPreview *TrackWaveformPreview::Find(const WaveTrack &track)
 {
    const auto *stages = FindStages(track);
-   return stages && stages->selected ? &stages->outputs[stages->selected - 1] : nullptr;
+   const auto selected = stages ? SelectedStage(track) : 0;
+   return selected ? &stages->outputs[selected - 1] : nullptr;
 }
 
 const TrackWaveformPreview *TrackWaveformPreview::FindRow(const WaveTrack &track, size_t row)
@@ -749,7 +747,10 @@ size_t TrackWaveformPreview::StageCount(const WaveTrack &track)
 size_t TrackWaveformPreview::SelectedStage(const WaveTrack &track)
 {
    const auto *stages = FindStages(track);
-   return stages ? stages->selected : 0;
+   auto selected = stages ? stages->selected : 0;
+   while (selected && stages->outputs[selected - 1].IsStale(track))
+      --selected;
+   return selected;
 }
 
 void TrackWaveformPreview::SelectStage(WaveTrack &track, size_t stage)
@@ -809,9 +810,17 @@ bool TrackWaveformPreview::HasAudioCache(AudacityProject &project)
           !Signature(*track, {}, true).empty())
          return true;
       const auto entry = cache->entries.find(track->GetId());
-      if (entry != cache->entries.end() && !entry->second.audio.empty() &&
-          entry->second.audio.front() && !entry->second.outputs.front().IsStale(*track))
-         return true;
+      if (entry == cache->entries.end())
+         continue;
+      const auto &stages = entry->second;
+      for (size_t i = 0; i < stages.outputs.size(); ++i) {
+         const auto &output = stages.outputs[i];
+         if (output.sourceInverted || output.IsStale(*track) ||
+             Signature(*track, output.row, true).empty())
+            break;
+         if (i < stages.audio.size() && stages.audio[i])
+            return true;
+      }
    }
    return false;
 }
@@ -821,22 +830,20 @@ bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project)
    if (!HasAudioCache(project))
       return true;
    auto &cache = project.Get<PreviewCache>(cacheKey);
-   struct ResetFlag { bool &flag; ~ResetFlag() { flag = false; } } reset{cache.writeOnClose};
-   cache.writeOnClose = true;
-   if (!ProjectFileIO::Get(project).UpdateSaved())
+   // Lock exactly the audio referenced by the successful XML write.
+   // Locking discarded stages leaves orphan blocks on the next open.
+   std::vector<TrackListHolder> written;
+   struct Reset {
+      PreviewCache &cache;
+      ~Reset() { cache.writingAudio = nullptr; }
+   } reset{cache};
+   cache.writingAudio = &written;
+   if (!ProjectFileIO::Get(project).UpdateSaved() || written.empty())
       return false;
-   for (const auto &[id, stages] : cache.entries)
-      for (const auto &audio : stages.audio)
-         if (audio)
-            for (auto *track : audio->Any<WaveTrack>())
-               track->CloseLock();
-   for (const auto *track : TrackList::Get(project).Any<WaveTrack>()) {
-      const auto mix = cache.mixCheckpoints.find(track->GetId());
-      if (mix != cache.mixCheckpoints.end() && mix->second.signature == Signature(*track) &&
-          !Signature(*track, {}, true).empty())
-         for (auto *audio : mix->second.audio->Any<WaveTrack>())
-            audio->CloseLock();
-   }
+   for (const auto &audio : written)
+      for (auto *track : audio->Any<WaveTrack>())
+         track->CloseLock();
+   wxLogMessage("Preview cache: retained %zu audio entries on close", written.size());
    return true;
 }
 
@@ -1087,7 +1094,6 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       return false;
 
    TrackStages stages;
-   stages.sourceTrack = track.SharedPointer<WaveTrack>();
    stages.requestedResolution = resolution;
    auto effects = GetEffectStages(track, &stages.rows);
    if (effects.empty()) {
@@ -1980,7 +1986,12 @@ void TrackWaveformPreview::InsertedBypassedStage(WaveTrack &track, size_t row)
       if (output.row >= row) {
          ++output.row;
          stages.rows[index] = output.row;
-         output.signature = Signature(track, output.row);
+         // Reconstruct the old chain before trusting the cached samples.
+         const auto inserted = RealtimeEffectList::Get(track).GetStateAt(row);
+         if (inserted && !inserted->IsEnabled() &&
+             output.signature == Signature(track, output.row, false,
+                output.sourceInverted, true, row))
+            output.signature = Signature(track, output.row, false, output.sourceInverted);
       }
    }
 }

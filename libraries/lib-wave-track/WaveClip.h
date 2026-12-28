@@ -191,6 +191,7 @@ public:
       return mClipGainTarget ? mClipNormalizationBase.value_or(1.0) : GetClipGain();
    }
    wxString GetClipGainLabel() const;
+   long long GetAudioIdentity() const { return mAudioIdentity; }
    unsigned GetAudioRevision() const { return mAudioRevision; }
 
    int GetColourIndex() const { return mColourIndex; }
@@ -646,6 +647,8 @@ private:
    std::optional<double> mClipNormalizationBase;
    bool mSharedClipNormalization{};
    bool mClipGainLoudness{};
+   static long long NextAudioIdentity();
+   long long mAudioIdentity{NextAudioIdentity()};
    unsigned mAudioRevision{};
 
    //! Cut Lines are nothing more than ordinary wave clips, with the

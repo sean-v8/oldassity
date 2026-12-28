@@ -812,8 +812,12 @@ void ProjectFileManager::CompactProjectOnClose(bool keepPreviews)
       for (auto wt : mLastSavedTracks->Any<WaveTrack>())
          wt->CloseLock();
 
-      if (keepPreviews)
+      if (keepPreviews) {
+         // The writer locked saved audio. Release omitted stages before
+         // SetBypass can disable deletion of their unreferenced blocks.
+         TrackWaveformPreview::ClearAudioCache(project);
          return;
+      }
 
       // Attempt to compact the project
       projectFileIO.Compact( { mLastSavedTracks.get() } );

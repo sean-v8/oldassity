@@ -37,6 +37,12 @@ WaveClipListener::~WaveClipListener()
 {
 }
 
+long long WaveClip::NextAudioIdentity()
+{
+   static std::atomic<long long> next{1};
+   return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 WaveClip::WaveClip(size_t width,
    const SampleBlockFactoryPtr &factory,
    sampleFormat format, int rate, int colourIndex)
@@ -80,6 +86,11 @@ WaveClip::WaveClip(
    mClipGainLoudness = orig.mClipGainLoudness;
    mClipNormalizationBase = orig.mClipNormalizationBase;
    mSharedClipNormalization = orig.mSharedClipNormalization;
+
+   // Undo duplicates complete clips in the same project. Range copies
+   // and unflushed recordings must keep their own identities.
+   if (factory == orig.GetSequence(0)->GetFactory() && !orig.GetAppendBufferLen())
+      mAudioIdentity = orig.mAudioIdentity;
 
    mName = orig.mName;
 
@@ -440,6 +451,8 @@ wxString WaveClip::GetClipGainLabel() const
 
 void WaveClip::MarkChanged() // NOFAIL-GUARANTEE
 {
+   // Independent edits of the same undo snapshot must never collide.
+   mAudioIdentity = NextAudioIdentity();
    ++mAudioRevision;
    Caches::ForEach( std::mem_fn( &WaveClipListener::MarkChanged ) );
 }
