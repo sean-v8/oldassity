@@ -41,7 +41,9 @@ public:
       for (std::size_t i = 0; i < length; ++i) {
          const auto sample = input[i];
          mWet = bypass ? std::max(0.0, mWet-fade) : std::min(1.0, mWet+fade);
-         output[i] = mDry[mFill] + mWet * (mOutput[mFill]-mDry[mFill]);
+         // Avoid a float subtraction and cancellation at the fade endpoints.
+         output[i] = mWet == 1.0 ? mOutput[mFill] : mWet == 0.0 ? mDry[mFill]
+            : mDry[mFill] + mWet * (mOutput[mFill] - mDry[mFill]);
          mAudio[mFill++] = sample;
          if (mFill == mBlock) { Finish(s); mFill = 0; }
       }
