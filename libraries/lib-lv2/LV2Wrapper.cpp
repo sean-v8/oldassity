@@ -66,13 +66,13 @@ void LV2Wrapper::ConnectControlPorts(
    EffectOutputs *pOutputs)
 {
    const auto instance = &GetInstance();
-   static float blackHole;
+   if (!pOutputs)
+      mUnusedOutputs.resize(ports.mControlPorts.size());
    auto pValues = static_cast<LV2EffectOutputs *>(pOutputs);
 
    // Connect all control ports
    const auto latencyPort = ports.mLatencyPort;
-   if (latencyPort >= 0)
-      lilv_instance_connect_port(instance, latencyPort, &mLatency);
+   mLatency = 0.0f;
 
    auto &values = settings.values;
    size_t index = 0;
@@ -81,8 +81,11 @@ void LV2Wrapper::ConnectControlPorts(
          // Settings slots for input ports must pass to the library
          // as nominal pointers to non-const
          ? &const_cast<float&>(values[index])
+         // Bind once. A second connection would replace the latency slot.
+         : latencyPort >= 0 && port->mIndex == static_cast<unsigned>(latencyPort)
+            ? &mLatency
          : pValues ? &pValues->values[index]
-         : &blackHole
+         : &mUnusedOutputs[index]
       ;
       lilv_instance_connect_port(instance, port->mIndex, location);
       ++index;

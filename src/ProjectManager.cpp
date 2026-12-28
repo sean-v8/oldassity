@@ -490,6 +490,7 @@ void ProjectManager::OnCloseWindow(wxCloseEvent & event)
    // and write an autosave snapshot from their close handlers.
    window.Publish(ProjectWindowDestroyedMessage {});
 
+   bool keepPreviews = false;
    // MY: Use routine here so other processes can make same check
    bool bHasTracks = !tracks.empty();
 
@@ -520,12 +521,24 @@ void ProjectManager::OnCloseWindow(wxCloseEvent & event)
             event.Veto();
             return;
          }
+         // Discard only the edits. A track-only compact would overwrite
+         // the last saved document and strip its Preview references.
+         if (result == wxNO && !projectFileIO.IsTemporary() &&
+             TrackWaveformPreview::HasSavedAudio(project)) {
+            if (!GuardedCall<bool>([&] { return projectFileIO.AutoSaveDelete(); })) {
+               AudacityMessageBox(XO("Could not discard the autosave. The project is still open."));
+               event.Veto();
+               return;
+            }
+            keepPreviews = true;
+         }
       }
    }
-   bool keepPreviews = false;
-   if (!projectFileIO.IsTemporary() && !UndoManager::Get(project).UnsavedChanges() &&
-       TrackWaveformPreview::HasAudioCache(project)) {
-      if (event.CanVeto() && !sbSkipPromptingForSave) {
+   const bool canUpdateCache = !projectFileIO.IsTemporary() &&
+      !UndoManager::Get(project).UnsavedChanges();
+   const bool hasPreviews = canUpdateCache && TrackWaveformPreview::HasAudioCache(project);
+   if (hasPreviews || (canUpdateCache && TrackWaveformPreview::HasSavedAudio(project))) {
+      if (hasPreviews && event.CanVeto() && !sbSkipPromptingForSave) {
          wxMessageDialog dialog(&window,
             XO("Keep the rendered previews for the next time you open this project?").Translation(),
             XO("Preview Cache").Translation(), wxYES_NO | wxCANCEL | wxICON_QUESTION | wxYES_DEFAULT);
@@ -539,10 +552,9 @@ void ProjectManager::OnCloseWindow(wxCloseEvent & event)
          keepPreviews = choice == wxID_YES;
       }
       else
-         keepPreviews = true;
+         keepPreviews = hasPreviews;
       const auto stored = GuardedCall<bool>([&] {
-         return keepPreviews ? TrackWaveformPreview::SaveAudioCacheOnClose(project)
-                             : projectFileIO.UpdateSaved();
+         return TrackWaveformPreview::SaveAudioCacheOnClose(project, keepPreviews);
       });
       if (!stored) {
          keepPreviews = false;

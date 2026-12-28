@@ -23,6 +23,7 @@
 #include "LV2Instance.h"
 #include "LV2Wrapper.h"
 #include "AudacityException.h"
+#include <cmath>
 
 LV2Instance::LV2Instance(
    const PerTrackEffect &effect, const LV2FeaturesList &features,
@@ -99,12 +100,33 @@ unsigned LV2Instance::GetAudioOutCount() const
    return mPorts.mAudioOut;
 }
 
-auto LV2Instance::GetLatency(const EffectSettings &, double) const
+namespace {
+size_t ReportedDelay(const LV2Wrapper &wrapper, double rate)
+{
+   const double frames = wrapper.GetLatency();
+   // Reject invalid reports rather than turning a negative float into
+   // a huge unsigned pre-roll. The host expects whole sample frames.
+   if (!std::isfinite(frames) || frames <= 0 || frames > rate * 60)
+      return 0;
+   return static_cast<size_t>(std::llround(frames));
+}
+}
+
+size_t LV2Instance::GetRealtimeLookahead(double rate) const
+{
+   if (mSlaves.empty() || mLspEnabledPort < 0)
+      return 0;
+   return std::max(mInitialLookahead, ReportedDelay(*mSlaves.front(), rate));
+}
+
+auto LV2Instance::GetLatency(const EffectSettings &, double rate) const
    -> SampleCount
 {
-   if (mMaster && mUseLatency && mPorts.mLatencyPort >= 0)
-      return mMaster->GetLatency();
-   return 0;
+   if (!mUseLatency || mPorts.mLatencyPort < 0)
+      return 0;
+   if (!mSlaves.empty())
+      return mLspEnabledPort < 0 ? 0 : ReportedDelay(*mSlaves.front(), rate);
+   return mMaster ? ReportedDelay(*mMaster, rate) : 0;
 }
 
 // Start of destructive processing path
@@ -150,8 +172,29 @@ size_t LV2Instance::ProcessBlock(EffectSettings &,
    return size;
 }
 
-bool LV2Instance::RealtimeInitialize(EffectSettings &, double)
+bool LV2Instance::RealtimeInitialize(EffectSettings &settings, double rate)
 {
+   mRolling = settings.extra.GetActive();
+   mLspEnabledPort = -1;
+   mInitialLookahead = 0;
+   if (mUseLatency && mPorts.mLatencyPort >= 0 && !mPorts.mLspPluginURI.empty()) {
+      const auto &values = GetSettings(settings).values;
+      for (size_t i = 0; i < mPorts.mControlPorts.size() && i < values.size(); ++i) {
+         const auto &port = *mPorts.mControlPorts[i];
+         if (!port.mIsInput)
+            continue;
+         if (port.mSymbol == wxT("enabled")) {
+            mLspEnabledPort = port.mIndex;
+            mLspEnabledIndex = i;
+         }
+         // Allow a short selection to drain even before the first run
+         // reports its actual latency. This only budgets trailing silence.
+         if ((port.mSymbol == wxT("sla") || port.mSymbol.StartsWith(wxT("sla_"))) &&
+             values[i] > 0 && values[i] <= 200)
+            mInitialLookahead = std::max(mInitialLookahead,
+               static_cast<size_t>(std::ceil(rate * values[i] / 1000.0)));
+      }
+   }
    for (auto & state : mPortStates.mCVPortStates)
       state.mBuffer.reinit(GetBlockSize(), state.mpPort->mIsInput);
    return true;
@@ -208,15 +251,12 @@ bool LV2Instance::RealtimeProcessStart(MessagePackage &)
    return true;
 }
 
-size_t LV2Instance::RealtimeProcess(size_t group, EffectSettings &,
+size_t LV2Instance::RealtimeProcess(size_t group, EffectSettings &settings,
    const float *const *inbuf, float *const *outbuf, size_t numSamples)
 {
    if (group >= mSlaves.size())
       return 0;
    assert(numSamples <= (size_t) GetBlockSize());
-
-   if (group < 0 || group >= (int) mSlaves.size())
-      return 0;
 
    const auto slave = mSlaves[group].get();
    const auto instance = &slave->GetInstance();
@@ -228,7 +268,13 @@ size_t LV2Instance::RealtimeProcess(size_t group, EffectSettings &,
          port->mIndex,
          const_cast<float*>(port->mIsInput ? inbuf[i++] : outbuf[o++]));
 
-   if (mRolling) {
+   // In a delayed LSP chain, direct passthrough would advance the dry
+   // track relative to the other tracks whenever the host bypasses it.
+   const bool delayedDry = !mRolling && mLspEnabledPort >= 0 &&
+      (mInitialLookahead || slave->GetLatency() > 0);
+   if (delayedDry)
+      lilv_instance_connect_port(instance, mLspEnabledPort, &mDisabled);
+   if (mRolling || delayedDry) {
       // A processing scope may run no audio blocks while paused. Leave UI
       // messages queued until there is a processor ready to consume them.
       if (mFirstRealtimeBlock) {
@@ -248,10 +294,18 @@ size_t LV2Instance::RealtimeProcess(size_t group, EffectSettings &,
       else
          lilv_instance_run(instance, numSamples);
    }
-   else
-      while (--i >= 0)
-         for (decltype(numSamples) s = 0; s < numSamples; s++)
-            outbuf[i][s] = inbuf[i][s];
+   else {
+      for (int channel = 0; channel < o; ++channel) {
+         if (channel < i)
+            std::copy_n(inbuf[channel], numSamples, outbuf[channel]);
+         else
+            std::fill_n(outbuf[channel], numSamples, 0.0f);
+      }
+   }
+
+   if (delayedDry)
+      lilv_instance_connect_port(instance, mLspEnabledPort,
+         &GetSettings(settings).values[mLspEnabledIndex]);
 
    // Background thread consumes responses from yet another worker thread
    slave->ConsumeResponses();

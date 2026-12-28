@@ -2233,7 +2233,8 @@ bool ProjectFileIO::UpdateSaved(const TrackList *tracks)
 // of failure.  Callers are believed not to need to do so if they receive 'false'.
 // LLL: All failures checks should now be displaying an error.
 bool ProjectFileIO::SaveProject(
-   const FilePath &fileName, const TrackList *lastSaved)
+   const FilePath &fileName, const TrackList *lastSaved,
+   const BlockIDs &savedCacheBlocks)
 {
    int64_t projectId{};
    if (!IsLinkedProjectName(fileName) &&
@@ -2402,6 +2403,8 @@ bool ProjectFileIO::SaveProject(
          bool recovered = mRecovered;
          SampleBlockIDSet blockids;
          InspectBlocks( *lastSaved, {}, &blockids );
+         // Save As leaves the previous document in the original database.
+         blockids.insert(savedCacheBlocks.begin(), savedCacheBlocks.end());
          // TODO: Not sure what to do if the deletion fails
          DeleteBlocks(blockids, true);
          // Don't set mRecovered if any were deleted
@@ -2410,7 +2413,9 @@ bool ProjectFileIO::SaveProject(
 
       // Try to compact the original project file.
       auto empty = TrackList::Create(&mProject);
-      Compact( { lastSaved ? lastSaved : empty.get() }, true );
+      // A track-only compact copy would drop the original cache manifest.
+      if (savedCacheBlocks.empty())
+         Compact( { lastSaved ? lastSaved : empty.get() }, true );
 
       // Safe to close the original project file now. Not much we can do if this fails,
       // but we should still be in good shape since we'll be switching to the newly

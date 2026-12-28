@@ -2,6 +2,7 @@
 
 #if USE_LV2
 #include "LV2EffectBase.h"
+#include "LV2Preferences.h"
 #endif
 #include <wx/log.h>
 #include "effects/Invert.h"
@@ -75,7 +76,17 @@ struct PreviewCache : ClientData::Base, XMLTagHandler
    std::map<size_t, TrackStages> restored;
    size_t readingTrack{};
    bool readValid{};
-   std::vector<TrackListHolder> *writingAudio{};
+   // Keep the saved document alive independently of mutable rail entries.
+   // An irreversible CloseLock on load would leak superseded blocks.
+   std::vector<SampleBlockPtr> savedBlocks;
+   std::vector<SampleBlockPtr> *writingBlocks{};
+   void ProtectSaved() noexcept
+   {
+      for (const auto &block : savedBlocks)
+         block->CloseLock();
+      savedBlocks.clear();
+   }
+   ~PreviewCache() override { ProtectSaved(); }
    TrackId previewing;
    std::optional<TrackWaveformPreview::Progress> progress;
    std::map<TrackId, TrackStages> entries;
@@ -97,6 +108,48 @@ const AudacityProject::AttachedObjects::RegisteredFactory cacheKey{
    [](AudacityProject &project) { return std::make_unique<PreviewCache>(project); }
 };
 
+#if USE_LV2
+bool NeedsLV2RenderVersion(const RealtimeEffectState &state)
+{
+   const auto *effect = dynamic_cast<const LV2EffectBase *>(state.GetEffect());
+   if (!effect || effect->mPorts.mLatencyPort < 0 || !state.IsEnabled())
+      return false;
+   // Preserve existing zero-latency LSP caches. Old lookahead renders
+   // contain leading silence and may be missing the end of the signal.
+   const auto &uri = effect->mPorts.mLspPluginURI;
+   const bool eq = uri.find("/para_equalizer_") != std::string::npos;
+   const bool multi = uri.find("/mb_compressor_") != std::string::npos ||
+      uri.find("/mb_gate_") != std::string::npos;
+   const auto *settings = state.GetSettings().cast<LV2EffectSettings>();
+   if (settings && settings->values.size() == effect->mPorts.mControlPorts.size() &&
+       (eq || multi || uri.find("/compressor_") != std::string::npos ||
+        uri.find("/gate_") != std::string::npos)) {
+      bool delayed = false;
+      for (size_t i = 0; i < settings->values.size(); ++i) {
+         const auto &port = *effect->mPorts.mControlPorts[i];
+         const auto value = settings->values[i];
+         if (!port.mIsInput || value == 0)
+            continue;
+         const auto &symbol = port.mSymbol;
+         // The shared hold rule also changed for zero-lookahead presets.
+         if (uri.find("/compressor_") != std::string::npos &&
+             (symbol == wxT("nf") || symbol.StartsWith(wxT("nf_"))))
+            return true;
+         if (symbol.StartsWith(wxT("sla")) ||
+             (eq && (symbol == wxT("decramp") || symbol == wxT("mode"))) ||
+             (multi && symbol == wxT("mode") && value == 2)) {
+            delayed = true;
+         }
+      }
+      if (!delayed)
+         return false;
+   }
+   bool enabled = true;
+   LV2Preferences::GetUseLatency(*effect, enabled);
+   return enabled;
+}
+#endif
+
 wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
    bool persistent = false, bool effectsOnly = false, bool includeEnvelopes = true,
    std::optional<size_t> omitRow = {})
@@ -116,6 +169,13 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
          continue;
       const auto state = chain.GetStateAt(index);
       state->WriteXML(writer);
+#if USE_LV2
+      if (NeedsLV2RenderVersion(*state)) {
+         writer.StartTag("lv2-render");
+         writer.WriteAttr("version", 1);
+         writer.EndTag("lv2-render");
+      }
+#endif
       // Checkpoints generated with the older wet mix must be regenerated.
       if (state->GetSettings().cast<EffectReverbSettings>()) {
          writer.StartTag("reverb-render");
@@ -316,7 +376,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
          if (!block || block->GetSampleCount() > readingMixSamples)
             return reject(wxT("sample block missing or longer than clip"));
          readingMixSamples -= block->GetSampleCount();
-         block->CloseLock();
+         savedBlocks.push_back(block);
          readingMixClip->AppendSharedBlock(block);
          return true;
       }
@@ -407,7 +467,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
             return false;
          // The previously saved manifest can still refer to this block
          // until a new project document is committed or Compact prunes it.
-         block->CloseLock();
+         savedBlocks.push_back(block);
          clip.AppendSharedBlock(block);
          return true;
       }
@@ -548,6 +608,7 @@ void RestorePreviews(PreviewCache &cache)
       stages.rows.resize(valid);
       stages.audio.resize(valid);
       stages.selected = valid;
+      wxLogMessage("Preview restore: %s restored %zu valid stages", track->GetName(), valid);
       cache.entries.try_emplace(track->GetId(), std::move(stages));
    }
    cache.restored.clear();
@@ -574,9 +635,13 @@ const TrackStages *FindStages(const WaveTrack &track)
 
 static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
    [](const AudacityProject &project, XMLWriter &writer) {
-      const auto *cache = const_cast<AudacityProject &>(project).Find<PreviewCache>(cacheKey);
-      if (!cache || !cache->writingAudio)
+      auto *cache = const_cast<AudacityProject &>(project).Find<PreviewCache>(cacheKey);
+      if (!cache || !cache->writingBlocks)
          return;
+      // Only the first document is the live save. A subsequent compact
+      // copy of the old file must never acquire this manifest.
+      auto &written = *cache->writingBlocks;
+      cache->writingBlocks = nullptr;
       writer.StartTag(cacheTag);
       writer.WriteAttr("version", 1);
       writer.WriteAttr("byteorder", static_cast<int>(wxBYTE_ORDER));
@@ -595,7 +660,6 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
          writer.WriteAttr("requested", stages ? stages->requestedResolution : size_t{});
          if (!persistent.empty()) {
             const auto &entry = mix->second;
-            cache->writingAudio->push_back(entry.audio);
             const auto *audio = *entry.audio->Any<const WaveTrack>().begin();
             size_t clips{};
             for (const auto channel : audio->Channels())
@@ -616,6 +680,7 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
                   writer.WriteAttr("samples", clip->GetVisibleSampleCount().as_long_long());
                   for (const auto &block : clip->GetSequence(0)->GetBlockArray()) {
                      writer.StartTag("mixblock");
+                     written.push_back(block.sb);
                      writer.WriteAttr("blockid", block.sb->GetBlockID());
                      writer.EndTag("mixblock");
                   }
@@ -662,13 +727,13 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
                writer.EndTag("previewpeaks");
             }
             if (audio) {
-               cache->writingAudio->push_back(audio);
                const auto *leader = *audio->Any<const WaveTrack>().begin();
                for (size_t channel = 0; channel < leader->NChannels(); ++channel)
                   for (const auto &block : leader->GetChannel(channel)->GetTrack()
                         .GetClips().front()->GetSequence(0)->GetBlockArray()) {
                      writer.StartTag("previewblock");
                      writer.WriteAttr("channel", channel);
+                     written.push_back(block.sb);
                      writer.WriteAttr("blockid", block.sb->GetBlockID());
                      writer.EndTag("previewblock");
                   }
@@ -682,10 +747,18 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
 
 }
 
+static size_t DisplayedStage(const WaveTrack &track, const TrackStages *stages)
+{
+   auto selected = stages ? stages->selected : 0;
+   while (selected && stages->outputs[selected - 1].IsStale(track))
+      --selected;
+   return selected;
+}
+
 const TrackWaveformPreview *TrackWaveformPreview::Find(const WaveTrack &track)
 {
    const auto *stages = FindStages(track);
-   const auto selected = stages ? SelectedStage(track) : 0;
+   const auto selected = DisplayedStage(track, stages);
    return selected ? &stages->outputs[selected - 1] : nullptr;
 }
 
@@ -746,11 +819,7 @@ size_t TrackWaveformPreview::StageCount(const WaveTrack &track)
 
 size_t TrackWaveformPreview::SelectedStage(const WaveTrack &track)
 {
-   const auto *stages = FindStages(track);
-   auto selected = stages ? stages->selected : 0;
-   while (selected && stages->outputs[selected - 1].IsStale(track))
-      --selected;
-   return selected;
+   return DisplayedStage(track, FindStages(track));
 }
 
 void TrackWaveformPreview::SelectStage(WaveTrack &track, size_t stage)
@@ -825,36 +894,75 @@ bool TrackWaveformPreview::HasAudioCache(AudacityProject &project)
    return false;
 }
 
-bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project)
+bool TrackWaveformPreview::HasSavedAudio(AudacityProject &project)
 {
-   if (!HasAudioCache(project))
-      return true;
-   auto &cache = project.Get<PreviewCache>(cacheKey);
-   // Lock exactly the audio referenced by the successful XML write.
-   // Locking discarded stages leaves orphan blocks on the next open.
-   std::vector<TrackListHolder> written;
+   const auto *cache = project.Find<PreviewCache>(cacheKey);
+   return cache && !cache->savedBlocks.empty();
+}
+
+namespace {
+template<typename Save>
+bool WriteWithPreviews(PreviewCache &cache, bool keep, Save save)
+{
+   std::vector<SampleBlockPtr> pending;
    struct Reset {
       PreviewCache &cache;
-      ~Reset() { cache.writingAudio = nullptr; }
+      ~Reset() { cache.writingBlocks = nullptr; }
    } reset{cache};
-   cache.writingAudio = &written;
-   if (!ProjectFileIO::Get(project).UpdateSaved() || written.empty())
+   cache.writingBlocks = keep ? &pending : nullptr;
+   if (!save() || (keep && pending.empty())) {
+      // The project document can be written before autosave deletion
+      // fails. Protect both sets until the next successful save.
+      cache.savedBlocks.insert(cache.savedBlocks.end(), pending.begin(), pending.end());
       return false;
-   for (const auto &audio : written)
-      for (auto *track : audio->Any<WaveTrack>())
-         track->CloseLock();
-   wxLogMessage("Preview cache: retained %zu audio entries on close", written.size());
+   }
+   // Only release the previous generation after its replacement succeeded.
+   cache.savedBlocks.swap(pending);
+   wxLogMessage("Preview cache: saved %zu block references", cache.savedBlocks.size());
+   return true;
+}
+}
+
+bool TrackWaveformPreview::SaveProjectWithCache(AudacityProject &project,
+   const wxString &fileName, const TrackList *lastSaved)
+{
+   auto &io = ProjectFileIO::Get(project);
+   auto *cache = project.Find<PreviewCache>(cacheKey);
+   if (!cache)
+      return io.SaveProject(fileName, lastSaved);
+   BlockIDs previous;
+   if (fileName != io.GetFileName())
+      for (const auto &block : cache->savedBlocks)
+         previous.insert(block->GetBlockID());
+   return WriteWithPreviews(*cache, HasAudioCache(project), [&] {
+      return io.SaveProject(fileName, lastSaved, previous);
+   });
+}
+
+bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project, bool keep)
+{
+   auto &cache = project.Get<PreviewCache>(cacheKey);
+   if (!WriteWithPreviews(cache, keep, [&] {
+         return ProjectFileIO::Get(project).UpdateSaved();
+      }))
+      return false;
+   if (keep) {
+      wxLogMessage("Preview cache: retained %zu block references on close",
+         cache.savedBlocks.size());
+      cache.ProtectSaved();
+   }
    return true;
 }
 
 void TrackWaveformPreview::ClearAudioCache(AudacityProject &project)
 {
    if (auto *cache = project.Find<PreviewCache>(cacheKey)) {
+      // On teardown without a new save the old document may still be live.
+      cache->ProtectSaved();
       cache->restored.clear();
       cache->restoredMix.clear();
       cache->mixCheckpoints.clear();
-      for (auto &[id, stages] : cache->entries)
-         stages.audio.clear();
+      cache->entries.clear();
    }
 }
 
@@ -906,7 +1014,8 @@ struct SilenceRule
    double seconds{};
 };
 
-SilenceRule EffectSilenceRule(const RealtimeEffectState &state, const EffectSettings &settings)
+SilenceRule EffectSilenceRule(const RealtimeEffectState &state, const EffectSettings &settings,
+   bool workerOnly = false)
 {
    if (dynamic_cast<const EffectInvert *>(state.GetEffect()))
       return {1, 0};
@@ -948,13 +1057,31 @@ SilenceRule EffectSilenceRule(const RealtimeEffectState &state, const EffectSett
       const auto *values = settings.cast<LV2EffectSettings>();
       if (!effect || !values || values->values.size() != effect->mPorts.mControlPorts.size())
          return {};
+      double settle = 30;
       for (size_t i = 0; i < values->values.size(); ++i) {
          const auto &port = *effect->mPorts.mControlPorts[i];
-         if (port.mIsInput && values->values[i] != 0 &&
-             (port.mSymbol == wxT("sct") || port.mSymbol.StartsWith(wxT("sct_")) || port.mName.StartsWith(wxT("Link ->"))))
+         const auto value = values->values[i];
+         if (!port.mIsInput || value == 0)
+            continue;
+         const auto &symbol = port.mSymbol;
+         if (symbol == wxT("sct") || symbol.StartsWith(wxT("sct_")) ||
+             symbol == wxT("lk2in") || symbol == wxT("lk2sc") ||
+             port.mName.StartsWith(wxT("Link ->")))
             return {};
+         // Internal dynamics may run on a worker even when they must
+         // run continuously. A held envelope has no finite settling time.
+         if (!workerOnly && family == wxT("compressor")) {
+            if (symbol == wxT("nf") || symbol.StartsWith(wxT("nf_")))
+               return {};
+            if (symbol == wxT("rt") || symbol.StartsWith(wxT("rt_")) ||
+                symbol == wxT("at") || symbol.StartsWith(wxT("at_"))) {
+               if (!std::isfinite(value) || value < 0 || value > 30000)
+                  return {};
+               settle = std::max(settle, 2.0 + 20.0 * value / 1000.0);
+            }
+         }
       }
-      return {fftGrid, 30};
+      return {fftGrid, settle};
    }
 #endif
    return {};
@@ -1749,7 +1876,7 @@ bool TrackWaveformPreview::AllowLspOfflineWorker(const WaveTrack &track, size_t 
    const auto *plugin = state ? PluginManager::Get().GetPlugin(state->GetID()) : nullptr;
    // Reuse the same LSP family and internal-sidechain check as sparse renders.
    return plugin && plugin->GetPath().StartsWith(wxT("http://lsp-plug.in/plugins/lv2/")) &&
-      EffectSilenceRule(*state, state->GetSettings()).period != 0;
+      EffectSilenceRule(*state, state->GetSettings(), true).period != 0;
 #else
    (void)track;
    (void)row;
@@ -1773,7 +1900,9 @@ std::shared_ptr<TrackList> TrackWaveformPreview::FindMixCheckpoint(
    if (found == cache->mixCheckpoints.end())
       return {};
    const auto &entry = found->second;
-   if (entry.start != start || entry.end != end) {
+   const auto rate = track.GetRate();
+   const auto sample = [rate](double time) { return std::llround(time * rate); };
+   if (sample(entry.start) != sample(start) || sample(entry.end) != sample(end)) {
       wxLogMessage("Preview cache: %s mix range changed (cached %.9f–%.9f s, requested %.9f–%.9f s)",
          track.GetName(), entry.start, entry.end, start, end);
       return {};
@@ -1795,8 +1924,11 @@ void TrackWaveformPreview::RememberMixCheckpoint(WaveTrack &track, const wxStrin
    double start, double end, std::shared_ptr<TrackList> audio, size_t processedStages)
 {
    const auto [cache, project] = GetCache(track);
-   if (!cache || signature != Signature(track))
+   if (!cache || signature != Signature(track)) {
+      wxLogMessage("Preview cache: skipped %s checkpoint because the source changed",
+         track.GetName());
       return;
+   }
    auto &entries = cache->mixCheckpoints;
    auto &tracks = TrackList::Get(*project);
    for (auto it = entries.begin(); it != entries.end();) {
@@ -1829,7 +1961,8 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
    const auto sameSample = [rate](double a, double b) {
       return std::llround(a * rate) == std::llround(b * rate);
    };
-   if (!std::isfinite(mixStart) || mixStart > track.GetStartTime())
+   if (!std::isfinite(mixStart) ||
+       (mixStart > track.GetStartTime() && !sameSample(mixStart, track.GetStartTime())))
       return miss(wxT("track does not fit render start"));
    const auto &chain = RealtimeEffectList::Get(track);
    const auto firstSensitive = std::find_if(rows.begin(), rows.end(), [&](size_t row) {

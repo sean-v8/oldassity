@@ -2043,10 +2043,8 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          return;
       const int x = mPreviewStage->GetClientSize().x / 2;
       const auto &rows = TrackWaveformPreview::StageRows(*track);
-      const auto *displayed = TrackWaveformPreview::Find(*track);
-      // Match WaveformView: a stale selected preview draws the source waveform.
-      const auto selected = displayed && !displayed->IsStale(*track)
-         ? TrackWaveformPreview::SelectedStage(*track) : 0;
+      // Use the same fallback as WaveformView, including a valid prefix.
+      const auto selected = TrackWaveformPreview::SelectedStage(*track);
       const auto selectedRow = selected && selected <= rows.size()
          ? rows[selected - 1] + 1
          : TrackWaveformPreview::IsShowingBeforeClipNormalization(*track) ? 0 : sourceGainStop;
@@ -2124,6 +2122,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          event.Skip();
          return;
       }
+      mBypassedPreviewRow.reset();
       const auto current = TrackWaveformPreview::SelectedStage(*track);
       const auto count = TrackWaveformPreview::StageCount(*track);
       if (key == WXK_UP) {
@@ -2615,7 +2614,9 @@ void RealtimeEffectPanel::SelectPreviewAt(int y, bool renderMissing)
       const auto *output = TrackWaveformPreview::FindRow(*track, row);
       if (cached != rows.end() && output && !output->IsStale(*track)) {
          const auto stage = static_cast<size_t>(cached - rows.begin()) + 1;
-         if (stage != TrackWaveformPreview::SelectedStage(*track))
+         // Pin an explicit click even if the selected row is currently
+         // visible only as a fallback from a stale downstream stage.
+         if (renderMissing || stage != TrackWaveformPreview::SelectedStage(*track))
             TrackWaveformPreview::SelectStage(*track, stage);
       }
       else if (renderMissing) {

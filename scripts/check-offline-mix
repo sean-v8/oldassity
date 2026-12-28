@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Launch a worker trial or compare two aligned floating-point exports."""
+import argparse
+import ctypes as c
+import os
+import sys
+from contextlib import ExitStack
+
+
+class Info(c.Structure):
+    _fields_ = [('frames', c.c_int64)] + [
+        (name, c.c_int) for name in
+        'samplerate channels format sections seekable'.split()]
+
+
+def compare(paths, stack):
+    import numpy as np
+    lib = c.CDLL('libsndfile.so.1')
+    lib.sf_open.argtypes = [c.c_char_p, c.c_int, c.POINTER(Info)]
+    lib.sf_open.restype = c.c_void_p
+    lib.sf_close.argtypes = [c.c_void_p]
+    lib.sf_readf_float.argtypes = [c.c_void_p, c.c_void_p, c.c_int64]
+    lib.sf_readf_float.restype = c.c_int64
+    inputs = []
+    for path in paths:
+        info = Info()
+        handle = lib.sf_open(os.fsencode(path), 0x10, c.byref(info))
+        if not handle:
+            sys.exit(f'Cannot open {path}')
+        stack.callback(lib.sf_close, handle)
+        if info.format & 0xffff != 6 or info.frames <= 0:
+            sys.exit(f'Expected nonempty 32-bit float audio in {path}')
+        shape = info.frames, info.channels, info.samplerate
+        print(path, 'frames, channels, Hz', *shape)
+        if inputs and shape != reference:
+            sys.exit('Audio dimensions differ')
+        reference = shape
+        inputs.append((handle, np.empty((65536, info.channels), np.float32)))
+    peak = energy = 0.0
+    for start in range(0, info.frames, 65536):
+        n = min(info.frames - start, 65536)
+        for handle, buf in inputs:
+            if lib.sf_readf_float(handle, buf.ctypes.data, n) != n:
+                sys.exit('Short read')
+            if not np.isfinite(buf[:n]).all():
+                sys.exit(f'Nonfinite audio in block starting at {start}')
+        diff = inputs[0][1][:n].astype(np.float64) - inputs[1][1][:n]
+        if not peak and diff.any():
+            i, j = np.unravel_index((diff != 0).argmax(), diff.shape)
+            print('First difference at frame', start + i, 'channel', j + 1)
+        peak = max(peak, abs(diff).max())
+        energy += (diff * diff).sum()
+    print('Peak residual', peak, 'RMS', (energy / info.frames / info.channels)**0.5)
+    return int(peak != 0)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(required=True, dest='action')
+    run = sub.add_parser('run', help='Close any running instance first')
+    run.add_argument('workers', choices=['1', '2', '4', '8'])
+    run.add_argument('--warm', action='store_true')
+    run.add_argument('project', nargs='?')
+    sub.add_parser('compare').add_argument('paths', nargs=2)
+    args = parser.parse_args()
+    if args.action == 'compare':
+        with ExitStack() as stack:
+            sys.exit(compare(args.paths, stack))
+    os.environ['OLDASSITY_OFFLINE_WORKERS'] = args.workers
+    for key in ('OLDASSITY_DISABLE_RENDER_CHECKPOINTS',
+                'OLDASSITY_DISABLE_SPARSE_EXPORT'):
+        if args.warm:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = '1'
+    app = os.getenv('OLDASSITY_BIN', 'oldassity')
+    os.execvp(app, [app] + ([args.project] if args.project else []))

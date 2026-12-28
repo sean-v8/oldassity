@@ -224,6 +224,8 @@ LV2Ports::LV2Ports(const LilvPlugin &plug)
    // Collect information in mAudioPorts, mControlPorts, mAtomPorts, mCVPorts
    // Retrieve the port ranges for all ports (some values may be NaN)
    auto numPorts = lilv_plugin_get_num_ports(&plug);
+   const auto latencyIndex = lilv_plugin_has_latency(&plug)
+      ? lilv_plugin_get_latency_port_index(&plug) : numPorts;
    Floats minimumVals {numPorts};
    Floats maximumVals {numPorts};
    Floats defaultVals {numPorts};
@@ -265,9 +267,6 @@ LV2Ports::LV2Ports(const LilvPlugin &plug)
       }
       else
          groupName = XO("Effect Settings");
-
-      // Get the latency port
-      const auto latencyIndex = lilv_plugin_get_latency_port_index(&plug);
 
       // Get the ports designation (must be freed)
       LilvNodePtr designation{ lilv_port_get(&plug, port, node_Designation) };
@@ -352,7 +351,7 @@ LV2Ports::LV2Ports(const LilvPlugin &plug)
          if (isInput)
             mControlPortMap[controlPort->mIndex] = mControlPorts.size() - 1;
          else if (controlPort->mIndex == latencyIndex)
-            mLatencyPort = i;
+            mLatencyPort = index;
       }
       // Check for atom ports
       else if (lilv_port_is_a(&plug, port, node_AtomPort)) {

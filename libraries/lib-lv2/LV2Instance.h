@@ -46,6 +46,8 @@ public:
    SampleCount GetLatency(
       const EffectSettings &settings, double sampleRate) const override;
 
+   size_t GetRealtimeLookahead(double rate) const override;
+
    const LV2Wrapper *GetMaster() const { return mMaster.get(); }
 
    //! Do nothing if there is already an LV2Wrapper with the desired rate.
@@ -97,6 +99,11 @@ private:
    bool mFirstRealtimeBlock{ true };
    bool mRolling{ true };
    bool mUseLatency{ false };
+   // LSP's native enabled control supplies latency-matched dry audio.
+   int mLspEnabledPort{ -1 };
+   size_t mLspEnabledIndex{};
+   float mDisabled{};
+   size_t mInitialLookahead{};
 };
 
 #endif

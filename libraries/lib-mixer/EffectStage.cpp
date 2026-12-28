@@ -192,7 +192,10 @@ std::optional<size_t> EffectStage::Acquire(Buffers &data, size_t bound)
             if (!(FetchProcessAndAdvance(data, zeroes, true)))
                return {};
             delay -= zeroes;
-            // Debit mDelayRemaining later in Release()
+            // This is still discarded pre-roll, not output for Release().
+            // Only the input length remains to be returned for short clips.
+            mDelayRemaining -= zeroes;
+            mLastZeroes = 0;
          }
          mLatencyDone = true;
       }
@@ -302,30 +305,19 @@ bool EffectStage::Process(EffectInstance &instance,
    try {
       const auto positions = mInBuffers.Positions();
       const auto nPositions = mInBuffers.Channels();
-      // channel may be nonzero in the case of a plug-in that only reads
-      // one channel at a time, so multiple instances are made to mix stereo
-      assert(channel <= nPositions);
-      std::vector<float *> inPositions(
-         positions + channel, positions + nPositions - channel);
-      // When the plug-in expects many input channels, replicate the last
-      // buffer (assumed to be zero-filled) as dummy input
-      inPositions.resize(
-         instance.GetAudioInCount() - channel, inPositions.back());
-
-      std::vector<float *> advancedOutPositions;
-      const auto size = instance.GetAudioOutCount() - channel;
-      advancedOutPositions.reserve(size);
-
-      auto outPositions = data.Positions();
-      // It is assumed that data has at least one dummy buffer last
-      auto channels = data.Channels();
-      // channel may be nonzero in the case of a plug-in that only writes
-      // one channel at a time, so multiple instances are made to mix stereo
-      for (size_t ii = channel; ii < channels; ++ii)
-         advancedOutPositions.push_back(outPositions[ii] + outBufferOffset);
-      // When the plug-in expects many output channels, replicate the last
-      // as dummy output
-      advancedOutPositions.resize(size, advancedOutPositions.back());
+      // channel is the offset in the track. Each mono instance still
+      // needs one input and one output, including the right instance.
+      const auto inputs = instance.GetAudioInCount();
+      const auto outputs = instance.GetAudioOutCount();
+      const auto channels = data.Channels();
+      if ((inputs && channel >= nPositions) || (outputs && channel >= channels))
+         return false;
+      std::vector<float *> inPositions(inputs), advancedOutPositions(outputs);
+      for (size_t i = 0; i < inputs; ++i)
+         inPositions[i] = positions[std::min<size_t>(channel + i, nPositions - 1)];
+      for (size_t i = 0; i < outputs; ++i)
+         advancedOutPositions[i] =
+            data.Positions()[std::min<size_t>(channel + i, channels - 1)] + outBufferOffset;
 
       processed = instance.ProcessBlock(mSettings,
          inPositions.data(), advancedOutPositions.data(), curBlockSize);

@@ -1008,6 +1008,10 @@ void OperationsToolBar::StartNextRender()
       }, warp ? 1u : static_cast<unsigned>(workerCount),
       TrackWaveformPreview::AllowLspOfflineWorker);
    render.started = Clock::now();
+   wxLogMessage("Mix and Render: %zu sources, rate %.0f Hz, float32 %d, checkpoints disabled %d, sparse disabled %d, master FX excluded",
+      render.sourceCount, render.rate, int(render.format == floatSample),
+      int(wxGetEnv(wxT("OLDASSITY_DISABLE_RENDER_CHECKPOINTS"), nullptr)),
+      int(wxGetEnv(wxT("OLDASSITY_DISABLE_SPARSE_EXPORT"), nullptr)));
    wxLogMessage("Mix and Render: %ld requested offline workers, %zu active; prep %.2f s",
       workerCount, render.job->OfflineWorkerCount(),
       std::chrono::duration<double>(render.started - prepStart).count());
@@ -1147,8 +1151,13 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
       auto result = render.job->Finish();
       for (auto &entry : render.captures) {
          auto &capture = entry.second;
-         if (!capture.audio || capture.frames != capture.expectedFrames)
+         if (!capture.audio || capture.frames != capture.expectedFrames) {
+            const auto *track = tracks.FindById(capture.original);
+            if (track)
+               wxLogMessage("Preview cache: skipped %s checkpoint (audio %d, captured %zu of %zu frames)",
+                  track->GetName(), int(bool(capture.audio)), capture.frames, capture.expectedFrames);
             continue;
+         }
          auto *audio = *capture.audio->Any<WaveTrack>().begin();
          if (!audio->GetNumClips())
             continue;

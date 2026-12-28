@@ -122,7 +122,8 @@ public:
       LoadProject(const FilePath &fileName, bool ignoreAutosave);
 
    bool UpdateSaved(const TrackList *tracks = nullptr);
-   bool SaveProject(const FilePath &fileName, const TrackList *lastSaved);
+   bool SaveProject(const FilePath &fileName, const TrackList *lastSaved,
+      const BlockIDs &savedCacheBlocks = {});
    bool SaveCopy(const FilePath& fileName);
 
    wxLongLong GetFreeDiskSpace() const;
@@ -209,6 +210,11 @@ public:
 
    // The last compact check found unused blocks in the project file
    bool HadUnused();
+   // A previous manual compact says nothing about the current database.
+   void SkipCloseCompaction() noexcept {
+      mWasCompacted = false;
+      mHadUnused = true;
+   }
 
    // In one SQL command, delete sample blocks with ids in the given set, or
    // (when complement is true), with ids not in the given set.

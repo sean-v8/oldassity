@@ -214,7 +214,8 @@ auto ProjectFileManager::ReadProjectFile(
             {
                // Re-save non-temporary project to its own path.  This
                // might fail to update the document blob in the database.
-               resaved = projectFileIO.SaveProject(fileName, nullptr);
+               resaved = TrackWaveformPreview::SaveProjectWithCache(
+                  project, fileName, nullptr);
             }
 
             AudacityMessageBox(
@@ -384,9 +385,8 @@ bool ProjectFileManager::DoSave(const FilePath & fileName, const bool fromSaveAs
       }
    }
 
-   if (fileName != projectFileIO.GetFileName())
-      TrackWaveformPreview::ClearAudioCache(proj);
-   bool success = projectFileIO.SaveProject(fileName, mLastSavedTracks.get());
+   const bool success = TrackWaveformPreview::SaveProjectWithCache(
+      proj, fileName, mLastSavedTracks.get());
    if (!success)
    {
       // Show this error only if we didn't fail reconnection in SaveProject
@@ -813,7 +813,8 @@ void ProjectFileManager::CompactProjectOnClose(bool keepPreviews)
          wt->CloseLock();
 
       if (keepPreviews) {
-         // The writer locked saved audio. Release omitted stages before
+         projectFileIO.SkipCloseCompaction();
+         // Release omitted stages before
          // SetBypass can disable deletion of their unreferenced blocks.
          TrackWaveformPreview::ClearAudioCache(project);
          return;
@@ -1626,11 +1627,11 @@ void ProjectFileManager::Compact()
 
    CompactDialog dialog(XO(
       "Compact this project to reclaim unused disk space? If compaction succeeds, "
-      "its Undo/Redo history and any clipboard contents copied from this project will be cleared."));
+      "its Undo/Redo history, rendered Previews, mix checkpoints and any clipboard contents "
+      "copied from this project will be cleared."));
    if (dialog.ShowModal() != wxYES)
       return;
 
-   TrackWaveformPreview::ClearAudioCache(project);
    projectFileIO.Compact(retained, true);
    if (!projectFileIO.WasCompacted())
    {
@@ -1639,6 +1640,7 @@ void ProjectFileManager::Compact()
       return;
    }
 
+   TrackWaveformPreview::ClearAudioCache(project);
    undoManager.RemoveStates(1 + savedState, undoManager.GetNumStates());
    undoManager.RemoveStates(0, savedState);
 

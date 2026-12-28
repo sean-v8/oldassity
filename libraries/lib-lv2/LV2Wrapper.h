@@ -28,6 +28,7 @@
 #include "lv2/worker/worker.h"
 
 #include <thread>
+#include <vector>
 #include <wx/msgqueue.h>
 
 struct EffectOutputs;
@@ -118,7 +119,9 @@ private:
    std::thread mThread;
    wxMessageQueue<LV2Work> mRequests;
    wxMessageQueue<LV2Work> mResponses;
-   float mLatency{ 0.0 };
+   // A writable slot per output, never shared across worker instances.
+   std::vector<float> mUnusedOutputs;
+   float mLatency{};
 
    //! If true, do not spawn extra worker threads
    bool mFreeWheeling{ false };

@@ -44,7 +44,10 @@ struct TrackWaveformPreview
    static void Clear(WaveTrack &track);
    static void ClearAudioCache(AudacityProject &project);
    static bool HasAudioCache(AudacityProject &project);
-   static bool SaveAudioCacheOnClose(AudacityProject &project);
+   static bool HasSavedAudio(AudacityProject &project);
+   static bool SaveProjectWithCache(AudacityProject &project,
+      const wxString &fileName, const TrackList *lastSaved);
+   static bool SaveAudioCacheOnClose(AudacityProject &project, bool keep);
    static bool Generate(WaveTrack &track, size_t resolution,
       std::optional<size_t> throughRow = {}, const std::function<void()> &onUpdate = {});
    static std::vector<size_t> AvailableRows(const WaveTrack &track);
