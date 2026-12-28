@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Based on Audacity Compressor by Dominic Mazzoni, Martyn Shaw and Steve Jolly.
 #include "CompressorDSP.h"
+#include "../widgets/Ruler.h"
+#include "../widgets/LinearUpdater.h"
+#include "../widgets/LinearDBFormat.h"
+#include "Theme.h"
+#include "AllThemeResources.h"
 #include "EffectEditor.h"
 #include "LoadEffects.h"
 #include "ShuttleAutomation.h"
@@ -156,9 +161,11 @@ struct EffectCompressor::Editor final : EffectEditor
    {
    public:
       Curve(wxWindow *parent, const CompressorSettings &s)
-         : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(300, 150)), settings(s)
+         : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(400, 200)), settings(s)
       {
+         SetMinSize(wxSize(400, 200));
          SetBackgroundStyle(wxBG_STYLE_PAINT);
+         Bind(wxEVT_SIZE, [this](wxSizeEvent &event) { Refresh(false); event.Skip(); });
          Bind(wxEVT_PAINT, &Curve::Paint, this);
       }
    private:
@@ -167,18 +174,32 @@ struct EffectCompressor::Editor final : EffectEditor
          wxAutoBufferedPaintDC dc(this);
          dc.SetBackground(wxBrush(GetBackgroundColour())); dc.Clear();
          const auto size = GetClientSize();
-         const int w = size.x - 44, h = size.y - 28;
-         if (w <= 0 || h <= 0) return;
-         auto x = [w](double db) { return 32 + int((db+60)*w/60); };
-         auto y = [h](double db) { return 8 + int(-db*h/60); };
-         dc.SetTextForeground(GetForegroundColour());
-         dc.SetPen(wxPen(GetForegroundColour(), 1, wxPENSTYLE_DOT));
-         for (int db=-60; db<=0; db+=20) {
-            dc.DrawLine(x(db),y(0),x(db),y(-60));
-            dc.DrawLine(x(-60),y(db),x(0),y(db));
-            dc.DrawText(wxString::Format("%d",db),0,y(db));
-         }
-         dc.SetPen(wxPen(GetForegroundColour(),2));
+         int left = 0, bottom = 0;
+         Ruler vertical{ LinearUpdater::Instance(), LinearDBFormat::Instance() };
+         vertical.SetBounds(0, 0, size.x, size.y);
+         vertical.SetOrientation(wxVERTICAL);
+         vertical.SetRange(0, -60);
+         vertical.SetUnits(XO("dB"));
+         vertical.GetMaxSize(&left, nullptr);
+         Ruler horizontal{ LinearUpdater::Instance(), LinearDBFormat::Instance() };
+         horizontal.SetBounds(0, 0, size.x, size.y);
+         horizontal.SetOrientation(wxHORIZONTAL);
+         horizontal.SetRange(-60, 0);
+         horizontal.SetUnits(XO("dB"));
+         horizontal.SetFlip(true);
+         horizontal.GetMaxSize(nullptr, &bottom);
+         const int w = size.x - left - 1, h = size.y - bottom - 1;
+         if (w <= 4 || h <= 4) return;
+         vertical.SetBounds(0, 0, left, h);
+         horizontal.SetBounds(left, h, size.x - 1, size.y - 1);
+         vertical.SetTickColour(theTheme.Colour(clrGraphLabels));
+         horizontal.SetTickColour(theTheme.Colour(clrGraphLabels));
+         dc.SetBrush(*wxTRANSPARENT_BRUSH);
+         dc.SetPen(wxPen(GetForegroundColour()));
+         dc.DrawRectangle(left, 0, w + 1, h + 1);
+         auto x = [=](double db) { return left + 2 + int((db+60)*(w-4)/60); };
+         auto y = [=](double db) { return 2 + int(-db*(h-4)/60); };
+         dc.SetPen(wxPen(GetForegroundColour(), 2));
          auto curve = [this](double db) {
             const auto &s = settings;
             return std::clamp(db + s.makeup + (1.-1./s.ratio)*
@@ -186,6 +207,8 @@ struct EffectCompressor::Editor final : EffectEditor
          };
          for (int db=-60; db<0; ++db)
             dc.DrawLine(x(db),y(curve(db)),x(db+1),y(curve(db+1)));
+         vertical.Draw(dc);
+         horizontal.Draw(dc);
       }
       const CompressorSettings &settings;
    };
@@ -194,7 +217,9 @@ struct EffectCompressor::Editor final : EffectEditor
       : EffectEditor{effect, access}, parent{gui.GetParent()}, settings{GetSettings(access.Get())}
    {
       curve = new Curve(parent, settings);
-      gui.AddWindow(curve, wxEXPAND);
+      gui.StartHorizontalLay(wxEXPAND, true);
+      gui.Prop(true).Position(wxEXPAND | wxALL).MinSize({400, 200}).AddWindow(curve);
+      gui.EndHorizontalLay();
       gui.StartMultiColumn(3, wxEXPAND);
       gui.SetStretchyCol(2);
       AddNumber(gui, XXO("Threshold (dB)"), settings.threshold, Threshold);
@@ -247,7 +272,8 @@ struct EffectCompressor::Editor final : EffectEditor
          3, &value, NumValidatorStyle::DEFAULT, parameter.min, parameter.max)
          .AddTextBox(name, wxString{}, 8);
       BindTo(*text, wxEVT_TEXT, &Editor::OnChange);
-      const double scale = 10.0;
+      const double scale = parameter.min == Attack.min && parameter.max == Attack.max
+         ? 100.0 : 10.0;
       auto *slider = gui.Name(name).Style(wxSL_HORIZONTAL).AddSlider({},
          std::lround(value * scale), std::lround(parameter.max * scale),
          std::lround(parameter.min * scale));
