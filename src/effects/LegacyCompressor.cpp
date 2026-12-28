@@ -9,6 +9,8 @@
 
 #include <optional>
 #include <wx/checkbox.h>
+#include <wx/dcbuffer.h>
+#include <wx/panel.h>
 #include <wx/textctrl.h>
 #include <wx/valgen.h>
 
@@ -148,9 +150,49 @@ struct EffectLegacyCompressor::Instance final
 
 struct EffectLegacyCompressor::Editor final : EffectEditor
 {
+   class Curve final : public wxPanel
+   {
+   public:
+      Curve(wxWindow *parent, const CompressorSettings &s)
+         : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(300, 150)), settings(s)
+      {
+         SetBackgroundStyle(wxBG_STYLE_PAINT);
+         Bind(wxEVT_PAINT, &Curve::Paint, this);
+      }
+   private:
+      void Paint(wxPaintEvent &)
+      {
+         wxAutoBufferedPaintDC dc(this);
+         dc.SetBackground(wxBrush(GetBackgroundColour())); dc.Clear();
+         const auto size = GetClientSize();
+         const int w = size.x - 44, h = size.y - 28;
+         if (w <= 0 || h <= 0) return;
+         auto x = [w](double db) { return 32 + int((db+60)*w/60); };
+         auto y = [h](double db) { return 8 + int(-db*h/60); };
+         dc.SetTextForeground(GetForegroundColour());
+         dc.SetPen(wxPen(GetForegroundColour(), 1, wxPENSTYLE_DOT));
+         for (int db=-60; db<=0; db+=20) {
+            dc.DrawLine(x(db),y(0),x(db),y(-60));
+            dc.DrawLine(x(-60),y(db),x(0),y(db));
+            dc.DrawText(wxString::Format("%d",db),0,y(db));
+         }
+         dc.SetPen(wxPen(GetForegroundColour(),2));
+         auto curve = [this](double db) {
+            const auto &s = settings;
+            return std::clamp(db + s.makeup + (1.-1./s.ratio)*
+               ((s.peak ? 0. : s.threshold)-std::max(db,s.threshold)), -60., 0.);
+         };
+         for (int db=-60; db<0; ++db)
+            dc.DrawLine(x(db),y(curve(db)),x(db+1),y(curve(db+1)));
+      }
+      const CompressorSettings &settings;
+   };
+
    Editor(const EffectLegacyCompressor &effect, EffectSettingsAccess &access, ShuttleGui &gui)
       : EffectEditor{effect, access}, parent{gui.GetParent()}, settings{GetSettings(access.Get())}
    {
+      curve = new Curve(parent, settings);
+      gui.AddWindow(curve, wxEXPAND);
       gui.StartMultiColumn(2, wxEXPAND);
       AddNumber(gui, XXO("Threshold (dB)"), settings.threshold, Threshold);
       AddNumber(gui, XXO("Noise floor (dB)"), settings.noiseFloor, NoiseFloor);
@@ -172,6 +214,7 @@ struct EffectLegacyCompressor::Editor final : EffectEditor
          GetSettings(target) = settings;
          return nullptr;
       });
+      curve->Refresh(false);
       return true;
    }
 
@@ -179,6 +222,7 @@ struct EffectLegacyCompressor::Editor final : EffectEditor
    {
       const auto guard = valueRestorer(updating, true);
       settings = GetSettings(mAccess.Get());
+      curve->Refresh(false);
       return parent->TransferDataToWindow();
    }
 
@@ -198,6 +242,7 @@ struct EffectLegacyCompressor::Editor final : EffectEditor
       BindTo(*text, wxEVT_TEXT, &Editor::OnChange);
    }
 
+   Curve *curve{};
    wxWindow *parent;
    CompressorSettings settings;
    bool updating{};

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8,7 +7,6 @@
 #include <vector>
 
 namespace LegacyCompressor {
-
 struct CompressorSettings
 {
    double threshold{-12.0}, noiseFloor{-40.0}, ratio{2.0};
@@ -16,123 +14,116 @@ struct CompressorSettings
    bool peak{};
 };
 
-// Independent detectors, as in the legacy compressor. The fixed lookahead
-// keeps the host latency stable when attack or threshold changes.
+// Fixed internal blocks make the original two-buffer follower independent
+// of the host's callback size. Both processing paths use the same latency.
 class Channel
 {
 public:
-   static std::size_t Lookahead(double rate)
-   {
-      return static_cast<std::size_t>(std::llround(0.2 * rate));
-   }
-
+   static std::size_t Block(double rate)
+   { return std::max<std::size_t>(1, std::llround(0.2 * rate)); }
+   static std::size_t Lookahead(double rate) { return 2 * Block(rate); }
    explicit Channel(double rate)
-      : mRate{rate}, mLatency{Lookahead(rate)}, mHistory(mLatency + 1),
-        mCandidates(mLatency + 1) {}
+      : mRate(rate), mBlock(Block(rate)), mAudio(mBlock), mPrevious(mBlock),
+        mEnv(mBlock), mPreviousEnv(mBlock), mOutput(mBlock) {}
 
    void Reset(bool bypass = false) noexcept
    {
-      mSquares.fill(0.0);
-      mPosition = mIndex = mHead = mCount = 0;
-      mSum = mEnvelope = 0.0;
-      mQuietSamples = 100;
-      mWet = bypass ? 0.0 : 1.0;
+      mSquares.fill(0); mPosition = mFill = 0; mSum = mLast = 0;
+      mQuiet = 100; mHavePrevious = false;
+      std::fill(mOutput.begin(), mOutput.end(), 0);
+      std::fill(mDry.begin(), mDry.end(), 0);
+      mWet = bypass ? 0 : 1;
    }
-
-   void Process(const CompressorSettings &settings, const float *input,
-      float *output, std::size_t length, bool bypass = false) noexcept
+   void Process(const CompressorSettings &s, const float *input, float *output,
+      std::size_t length, bool bypass = false) noexcept
    {
-      const auto thresholdLog = settings.threshold * std::log(10.0) / 20.0;
-      const auto threshold = std::exp(thresholdLog);
-      const auto floor = std::pow(10.0, settings.noiseFloor / 20.0);
-      const auto makeup = std::pow(10.0, settings.makeup / 20.0);
-      const auto attack = -thresholdLog / (mRate * settings.attack + 0.5);
-      const auto release = std::exp(thresholdLog / (mRate * settings.release + 0.5));
-      const auto compression = 1.0 - 1.0 / settings.ratio;
-      const auto referenceLog = settings.peak ? 0.0 : thresholdLog;
-      mEnvelope = std::max(mEnvelope, threshold);
-      const auto fadeStep = 1.0 / std::max(1.0, 0.005 * mRate);
-      if (mAttack != attack) {
-         mAttack = attack;
-         mHead = mCount = 0;
-         const auto first = mIndex - std::min(mIndex, mLatency);
-         for (auto index = first; index < mIndex; ++index)
-            PushCandidate(index);
-      }
-
+      const auto fade = 1.0 / std::max(1.0, 0.005 * mRate);
       for (std::size_t i = 0; i < length; ++i) {
-         const double sample = input[i];
-         const double square = sample * sample;
-         mSum -= mSquares[mPosition];
-         mSum += square;
-         mSquares[mPosition] = square;
-         if (++mPosition == mSquares.size()) {
-            mPosition = 0;
-            // Avoid accumulated rounding error after long silent sections.
-            mSum = 0.0;
-            for (const auto value : mSquares)
-               mSum += value;
-         }
-
-         const auto level = settings.peak ? std::abs(sample)
-            : std::sqrt(std::max(0.0, mSum) / mSquares.size());
-         mQuietSamples = level < floor ? std::min(mQuietSamples + 1, 100u) : 0;
-         if (mQuietSamples < 100)
-            mEnvelope = std::max({level, threshold, mEnvelope * release});
-
-         const auto delayed = mIndex - std::min(mIndex, mLatency);
-         if (mCount && mCandidates[mHead] < delayed) {
-            mHead = (mHead + 1) % mCandidates.size();
-            --mCount;
-         }
-         mHistory[mIndex % mHistory.size()] = {sample, std::log(mEnvelope)};
-         PushCandidate(mIndex);
-
-         // Reproduce the legacy backward attack ramp within the lookahead
-         // window: max over future envelopes discounted by their distance.
-         const auto candidate = mCandidates[mHead];
-         const auto envelopeLog = std::max(thresholdLog,
-            LogEnvelope(candidate) - mAttack * (candidate - delayed));
-         const auto dry = mIndex < mLatency ? 0.0 : mHistory[delayed % mHistory.size()].sample;
-         const auto gain = makeup * std::exp((referenceLog - envelopeLog) * compression);
-         mWet = bypass ? std::max(0.0, mWet - fadeStep) : std::min(1.0, mWet + fadeStep);
-         output[i] = dry * (1.0 + mWet * (gain - 1.0));
-         ++mIndex;
+         const auto sample = input[i];
+         mWet = bypass ? std::max(0.0, mWet-fade) : std::min(1.0, mWet+fade);
+         output[i] = mDry[mFill] + mWet * (mOutput[mFill]-mDry[mFill]);
+         mAudio[mFill++] = sample;
+         if (mFill == mBlock) { Finish(s); mFill = 0; }
       }
    }
-
 private:
-   struct Frame { double sample{}, envelopeLog{}; };
-
-   double LogEnvelope(std::size_t index) const
+   void Finish(const CompressorSettings &s) noexcept
    {
-      return mHistory[index % mHistory.size()].envelopeLog;
-   }
-
-   void PushCandidate(std::size_t index)
-   {
-      // Later retained peaks only replace older peaks when the later peak
-      // dominates at every output position they share.
-      while (mCount) {
-         const auto back = mCandidates[(mHead + mCount - 1) % mCandidates.size()];
-         if (LogEnvelope(back) > LogEnvelope(index) - mAttack * (index - back))
-            break;
-         --mCount;
+      const double threshold = std::pow(10., s.threshold/20.);
+      const double floor = std::pow(10., s.noiseFloor/20.);
+      const double inverse = std::exp(std::log(threshold)/(mRate*s.attack+0.5));
+      const double decay = std::exp(std::log(threshold)/(mRate*s.release+0.5));
+      const double makeup = std::pow(10., s.makeup/20.);
+      const double compression = 1.-1./s.ratio;
+      if (!mHavePrevious) {
+         mLast = threshold;
+         for (auto x : mAudio) mLast = std::max(mLast, double(std::abs(x)));
       }
-      mCandidates[(mHead + mCount) % mCandidates.size()] = index;
-      ++mCount;
+      mSum = 0;
+      for (auto x : mSquares) mSum += x;
+      double last = mLast;
+      for (std::size_t i=0; i<mBlock; ++i) {
+         const float x = mAudio[i];
+         double level = std::abs(x);
+         if (!s.peak) {
+            mSum -= mSquares[mPosition];
+            mSquares[mPosition] = x*x;
+            mSum += mSquares[mPosition];
+            mPosition = (mPosition+1)%mSquares.size();
+            level = float(std::sqrt(std::max(0.,mSum)/mSquares.size()));
+         }
+         mQuiet = level < floor ? std::min(100u,mQuiet+1) : 0;
+         if (mQuiet < 100) last = std::max({last*decay,threshold,level});
+         mEnv[i] = last;
+      }
+      mLast = last;
+      for (std::size_t i=mBlock; i--;) {
+         last = std::max(threshold,last*inverse);
+         if (mEnv[i] < last) mEnv[i] = last;
+         else last = mEnv[i];
+      }
+      if (mHavePrevious) {
+         // Original Follow(): propagate into the previous buffer until intersection.
+         bool intersect = false;
+         for (std::size_t i=mBlock; i--;) {
+            last = std::max(threshold,last*inverse);
+            if (mPreviousEnv[i] < last) mPreviousEnv[i] = last;
+            else { intersect = true; break; }
+         }
+         if (!intersect) {
+            last = mPreviousEnv[0];
+            for (std::size_t i=1; i<mBlock; ++i) {
+               last /= inverse;
+               if (mPreviousEnv[i] > last) mPreviousEnv[i] = last;
+               else { intersect = true; break; }
+            }
+            if (!intersect) {
+               // Limit the envelope, not the signed input samples (the old
+               // destructive implementation wrote into the audio here).
+               for (std::size_t i=0; i<mBlock; ++i) {
+                  last /= inverse;
+                  if (mEnv[i] > last) mEnv[i] = last;
+                  else { intersect = true; break; }
+               }
+               if (!intersect) mLast = last;
+            }
+         }
+         for (std::size_t i=0; i<mBlock; ++i) {
+            mDry[i] = mPrevious[i];
+            mOutput[i] = mPrevious[i]*makeup*std::pow(
+               (s.peak ? 1. : threshold)/std::max(threshold,double(mPreviousEnv[i])),compression);
+         }
+      }
+      mAudio.swap(mPrevious); mEnv.swap(mPreviousEnv); mHavePrevious = true;
    }
-
    double mRate;
-   std::size_t mLatency;
-   std::vector<Frame> mHistory;
-   std::vector<std::size_t> mCandidates;
-   std::size_t mIndex{}, mHead{}, mCount{};
-   double mAttack{}, mWet{1.0};
-   std::array<double, 100> mSquares{};
-   std::size_t mPosition{};
-   double mSum{}, mEnvelope{};
-   unsigned mQuietSamples{100};
+   std::size_t mBlock;
+   std::vector<float> mAudio, mPrevious, mEnv, mPreviousEnv, mOutput;
+   std::vector<float> mDry = std::vector<float>(mBlock);
+   std::array<double,100> mSquares{};
+   std::size_t mPosition{}, mFill{};
+   double mSum{}, mLast{}, mWet{1};
+   unsigned mQuiet{100};
+   bool mHavePrevious{};
 };
-
 } // namespace LegacyCompressor
