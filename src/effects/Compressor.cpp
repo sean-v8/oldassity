@@ -4,7 +4,9 @@
 #include "../widgets/Ruler.h"
 #include "../widgets/LinearUpdater.h"
 #include "../widgets/LinearDBFormat.h"
+#include "AColor.h"
 #include "Theme.h"
+#include "wxPanelWrapper.h"
 #include "AllThemeResources.h"
 #include "EffectEditor.h"
 #include "LoadEffects.h"
@@ -15,8 +17,8 @@
 
 #include <optional>
 #include <wx/checkbox.h>
-#include <wx/dcbuffer.h>
-#include <wx/panel.h>
+#include <wx/brush.h>
+#include <wx/dcclient.h>
 #include <wx/textctrl.h>
 #include <wx/slider.h>
 #include <wx/valgen.h>
@@ -157,68 +159,117 @@ struct EffectCompressor::Instance final
 
 struct EffectCompressor::Editor final : EffectEditor
 {
-   class Curve final : public wxPanel
+   // Restore the original Audacity compressor diagram, including its
+   // normalized reference curve and theme envelope pen. This is a static
+   // reference diagram, not a plot of the current manual makeup gain.
+   class Curve final : public wxPanelWrapper
    {
    public:
       Curve(wxWindow *parent, const CompressorSettings &s)
-         : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(400, 200)), settings(s)
+         : wxPanelWrapper(parent, wxID_ANY), threshold(s.threshold), ratio(s.ratio)
       {
-         SetMinSize(wxSize(400, 200));
-         SetBackgroundStyle(wxBG_STYLE_PAINT);
-         Bind(wxEVT_SIZE, [this](wxSizeEvent &event) { Refresh(false); event.Skip(); });
+         Bind(wxEVT_SIZE, [this](wxSizeEvent &) { Refresh(false); });
          Bind(wxEVT_PAINT, &Curve::Paint, this);
       }
    private:
       void Paint(wxPaintEvent &)
       {
-         wxAutoBufferedPaintDC dc(this);
-         dc.SetBackground(wxBrush(GetBackgroundColour())); dc.Clear();
-         const auto size = GetClientSize();
-         int left = 0, bottom = 0;
-         Ruler vertical{ LinearUpdater::Instance(), LinearDBFormat::Instance() };
-         vertical.SetBounds(0, 0, size.x, size.y);
-         vertical.SetOrientation(wxVERTICAL);
-         vertical.SetRange(0, -60);
-         vertical.SetUnits(XO("dB"));
-         vertical.GetMaxSize(&left, nullptr);
-         Ruler horizontal{ LinearUpdater::Instance(), LinearDBFormat::Instance() };
-         horizontal.SetBounds(0, 0, size.x, size.y);
-         horizontal.SetOrientation(wxHORIZONTAL);
-         horizontal.SetRange(-60, 0);
-         horizontal.SetUnits(XO("dB"));
-         horizontal.SetFlip(true);
-         horizontal.GetMaxSize(nullptr, &bottom);
-         const int w = size.x - left - 1, h = size.y - bottom - 1;
-         if (w <= 4 || h <= 4) return;
-         vertical.SetBounds(0, 0, left, h);
-         horizontal.SetBounds(left, h, size.x - 1, size.y - 1);
-         vertical.SetTickColour(theTheme.Colour(clrGraphLabels));
-         horizontal.SetTickColour(theTheme.Colour(clrGraphLabels));
+         wxPaintDC dc(this);
+
+         int width, height;
+         GetSize(&width, &height);
+
+         double rangeDB = 60;
+
+         // Ruler
+         int w = 0;
+         int h = 0;
+
+         Ruler vRuler{ LinearUpdater::Instance(), LinearDBFormat::Instance() };
+         vRuler.SetBounds(0, 0, width, height);
+         vRuler.SetOrientation(wxVERTICAL);
+         vRuler.SetRange(0, -rangeDB);
+         vRuler.SetUnits(XO("dB"));
+         vRuler.GetMaxSize(&w, NULL);
+
+         Ruler hRuler{ LinearUpdater::Instance(), LinearDBFormat::Instance() };
+         hRuler.SetBounds(0, 0, width, height);
+         hRuler.SetOrientation(wxHORIZONTAL);
+         hRuler.SetRange(-rangeDB, 0);
+         hRuler.SetUnits(XO("dB"));
+         hRuler.SetFlip(true);
+         hRuler.GetMaxSize(NULL, &h);
+
+         vRuler.SetBounds(0, 0, w, height - h);
+         hRuler.SetBounds(w, height - h, width, height);
+
+         vRuler.SetTickColour( theTheme.Colour( clrGraphLabels ));
+         hRuler.SetTickColour( theTheme.Colour( clrGraphLabels ));
+
+#if defined(__WXMSW__)
+         dc.Clear();
+#endif
+
+         wxRect border;
+         border.x = w;
+         border.y = 0;
+         border.width = width - w;
+         border.height = height - h + 1;
+
+         dc.SetBrush(*wxWHITE_BRUSH);
+         dc.SetPen(*wxBLACK_PEN);
+         dc.DrawRectangle(border);
+
+         wxRect envRect = border;
+         envRect.Deflate( 2, 2 );
+
+         int kneeX = lrint((rangeDB+threshold)*envRect.width/rangeDB);
+         int kneeY = lrint((rangeDB+threshold/ratio)*envRect.height/rangeDB);
+
+         int finalY = envRect.height;
+         int startY = lrint((threshold*(1.0/ratio-1.0))*envRect.height/rangeDB);
+
+         // Original waveform envelope pen (theme colour, three pixels wide).
+         dc.SetPen( AColor::WideEnvelopePen) ;
+
+         AColor::Line(dc,
+                      envRect.x,
+                      envRect.y + envRect.height - startY,
+                      envRect.x + kneeX - 1,
+                      envRect.y + envRect.height - kneeY);
+
+         AColor::Line(dc,
+                      envRect.x + kneeX,
+                      envRect.y + envRect.height - kneeY,
+                      envRect.x + envRect.width - 1,
+                      envRect.y + envRect.height - finalY);
+
+         // Paint border again
          dc.SetBrush(*wxTRANSPARENT_BRUSH);
-         dc.SetPen(wxPen(GetForegroundColour()));
-         dc.DrawRectangle(left, 0, w + 1, h + 1);
-         auto x = [=](double db) { return left + 2 + int((db+60)*(w-4)/60); };
-         auto y = [=](double db) { return 2 + int(-db*(h-4)/60); };
-         dc.SetPen(wxPen(GetForegroundColour(), 2));
-         auto curve = [this](double db) {
-            const auto &s = settings;
-            return std::clamp(db + s.makeup + (1.-1./s.ratio)*
-               ((s.peak ? 0. : s.threshold)-std::max(db,s.threshold)), -60., 0.);
-         };
-         for (int db=-60; db<0; ++db)
-            dc.DrawLine(x(db),y(curve(db)),x(db+1),y(curve(db+1)));
-         vertical.Draw(dc);
-         horizontal.Draw(dc);
+         dc.SetPen(*wxBLACK_PEN);
+         dc.DrawRectangle(border);
+
+         vRuler.Draw(dc);
+         hRuler.Draw(dc);
       }
-      const CompressorSettings &settings;
+      const double &threshold;
+      const double &ratio;
    };
 
    Editor(const EffectCompressor &effect, EffectSettingsAccess &access, ShuttleGui &gui)
       : EffectEditor{effect, access}, parent{gui.GetParent()}, settings{GetSettings(access.Get())}
    {
-      curve = new Curve(parent, settings);
+      gui.SetBorder(5);
       gui.StartHorizontalLay(wxEXPAND, true);
-      gui.Prop(true).Position(wxEXPAND | wxALL).MinSize({400, 200}).AddWindow(curve);
+      {
+         gui.SetBorder(10);
+         curve = new Curve(gui.GetParent(), settings);
+         gui.Prop(true)
+            .Position(wxEXPAND | wxALL)
+            .MinSize({400, 200})
+            .AddWindow(curve);
+         gui.SetBorder(5);
+      }
       gui.EndHorizontalLay();
       gui.StartMultiColumn(3, wxEXPAND);
       gui.SetStretchyCol(2);
