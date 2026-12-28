@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace LegacyCompressor {
+namespace CompressorDSP {
 struct CompressorSettings
 {
    double threshold{-12.0}, noiseFloor{-40.0}, ratio{2.0};
@@ -126,4 +126,4 @@ private:
    unsigned mQuiet{100};
    bool mHavePrevious{};
 };
-} // namespace LegacyCompressor
+} // namespace CompressorDSP

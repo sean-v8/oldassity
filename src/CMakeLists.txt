@@ -346,7 +346,7 @@ list( APPEND SOURCES
       effects/ClickRemoval.cpp
       effects/ClickRemoval.h
       effects/Compressor.cpp
-      effects/Compressor.h
+      effects/CompressorDSP.h
       effects/Contrast.cpp
       effects/Contrast.h
       effects/Distortion.cpp
@@ -396,8 +396,6 @@ list( APPEND SOURCES
       effects/Generator.h
       effects/Invert.cpp
       effects/Invert.h
-      effects/LegacyCompressor.cpp
-      effects/LegacyCompressorDSP.h
       effects/LegacyLimiter.cpp
       effects/LegacyLimiterDSP.h
       effects/Loudness.cpp
