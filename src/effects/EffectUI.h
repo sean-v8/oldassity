@@ -63,6 +63,8 @@ public:
    int ShowModal() override;
 
    bool Initialize();
+   AudacityProject &Project() const { return mProject; }
+   bool HasPriorState() const { return mHadPriorState; }
    EffectEditor *GetEditor() const { return mpEditor.get(); }
 
    bool HandleCommandKeystrokes() override;

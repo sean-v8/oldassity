@@ -93,7 +93,7 @@ private:
 };
 
 const ComponentInterfaceSymbol EffectCompressor::Symbol{
-   wxT("Compressor (Realtime)"), XO("Compressor") };
+   wxT("Compressor"), XO("Compressor") };
 BuiltinEffectsModule::Registration<EffectCompressor> registration;
 
 struct EffectCompressor::Instance final

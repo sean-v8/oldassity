@@ -328,7 +328,7 @@ void RealtimeEffectState::SetID(const PluginID & id)
 {
    bool empty = id.empty();
    if (mID.empty() && !empty) {
-      mID = id;
+      mID = PluginManager::CanonicalEffectID(id);
       GetEffect();
    }
    else

@@ -246,12 +246,13 @@ std::vector<MixerOptions::StageSpecification> GetEffectStagesFor(const Host &hos
       const auto path = definition ? definition->GetPath() : wxString{};
       const bool allowWorker = path == wxT("Built-in Effect: Four Band") ||
          path == wxT("Built-in Effect: Bass and Treble") ||
-         path == wxT("Built-in Effect: Limiter (Realtime)") ||
+         path == wxT("Built-in Effect: Noise Gate") ||
+         path == wxT("Built-in Effect: Limiter") ||
          path == wxT("Built-in Effect: Preview Peak Gain") ||
          path == wxT("Built-in Effect: Invert") ||
          path == wxT("Built-in Effect: Reverb") ||
-         path == wxT("Built-in Effect: Noise Reduction (Realtime)") ||
-         path == wxT("Built-in Effect: Compressor (Realtime)") ||
+         path == wxT("Built-in Effect: Noise Reduction") ||
+         path == wxT("Built-in Effect: Compressor") ||
          path == wxT("Built-in Effect: Distortion") ||
          path == wxT("Built-in Effect: Phaser") ||
          path == wxT("Built-in Effect: Wahwah");

@@ -169,7 +169,7 @@ constexpr char shippedPreferences[] =
 "LowerTimeSig=0\012"
 "PasteAsNewClips=0\012"
 "PreferNewTrackRecord=0\012"
-"RealtimeEffectFavorites=Effect_Audacity_Audacity_Four Band_Built-in Effect: Four Band\134nEffect_Audacity_Audacity_Invert_Built-in Effect: Invert\134nEffect_Audacity_Audacity_Limiter (Realtime)_Built-in Effect: Limiter (Realtime)\134nEffect_Audacity_Audacity_Noise Reduction (Realtime)_Built-in Effect: Noise Reduction (Realtime)\134nEffect_Audacity_Audacity_Reverb_Built-in Effect: Reverb\134nEffect_LV2_Damien Zammit_ZamAutoSat_urn:zamaudio:ZamAutoSat\134nEffect_LV2_LSP LV2_LSP Compressor Stereo_http://lsp-plug.in/plugins/lv2/compressor\134\134_stereo\134nEffect_LV2_LSP LV2_LSP Gate Stereo_http://lsp-plug.in/plugins/lv2/gate\134\134_stereo\134nEffect_LV2_LSP LV2_LSP Multiband Compressor Stereo x8_http://lsp-plug.in/plugins/lv2/mb\134\134_compressor\134\134_stereo\134nEffect_LV2_LSP LV2_LSP Parametric Equalizer x8 Stereo_http://lsp-plug.in/plugins/lv2/para\134\134_equalizer\134\134_x8\134\134_stereo\012"
+"RealtimeEffectFavorites=Effect_Audacity_Audacity_Four Band_Built-in Effect: Four Band\134nEffect_Audacity_Audacity_Invert_Built-in Effect: Invert\134nEffect_Audacity_Audacity_Limiter_Built-in Effect: Limiter\134nEffect_Audacity_Audacity_Noise Reduction_Built-in Effect: Noise Reduction\134nEffect_Audacity_Audacity_Reverb_Built-in Effect: Reverb\134nEffect_LV2_Damien Zammit_ZamAutoSat_urn:zamaudio:ZamAutoSat\134nEffect_LV2_LSP LV2_LSP Compressor Stereo_http://lsp-plug.in/plugins/lv2/compressor\134\134_stereo\134nEffect_LV2_LSP LV2_LSP Gate Stereo_http://lsp-plug.in/plugins/lv2/gate\134\134_stereo\134nEffect_LV2_LSP LV2_LSP Multiband Compressor Stereo x8_http://lsp-plug.in/plugins/lv2/mb\134\134_compressor\134\134_stereo\134nEffect_LV2_LSP LV2_LSP Parametric Equalizer x8 Stereo_http://lsp-plug.in/plugins/lv2/para\134\134_equalizer\134\134_x8\134\134_stereo\012"
 "RetainLabels=0\012"
 "RtlWorkaround=1\012"
 "SampleViewChoice=StemPlot\012"
@@ -423,7 +423,7 @@ constexpr char shippedPreferences[] =
 "Effect_Audacity_Audacity_Compressor_Built-in\134 Effect\134:\134 Compressor=Ctrl+Alt+C\012"
 "Effect_Audacity_Audacity_Graphic\134 EQ_Built-in\134 Effect\134:\134 Graphic\134 EQ=Ctrl+Alt+E\012"
 "Effect_Audacity_Audacity_Invert_Built-in\134 Effect\134:\134 Invert=Ctrl+I\012"
-"Effect_Audacity_Audacity_Limiter\134 (Realtime)_Built-in\134 Effect\134:\134 Limiter\134 (Realtime)=Alt+Shift+L\012"
+"Effect_Audacity_Audacity_Limiter_Built-in\134 Effect\134:\134 Limiter=Alt+Shift+L\012"
 "Effect_Audacity_Audacity_Loudness\134 Normalization_Built-in\134 Effect\134:\134 Loudness\134 Normalization=Alt+Shift+N\012"
 "Effect_Audacity_Audacity_Normalize_Built-in\134 Effect\134:\134 Normalize=Ctrl+Alt+N\012"
 "Effect_Audacity_Audacity_Reverb_Built-in\134 Effect\134:\134 Reverb=Ctrl+Shift+R\012"
@@ -1451,7 +1451,7 @@ constexpr ShippedMacro shippedMacros[] = {
 "LoudnessNormalization:DualMono=\0421\042 LUFSLevel=\042-22\042 NormalizeTo=\0420\042 RMSLevel=\042-20\042 StereoIndependent=\0420\042\012"
 "Compressor:AttackTime=\0420.2\042 NoiseFloor=\042-25\042 Normalize=\0420\042 Ratio=\0421.7\042 ReleaseTime=\0421\042 Threshold=\042-40\042 UsePeak=\0420\042\012"
 "LoudnessNormalization:DualMono=\0421\042 LUFSLevel=\042-12\042 NormalizeTo=\0420\042 RMSLevel=\042-20\042 StereoIndependent=\0421\042\012"
-"Limiter(realtime):Apply_Make-up_Gain=\0420\042 Hold=\04210\042 Input_Gain_Left=\0420\042 Input_Gain_Right=\0420\042 Limit_to=\042-0.02\042 Type=\042HardLimit\042\012"},
+"Limiter:Apply_Make-up_Gain=\0420\042 Hold=\04210\042 Input_Gain_Left=\0420\042 Input_Gain_Right=\0420\042 Limit_to=\042-0.02\042 Type=\042HardLimit\042\012"},
    {"MP3 Conversion.txt",
 "Normalize:ApplyGain=\0421\042 PeakLevel=\042-0.02\042 RemoveDcOffset=\0421\042 StereoIndependent=\0421\042\012"
 "ExportMP3:\012"},

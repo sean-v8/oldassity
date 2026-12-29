@@ -107,6 +107,7 @@ public:
 
    static PluginManager & Get();
 
+   static PluginID CanonicalEffectID(const PluginID &id);
    static PluginID GetID(PluginProvider *provider);
    static PluginID GetID(ComponentInterface *command);
    static PluginID OldGetID(const EffectDefinitionInterface* effect);

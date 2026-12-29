@@ -402,11 +402,11 @@ list( APPEND SOURCES
       effects/Loudness.h
       effects/Noise.cpp
       effects/Noise.h
-      effects/NoiseReduction.cpp
+      effects/NoiseGate.cpp
+      effects/NoiseGateDSP.h
       effects/RealtimeNoiseReduction.cpp
       effects/RealtimeNoiseReduction.h
       effects/RealtimeNoiseReductionDSP.h
-      effects/NoiseReduction.h
       effects/NoiseRemoval.cpp
       effects/NoiseRemoval.h
       effects/Normalize.cpp

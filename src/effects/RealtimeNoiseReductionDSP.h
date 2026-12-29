@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace RealtimeNoiseReduction {
 
@@ -63,6 +64,7 @@ public:
    }
 
 private:
+   friend class Channel;
    HFFT plan;
    std::array<float, fftSize> window{}, spectrum{}, inverse{};
 };
@@ -106,17 +108,26 @@ private:
 class Channel
 {
 public:
-   explicit Channel(double rate) : rate{rate} { Reset(); }
+   static size_t History(double rate)
+   {
+      return std::max<size_t>(5, 3 + size_t(.02 * rate / hop));
+   }
+   static size_t Latency(double rate) { return fftSize + (History(rate) - 1)*hop; }
+
+   explicit Channel(double rate) : rate{rate}, history(History(rate)) { Reset(); }
 
    void Reset()
    {
       input.fill(0);
       output.fill(0);
       previous.fill(1);
-      position = sinceFFT = 0;
+      position = sinceFFT = head = 0;
+      for (auto &frame : history)
+         frame = {};
    }
 
    void Process(const Profile &profile, double reduction, bool noiseOnly,
+      double sensitivity, size_t radius, bool legacy,
       const float *in, float *out, size_t count)
    {
       const float minimum = static_cast<float>(std::pow(10.0, -reduction / 20.0));
@@ -130,6 +141,15 @@ public:
             continue;
          sinceFFT = 0;
          transform.Analyze(input, position);
+         head = (head + history.size() - 1) % history.size();
+         auto &current = At(0);
+         current.fft = transform.spectrum;
+         current.gain.fill(minimum);
+         if (!legacy) {
+            Reduce(profile, minimum, sensitivity, radius, noiseOnly);
+            continue;
+         }
+         // Retain the original streaming curve for previously saved profiles.
          const auto rateRatio = profile.rate > 0 ? rate / profile.rate : 0.0;
          for (size_t bin = 0; bin < bands; ++bin) {
             float target = 1;
@@ -153,14 +173,59 @@ public:
             const auto lower = bin == 0 ? bin : bin - 1;
             const auto upper = std::min(bin + 1, bands - 1);
             const auto gain = (previous[lower] + 2 * previous[bin] + previous[upper]) * 0.25f;
-            gains[bin] = noiseOnly ? 1 - gain : gain;
+            current.gain[bin] = noiseOnly ? 1 - gain : gain;
          }
-         transform.Synthesize(gains, output, position);
+         const auto &last = At(history.size() - 1);
+         transform.spectrum = last.fft;
+         transform.Synthesize(last.gain, output, position);
       }
    }
 
 private:
+   struct Frame {
+      std::array<float, fftSize> fft{};
+      Spectrum power{}, gain{};
+   };
+   Frame &At(size_t age) { return history[(head + age) % history.size()]; }
+
+   // NoiseReduction.cpp Worker::ReduceNoise, with a preallocated sliding queue.
+   void Reduce(const Profile &profile, float minimum, double sensitivity,
+      size_t radius, bool residue)
+   {
+      const float attack = std::pow(minimum, 1. / (1 + int(.02*rate/hop)));
+      const float release = std::pow(minimum, 1. / (1 + int(.10*rate/hop)));
+      auto &last = At(history.size() - 1);
+      for (size_t bin = 0; bin < bands; ++bin) {
+         At(0).power[bin] = transform.Power(bin);
+         float first{}, second{};
+         for (size_t i = 0; i < 5; ++i) {
+            const float p = At(i).power[bin];
+            second = std::max(second, std::min(first, p));
+            first = std::max(first, p);
+         }
+         const auto index = profile.rate > 0 ? bin * rate / profile.rate : double(bands);
+         if (index > bands - 1 || second > sensitivity * std::log(10.) *
+             profile.power[size_t(std::round(index))])
+            At(2).gain[bin] = 1;
+         for (size_t i = 3; i < history.size(); ++i)
+            At(i).gain[bin] = std::max(At(i).gain[bin], At(i-1).gain[bin]*attack);
+         At(1).gain[bin] = std::max(At(1).gain[bin], At(2).gain[bin]*release);
+      }
+      std::array<double, bands + 1> sums{};
+      for (size_t b = 0; b < bands; ++b)
+         sums[b+1] = sums[b] + std::log(std::max(minimum, last.gain[b]));
+      for (size_t b = 0; b < bands; ++b) {
+         const auto begin = b - std::min(b, radius);
+         const auto end = std::min(bands, b + radius + 1);
+         gains[b] = std::exp((sums[end]-sums[begin]) / (end-begin)) - (residue ? 1 : 0);
+      }
+      transform.spectrum = last.fft;
+      transform.Synthesize(gains, output, position);
+   }
+
    double rate;
+   std::vector<Frame> history;
+   size_t head{};
    Transform transform;
    std::array<float, fftSize> input{}, output{};
    Spectrum previous{}, gains{};

@@ -22,9 +22,7 @@ list( APPEND SOURCES
    equalabel.ny
    highpass.ny
    label-sounds.ny
-   limiter.ny
    lowpass.ny
-   noisegate.ny
    notch.ny
    nyquist-plug-in-installer.ny
    pluck.ny

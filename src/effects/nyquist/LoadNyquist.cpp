@@ -13,6 +13,8 @@
 #include "LoadNyquist.h"
 
 #include <wx/log.h>
+#include <wx/textfile.h>
+#include <algorithm>
 
 #include "Nyquist.h"
 
@@ -34,9 +36,7 @@ const static wxChar *kShippedEffects[] =
    wxT("equalabel.ny"),
    wxT("highpass.ny"),
    wxT("label-sounds.ny"),
-   wxT("limiter.ny"),
    wxT("lowpass.ny"),
-   wxT("noisegate.ny"),
    wxT("notch.ny"),
    wxT("nyquist-plug-in-installer.ny"),
    wxT("pluck.ny"),
@@ -218,6 +218,19 @@ void NyquistEffectsModule::AutoRegisterPlugins(PluginManagerInterface & pm)
    }
 }
 
+// An install over a previous release can leave the two bundled scripts on disk.
+// Match the shipped headers so unrelated scripts with these names still load.
+static bool ReplacedScript(const PluginPath &path)
+{
+   const auto file = wxFileName(path).GetFullName().Lower();
+   if (file != "limiter.ny" && file != "noisegate.ny")
+      return false;
+   wxTextFile script(path);
+   return script.Open() && script.GetLineCount() >= 8 &&
+      script[3] == (file == "limiter.ny" ? "$name (_ \"Limiter\")" : "$name (_ \"Noise Gate\")") &&
+      script[6] == "$author (_ \"Steve Daulton\")" && script[7] == "$release 3.0.4-2";
+}
+
 PluginPaths NyquistEffectsModule::FindModulePaths(PluginManagerInterface & pm)
 {
    auto pathList = NyquistEffect::GetNyquistSearchPath();
@@ -231,6 +244,7 @@ PluginPaths NyquistEffectsModule::FindModulePaths(PluginManagerInterface & pm)
    // LLL:  Works for all platform with NEW plugin support (dups are removed)
    pm.FindFilesInPathList(wxT("*.NY"), pathList, files); // Ed's fix for bug 179
 
+   files.erase(std::remove_if(files.begin(), files.end(), ReplacedScript), files.end());
    return { files.begin(), files.end() };
 }
 
@@ -239,6 +253,8 @@ unsigned NyquistEffectsModule::DiscoverPluginsAtPath(
    const RegistrationCallback &callback)
 {
    errMsg = {};
+   if (ReplacedScript(path))
+      return 0;
    NyquistEffect effect(path);
    if (effect.IsOk())
    {
@@ -254,6 +270,8 @@ unsigned NyquistEffectsModule::DiscoverPluginsAtPath(
 std::unique_ptr<ComponentInterface>
 NyquistEffectsModule::LoadPlugin(const PluginPath & path)
 {
+   if (ReplacedScript(path))
+      return nullptr;
    // Acquires a resource for the application.
    auto effect = std::make_unique<NyquistEffect>(path);
    if (effect->IsOk())
@@ -266,7 +284,7 @@ bool NyquistEffectsModule::CheckPluginExist(const PluginPath& path) const
    if(path == NYQUIST_PROMPT_ID)
       return true;
 
-   return wxFileName::FileExists(path);
+   return wxFileName::FileExists(path) && !ReplacedScript(path);
 }
 
 // ============================================================================

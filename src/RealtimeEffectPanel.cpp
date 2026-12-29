@@ -86,7 +86,13 @@ namespace
 
    wxArrayString ReadFavorites()
    {
-      return wxStringTokenize(gPrefs->Read(favoritesKey, wxString{}), "\n");
+      wxArrayString result;
+      for (const auto &stored : wxStringTokenize(gPrefs->Read(favoritesKey, wxString{}), "\n")) {
+         const auto id = PluginManager::CanonicalEffectID(stored);
+         if (result.Index(id) == wxNOT_FOUND)
+            result.Add(id);
+      }
+      return result;
    }
 
    void SaveFavorites(const wxArrayString &favorites)

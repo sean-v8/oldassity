@@ -3,6 +3,9 @@
 #include "RealtimeNoiseReductionDSP.h"
 
 #include "BasicUI.h"
+#include "EffectUI.h"
+#include "ViewInfo.h"
+#include <wx/button.h>
 #include "EffectAutomationParameters.h"
 #include "EffectEditor.h"
 #include "LoadEffects.h"
@@ -31,7 +34,8 @@ using RealtimeNoiseReduction::hop;
 
 struct NoiseSettings
 {
-   double reduction{12.0};
+   double reduction{6}, sensitivity{6}, smoothing{6};
+   bool legacy{};
    bool noiseOnly{};
    Profile profile;
 };
@@ -49,11 +53,28 @@ public:
    EffectType GetType() const override { return EffectTypeProcess; }
    RealtimeSince RealtimeSupport() const override { return RealtimeSince::After_3_1; }
 
+   // Serialize the learned spectrum in menu presets as well as stack XML.
+   bool VisitSettings(SettingsVisitor &, EffectSettings &) override { return false; }
+   bool VisitSettings(ConstSettingsVisitor &, const EffectSettings &) const override { return false; }
+
+   bool CheckWhetherSkipEffect(const EffectSettings &settings) const override
+   {
+      if (GetSettings(settings).profile.rate > 0)
+         return false;
+      BasicUI::ShowMessageBox(XO("Get a noise profile before applying Noise Reduction."));
+      return true;
+   }
+
    bool SaveSettings(const EffectSettings &settings, CommandParameters &parms) const override
    {
       if (!NoiseEffectBase::SaveSettings(settings, parms))
          return false;
-      const auto &profile = GetSettings(settings).profile;
+      const auto &data = GetSettings(settings);
+      if (!parms.Write("Sensitivity", data.sensitivity) ||
+          !parms.Write("FreqSmoothing", data.smoothing) ||
+          !parms.Write("LegacyCurve", data.legacy))
+         return false;
+      const auto &profile = data.profile;
       if (!(profile.rate > 0))
          return true;
       return parms.Write("NoiseProfileRate", profile.rate) &&
@@ -65,7 +86,13 @@ public:
    {
       if (!NoiseEffectBase::LoadSettings(parms, settings))
          return false;
-      auto &profile = GetSettings(settings).profile;
+      auto &data = GetSettings(settings);
+      parms.Read("LegacyCurve", &data.legacy, !parms.HasEntry("Sensitivity"));
+      if (!parms.ReadAndVerify("Sensitivity", &data.sensitivity, 6., .01, 24.) ||
+          !parms.ReadAndVerify("FreqSmoothing", &data.smoothing, 6., 0., 12.) ||
+          !std::isfinite(data.smoothing) || !std::isfinite(data.sensitivity))
+         return false;
+      auto &profile = data.profile;
       profile = {};
       double rate{};
       long order{};
@@ -92,7 +119,7 @@ private:
    struct Editor;
 
    static constexpr EffectParameter Reduction{
-      &NoiseSettings::reduction, L"Reduction", 12.0, 0.0, 48.0, 1 };
+      &NoiseSettings::reduction, L"Reduction", 6.0, 0.0, 48.0, 1 };
    static constexpr EffectParameter NoiseOnly{
       &NoiseSettings::noiseOnly, L"NoiseOnly", false, false, true, 1 };
 
@@ -104,7 +131,7 @@ private:
 };
 
 const ComponentInterfaceSymbol EffectRealtimeNoiseReduction::Symbol{
-   wxT("Noise Reduction (Realtime)"), XO("Noise Reduction") };
+   wxT("Noise Reduction"), XO("Noise Reduction") };
 BuiltinEffectsModule::Registration<EffectRealtimeNoiseReduction> registration;
 
 struct EffectRealtimeNoiseReduction::Instance final
@@ -128,7 +155,8 @@ struct EffectRealtimeNoiseReduction::Instance final
       float *const *out, size_t count) override
    {
       const auto &data = GetSettings(settings);
-      offline->Process(data.profile, data.reduction, data.noiseOnly, in[0], out[0], count);
+      offline->Process(data.profile, data.reduction, data.noiseOnly,
+         data.sensitivity, size_t(data.smoothing), data.legacy, in[0], out[0], count);
       return count;
    }
 
@@ -149,8 +177,8 @@ struct EffectRealtimeNoiseReduction::Instance final
       channels.clear();
       return true;
    }
-   size_t GetRealtimeLookahead(double) const override { return fftSize; }
-   SampleCount GetLatency(const EffectSettings &, double) const override { return fftSize; }
+   size_t GetRealtimeLookahead(double rate) const override { return Channel::Latency(rate); }
+   SampleCount GetLatency(const EffectSettings &, double rate) const override { return Channel::Latency(rate); }
    void RealtimeReset(const EffectSettings &settings) noexcept override
    {
       bypass = !settings.extra.GetActive();
@@ -167,7 +195,8 @@ struct EffectRealtimeNoiseReduction::Instance final
          return 0;
       const auto &data = GetSettings(settings);
       channels[group].Process(data.profile, bypass ? 0.0 : data.reduction,
-         !bypass && data.noiseOnly, in[0], out[0], count);
+         !bypass && data.noiseOnly,
+         data.sensitivity, size_t(data.smoothing), data.legacy, in[0], out[0], count);
       return count;
    }
 
@@ -179,14 +208,28 @@ struct EffectRealtimeNoiseReduction::Instance final
 struct EffectRealtimeNoiseReduction::Editor final : EffectEditor
 {
    Editor(const EffectRealtimeNoiseReduction &effect, EffectSettingsAccess &access, ShuttleGui &gui)
-      : EffectEditor{effect, access}, parent{gui.GetParent()}
+      : EffectEditor{effect, access}, parent{gui.GetParent()}, effect{effect},
+        host{dynamic_cast<EffectUIHost *>(wxGetTopLevelParent(parent))}
    {
       gui.StartVerticalLay();
-      gui.AddVariableText(XO("Select noise only, then right-click this effect in the stack to learn the profile."));
+      if (host && !host->HasPriorState()) {
+         auto *learn = gui.AddButton(XXO("Get Noise Profile from Selection"));
+         BindTo(*learn, wxEVT_BUTTON, &Editor::LearnSelection);
+      }
+      else
+         gui.AddVariableText(XO("Select noise only, then right-click this effect in the stack to learn the profile."));
       gui.StartMultiColumn(2, wxEXPAND);
       auto *amount = gui.Validator<FloatingPointValidator<double>>(
          1, &reduction, NumValidatorStyle::DEFAULT, Reduction.min, Reduction.max)
          .AddTextBox(XXO("Reduction (dB)"), wxString{}, 8);
+      auto *sense = gui.Validator<FloatingPointValidator<double>>(
+         2, &sensitivity, NumValidatorStyle::DEFAULT, .01, 24.)
+         .AddTextBox(XXO("Sensitivity"), wxString{}, 8);
+      auto *smooth = gui.Validator<FloatingPointValidator<double>>(
+         0, &smoothing, NumValidatorStyle::DEFAULT, 0., 12.)
+         .AddTextBox(XXO("Frequency smoothing (bands)"), wxString{}, 8);
+      BindTo(*sense, wxEVT_TEXT, &Editor::OnCurveChange);
+      BindTo(*smooth, wxEVT_TEXT, &Editor::OnCurveChange);
       auto *residue = gui.Validator<wxGenericValidator>(&noiseOnly)
          .AddCheckBox(XXO("Noise Only"), false);
       BindTo(*amount, wxEVT_TEXT, &Editor::OnChange);
@@ -202,6 +245,9 @@ struct EffectRealtimeNoiseReduction::Editor final : EffectEditor
          return false;
       mAccess.ModifySettings([this](EffectSettings &target) {
          auto &settings = GetSettings(target);
+         settings.sensitivity = sensitivity;
+         settings.smoothing = smoothing;
+         settings.legacy = legacy;
          settings.reduction = reduction;
          settings.noiseOnly = noiseOnly;
          return nullptr;
@@ -213,9 +259,44 @@ struct EffectRealtimeNoiseReduction::Editor final : EffectEditor
    {
       const auto guard = valueRestorer(updating, true);
       const auto &settings = GetSettings(mAccess.Get());
+      sensitivity = settings.sensitivity;
+      smoothing = settings.smoothing;
+      legacy = settings.legacy;
       reduction = settings.reduction;
       noiseOnly = settings.noiseOnly;
       return parent->TransferDataToWindow();
+   }
+
+   void LearnSelection(wxCommandEvent &)
+   {
+      auto &project = host->Project();
+      const auto &region = ViewInfo::Get(project).selectedRegion;
+      for (auto track : TrackList::Get(project).Selected<const WaveTrack>()) {
+         auto candidate = mAccess.Get();
+         if (RealtimeNoiseReduction::Learn(candidate, *track, 0, region.t0(), region.t1())) {
+            // Closing the menu dialog reloads CurrentSettings. Retain the
+            // profile for step two without rendering the noise selection.
+            if (!effect.SaveUserPreset(CurrentSettingsGroup(), candidate)) {
+               BasicUI::ShowMessageBox(XO("Could not store the noise profile."));
+               return;
+            }
+            mAccess.ModifySettings([&](EffectSettings &settings) {
+               GetSettings(settings).profile = GetSettings(candidate).profile;
+               return nullptr;
+            });
+            Publish(EffectSettingChanged{});
+            BasicUI::ShowMessageBox(XO("Noise profile learned from the selected audio."));
+            return;
+         }
+      }
+      BasicUI::ShowMessageBox(XO("Select at least 2048 samples of noise on an audio track."));
+   }
+
+   void OnCurveChange(wxCommandEvent &event)
+   {
+      if (!updating)
+         legacy = false;
+      OnChange(event);
    }
 
    void OnChange(wxCommandEvent &)
@@ -225,7 +306,10 @@ struct EffectRealtimeNoiseReduction::Editor final : EffectEditor
    }
 
    wxWindow *parent;
-   double reduction{12.0};
+   const EffectRealtimeNoiseReduction &effect;
+   EffectUIHost *host;
+   double reduction{6}, sensitivity{6}, smoothing{6};
+   bool legacy{};
    bool noiseOnly{}, updating{};
 };
 

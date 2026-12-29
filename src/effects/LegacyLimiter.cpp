@@ -2,6 +2,7 @@
 #include "LegacyLimiterDSP.h"
 
 #include "EffectEditor.h"
+#include "EffectAutomationParameters.h"
 #include "LoadEffects.h"
 #include "Prefs.h"
 #include "ShuttleAutomation.h"
@@ -57,6 +58,23 @@ public:
    EffectType GetType() const override { return EffectTypeProcess; }
    RealtimeSince RealtimeSupport() const override { return RealtimeSince::After_3_1; }
 
+   bool VisitSettings(SettingsVisitor &, EffectSettings &) override { return false; }
+
+   bool LoadSettings(const CommandParameters &input, EffectSettings &settings) const override
+   {
+      if (!input.HasEntry("THRESH"))
+         return Effect::LoadSettings(input, settings);
+      CommandParameters converted;
+      converted.Write("Type", input.Read("TYPE", wxEmptyString));
+      converted.Write("Input Gain Left", input.Read("GAIN-L", wxEmptyString));
+      converted.Write("Input Gain Right", input.Read("GAIN-R", wxEmptyString));
+      converted.Write("Limit to", input.Read("THRESH", wxEmptyString));
+      converted.Write("Hold", input.Read("HOLD", wxEmptyString));
+      const auto makeup = input.Read("MAKEUP", wxEmptyString);
+      converted.Write("Apply Make-up Gain", makeup == "Yes" || makeup == "1");
+      return Effect::LoadSettings(converted, settings);
+   }
+
    EffectSettings MakeSettings() const override
    {
       auto settings = EffectWithSettings<LimiterSettings, StatelessPerTrackEffect>::MakeSettings();
@@ -95,9 +113,7 @@ private:
    }
 };
 
-// Give the port its own plug-in identity so existing Nyquist presets and
-// macros continue to find the original offline Limiter.
-const ComponentInterfaceSymbol EffectLegacyLimiter::Symbol{ wxT("Limiter (Realtime)"), XO("Limiter") };
+const ComponentInterfaceSymbol EffectLegacyLimiter::Symbol{ wxT("Limiter"), XO("Limiter") };
 BuiltinEffectsModule::Registration<EffectLegacyLimiter> reg;
 
 struct EffectLegacyLimiter::Instance final

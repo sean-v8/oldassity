@@ -386,6 +386,16 @@ PluginManager & PluginManager::Get()
    return *mInstance;
 }
 
+PluginID PluginManager::CanonicalEffectID(const PluginID &id)
+{
+   for (const wxString name : {"Compressor", "Limiter", "Noise Reduction"}) {
+      const auto old = name + " (Realtime)";
+      if (id == "Effect_Audacity_Audacity_" + old + "_Built-in Effect: " + old)
+         return "Effect_Audacity_Audacity_" + name + "_Built-in Effect: " + name;
+   }
+   return id;
+}
+
 void PluginManager::Initialize(ConfigFactory factory)
 {
    sFactory = move(factory);
@@ -393,8 +403,59 @@ void PluginManager::Initialize(ConfigFactory factory)
    // Always load the registry first
    Load();
 
+   // Refresh only the built-ins whose old offline descriptors can be
+   // cached under the unified ID. Leave unrelated enable flags alone.
+   std::vector<PluginID> disabled;
+   for (const wxString name : {"Compressor", "Limiter", "Noise Reduction", "Noise Gate"}) {
+      const auto id = "Effect_Audacity_Audacity_" + name + "_Built-in Effect: " + name;
+      const auto found = mRegisteredPlugins.find(id);
+      if (found != mRegisteredPlugins.end() && !found->second.IsEffectRealtime()) {
+         if (!found->second.IsEnabled())
+            disabled.push_back(id);
+         mRegisteredPlugins.erase(found);
+      }
+   }
+
    // And force load of setting to verify it's accessible
-   GetSettings();
+   auto settings = GetSettings();
+   // Merge once. Keep the old groups for downgrades and never replace a preset.
+   const wxString marker = "/pluginsettings/UnifiedEffectsV1";
+   if (!settings->Exists(marker)) {
+      bool ok = true;
+      auto migrate = [&](const wxString &source, const wxString &name) {
+         const auto from = SETROOT + ConvertID(source) + "/private/";
+         const auto to = SETROOT + ConvertID("Effect_Audacity_Audacity_" + name) + "/private/";
+         auto copy = [&](const wxString &key) {
+            wxString value;
+            if (!settings->Exists(to + key) && settings->Read(from + key, &value))
+               ok &= settings->Write(to + key, value);
+         };
+         copy("CurrentSettings/Parameters");
+         // InitializePreset would otherwise replace newly imported settings.
+         if (settings->HasEntry(to + "CurrentSettings/Parameters"))
+            ok &= settings->Write(to + "CurrentSettings/Initialized", true);
+         if (settings->HasGroup(from + "UserPresets")) {
+            auto group = settings->BeginGroup(from + "UserPresets");
+            for (const auto &preset : settings->GetChildGroups())
+               copy("UserPresets/" + preset + "/Parameters");
+         }
+      };
+      for (const wxString name : {"Compressor", "Limiter", "Noise Reduction"})
+      {
+         migrate("Effect_Audacity_Audacity_" + name + " (Realtime)", name);
+         const auto old = name + " (Realtime)";
+         const auto id = "Effect_Audacity_Audacity_" + old + "_Built-in Effect: " + old;
+         const auto shortcut = "/NewKeys/" + CanonicalEffectID(id);
+         wxString value;
+         if (gPrefs && !gPrefs->HasEntry(shortcut) && gPrefs->Read("/NewKeys/" + id, &value))
+            gPrefs->Write(shortcut, value);
+      }
+      for (const wxString name : {"Limiter", "Noise Gate"})
+         migrate("Effect_Nyquist_Steve Daulton_" + name, name);
+      if (ok)
+         settings->Write(marker, true);
+      settings->Flush();
+   }
 
    auto &mm = ModuleManager::Get();
    mm.DiscoverProviders();
@@ -404,6 +465,8 @@ void PluginManager::Initialize(ConfigFactory factory)
       module->AutoRegisterPlugins(*this);
    }
 
+   for (const auto &id : disabled)
+      EnablePlugin(id, false);
    InitializePlugins();
 }
 

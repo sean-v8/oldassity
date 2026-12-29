@@ -913,7 +913,10 @@ const PluginID & EffectManager::GetEffectByIdentifier(const CommandID & strTarge
    for (auto &plug
         : pm.PluginsOfType(PluginTypeEffect | PluginTypeAudacityCommand)) {
       auto &ID = plug.GetID();
-      if (GetCommandIdentifier(ID) == strTarget)
+      const auto command = GetCommandIdentifier(ID);
+      if (command == strTarget ||
+          ((command.GET() == "Compressor" || command.GET() == "Limiter" ||
+            command.GET() == "NoiseReduction") && command.GET() + "(realtime)" == strTarget.GET()))
          return ID;
    }
    return empty;
