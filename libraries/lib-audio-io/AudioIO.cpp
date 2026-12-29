@@ -1288,6 +1288,7 @@ bool AudioIO::AllocateBuffers(
                   mPlaybackSequences.end(),
                   0, [](int n, auto& seq) { return n + seq->NChannels(); }
                ));
+               mProcessingReady.assign(mProcessingBuffers.size(), 0);
                for(auto& buffer : mProcessingBuffers)
                   buffer.reserve(playbackBufferSize);
 
@@ -2067,16 +2068,13 @@ bool AudioIO::ProcessPlaybackSlices(
    bool done = false;
    bool progress = false;
 
-   // remember initial processing buffer offsets
-   // they may be different depending on latencies
-   const auto processingBufferOffsets = stackAllocate(size_t, mProcessingBuffers.size());
-   for(unsigned n = 0; n < mProcessingBuffers.size(); ++n)
-      processingBufferOffsets[n] = mProcessingBuffers[n].size();
+   size_t batchFrames = 0;
 
    do {
       const auto slice =
          policy.GetPlaybackSlice(mPlaybackSchedule, available);
       const auto &[frames, toProduce] = slice;
+      batchFrames += frames;
       progress = progress || toProduce > 0;
 
       // Update the time queue.  This must be done before writing to the
@@ -2143,70 +2141,42 @@ bool AudioIO::ProcessPlaybackSlices(
    if(mPlaybackSequences.empty())
       return progress;
 
-   // Do any realtime effect processing for each individual sample source,
-   // after all the little slices have been written.
-   if (pScope)
-   {
-      const auto pointers = stackAllocate(float*, mNumPlaybackChannels);
-
-      int bufferIndex = 0;
-      for(const auto& seq : mPlaybackSequences)
-      {
-         if(!seq)
-            continue;//no similar check in convert-to-float part
-         const auto channelGroup = seq->FindChannelGroup();
-         if(!channelGroup)
-            continue;
-
-         // Are there more output device channels than channels of vt?
-         // Such as when a mono sequence is processed for stereo play?
-         // Then supply some non-null fake input buffers, because the
-         // various ProcessBlock overrides of effects may crash without it.
-         // But it would be good to find the fixes to make this unnecessary.
+   // Prime delayed stacks in parallel, but never process more than one
+   // batch ahead on faster tracks. In particular, keep queued EQ input
+   // unprocessed until it can be mixed with the compressor's output.
+   auto samplesAvailable = batchFrames;
+   const auto pointers = stackAllocate(float*, mNumPlaybackChannels);
+   size_t first = 0;
+   for (const auto &seq : mPlaybackSequences) {
+      const auto channels = seq->NChannels();
+      const auto offset = mProcessingReady[first];
+      const auto count = batchFrames - std::min(batchFrames, offset);
+      auto ready = offset + count;
+      const auto group = seq->FindChannelGroup();
+      if (count && pScope && group) {
          auto scratch = &mScratchPointers[mNumPlaybackChannels + 1];
-
-         //skip samples that are already processed
-         const auto offset = processingBufferOffsets[bufferIndex];
-         //number of newly written samples
-         const auto len = mProcessingBuffers[bufferIndex].size() - offset;
-
-         if(len > 0)
-         {
-            for(unsigned i = 0; i < seq->NChannels(); ++i)
-               pointers[i] = mProcessingBuffers[bufferIndex + i].data() + offset;
-
-            for(unsigned i = seq->NChannels(); i < mNumPlaybackChannels; ++i)
-            {
-               pointers[i] = *scratch++;
-               std::fill_n(pointers[i], len, 0.0f);
-            }
-
-            const auto discardable = pScope->Process(channelGroup, &pointers[0],
-               mScratchPointers.data(),
-               // The single dummy output buffer:
-               mScratchPointers[mNumPlaybackChannels],
-               mNumPlaybackChannels, len);
-            for (size_t i = 0; i < seq->NChannels(); ++i) {
-               auto &buffer = mProcessingBuffers[bufferIndex + i];
-               buffer.erase(buffer.begin() + offset, buffer.begin() + offset + discardable);
+         for (unsigned i = 0; i < channels; ++i)
+            pointers[i] = mProcessingBuffers[first + i].data() + offset;
+         for (unsigned i = channels; i < mNumPlaybackChannels; ++i) {
+            pointers[i] = *scratch++;
+            std::fill_n(pointers[i], count, 0.0f);
+         }
+         const auto discard = pScope->Process(group, &pointers[0],
+            mScratchPointers.data(), mScratchPointers[mNumPlaybackChannels],
+            mNumPlaybackChannels, count);
+         ready -= discard;
+         if (discard) {
+            for (size_t i = 0; i < channels; ++i) {
+               auto &buffer = mProcessingBuffers[first + i];
+               buffer.erase(buffer.begin() + offset, buffer.begin() + offset + discard);
             }
          }
-
-         bufferIndex += seq->NChannels();
       }
+      std::fill_n(mProcessingReady.begin() + first, channels, ready);
+      samplesAvailable = std::min(samplesAvailable, ready);
+      first += channels;
    }
 
-   //samples at the beginning could have been discarded
-   //in the previous step, proceed with the number of samples
-   //equal to the shortest buffer size available
-   auto samplesAvailable = std::min_element(
-      mProcessingBuffers.begin(),
-      mProcessingBuffers.end(),
-      [](auto& first, auto& second) { return first.size() < second.size(); }
-   )->size();
-
-   //introduced latency may be too high...
-   //but we don't discard what already was written
    if(samplesAvailable == 0)
       return progress;
 
@@ -2286,8 +2256,11 @@ bool AudioIO::ProcessPlaybackSlices(
    }
 
    //remove only samples that were processed in previous step
-   for(auto& buffer : mProcessingBuffers)
+   for (size_t i = 0; i < mProcessingBuffers.size(); ++i) {
+      auto &buffer = mProcessingBuffers[i];
       buffer.erase(buffer.begin(), buffer.begin() + samplesAvailable);
+      mProcessingReady[i] -= samplesAvailable;
+   }
 
    // Do any realtime effect processing, after all the little
    // slices have been written. This time we use mixed source created in
@@ -3432,6 +3405,7 @@ int AudioIoCallback::CallbackDoSeek()
 
    for (auto &buffer : mProcessingBuffers)
       buffer.clear();
+   std::fill(mProcessingReady.begin(), mProcessingReady.end(), 0);
    std::fill(mMasterInputGains.begin(), mMasterInputGains.end(), std::array<float, 4>{});
    mOldPlaybackGain = 0.0f;
    mPlaybackSchedule.mTimeQueue.Prime(time);

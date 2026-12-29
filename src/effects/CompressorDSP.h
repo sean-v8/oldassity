@@ -24,26 +24,37 @@ public:
    static std::size_t Lookahead(double rate) { return 2 * Block(rate); }
    explicit Channel(double rate)
       : mRate(rate), mBlock(Block(rate)), mAudio(mBlock), mPrevious(mBlock),
-        mEnv(mBlock), mPreviousEnv(mBlock), mOutput(mBlock) {}
+        mEnv(mBlock), mPreviousEnv(mBlock), mOutputEnv(mBlock) {}
 
    void Reset(bool bypass = false) noexcept
    {
       mSquares.fill(0); mPosition = mFill = 0; mSum = mLast = 0;
       mQuiet = 100; mHavePrevious = false;
-      std::fill(mOutput.begin(), mOutput.end(), 0);
+      std::fill(mOutputEnv.begin(), mOutputEnv.end(), 0);
       std::fill(mDry.begin(), mDry.end(), 0);
       mWet = bypass ? 0 : 1;
    }
    void Process(const CompressorSettings &s, const float *input, float *output,
       std::size_t length, bool bypass = false) noexcept
    {
+      // Only the envelope needs the two-block follower. Apply gain as
+      // samples leave the delay so ratio and makeup edits are immediate.
+      const double threshold = std::pow(10., s.threshold/20.);
+      const double makeup = std::pow(10., s.makeup/20.);
+      const double compression = 1.-1./s.ratio;
       const auto fade = 1.0 / std::max(1.0, 0.005 * mRate);
       for (std::size_t i = 0; i < length; ++i) {
          const auto sample = input[i];
          mWet = bypass ? std::max(0.0, mWet-fade) : std::min(1.0, mWet+fade);
          // Avoid a float subtraction and cancellation at the fade endpoints.
-         output[i] = mWet == 1.0 ? mOutput[mFill] : mWet == 0.0 ? mDry[mFill]
-            : mDry[mFill] + mWet * (mOutput[mFill] - mDry[mFill]);
+         const auto dry = mDry[mFill];
+         if (mWet == 0.0)
+            output[i] = dry;
+         else {
+            const float wet = dry*makeup*std::pow(
+               (s.peak ? 1. : threshold)/std::max(threshold,double(mOutputEnv[mFill])),compression);
+            output[i] = mWet == 1.0 ? wet : dry + mWet * (wet - dry);
+         }
          mAudio[mFill++] = sample;
          if (mFill == mBlock) { Finish(s); mFill = 0; }
       }
@@ -55,8 +66,6 @@ private:
       const double floor = std::pow(10., s.noiseFloor/20.);
       const double inverse = std::exp(std::log(threshold)/(mRate*s.attack+0.5));
       const double decay = std::exp(std::log(threshold)/(mRate*s.release+0.5));
-      const double makeup = std::pow(10., s.makeup/20.);
-      const double compression = 1.-1./s.ratio;
       if (!mHavePrevious) {
          mLast = threshold;
          for (auto x : mAudio) mLast = std::max(mLast, double(std::abs(x)));
@@ -110,17 +119,14 @@ private:
                if (!intersect) mLast = last;
             }
          }
-         for (std::size_t i=0; i<mBlock; ++i) {
-            mDry[i] = mPrevious[i];
-            mOutput[i] = mPrevious[i]*makeup*std::pow(
-               (s.peak ? 1. : threshold)/std::max(threshold,double(mPreviousEnv[i])),compression);
-         }
+         mDry.swap(mPrevious);
+         mOutputEnv.swap(mPreviousEnv);
       }
       mAudio.swap(mPrevious); mEnv.swap(mPreviousEnv); mHavePrevious = true;
    }
    double mRate;
    std::size_t mBlock;
-   std::vector<float> mAudio, mPrevious, mEnv, mPreviousEnv, mOutput;
+   std::vector<float> mAudio, mPrevious, mEnv, mPreviousEnv, mOutputEnv;
    std::vector<float> mDry = std::vector<float>(mBlock);
    std::array<double,100> mSquares{};
    std::size_t mPosition{}, mFill{};

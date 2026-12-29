@@ -185,7 +185,7 @@ class Channel
 {
 public:
    Channel(double rate, Shape initial, bool realtime)
-      : mLatency{realtime ? Maximum(rate).Latency() : initial.Latency()}
+      : mLatency{realtime ? LiveLatency(initial) : initial.Latency()}
       , mProcessors{Processor{Maximum(rate).hardHop, mLatency},
                    Processor{Maximum(rate).hardHop, mLatency}}
       , mDry(mLatency + 1)
@@ -193,6 +193,13 @@ public:
       , mActiveShape{initial}, mPendingShape{initial}
    {
       Reset(initial);
+   }
+
+   // Retain enough delay to switch modes live at the configured hold.
+   static std::size_t LiveLatency(Shape shape)
+   {
+      shape.mode = Mode::SoftLimit;
+      return shape.Latency();
    }
 
    static Shape Maximum(double rate) { return Shape::From(Mode::SoftLimit, rate, 50); }

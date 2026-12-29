@@ -263,6 +263,9 @@ public:
    //!Buffers that hold outcome of transformations applied to each individual sample source.
    //!Number of buffers equals to the sum of number all source channels.
    std::vector<std::vector<float>> mProcessingBuffers;
+   // Per channel, only this prefix has passed through the effect stack.
+   // The tail is queued source audio waiting for slower tracks to catch up.
+   std::vector<size_t> mProcessingReady;
    //!These buffers are used to mix and process the result of processed source channels.
    //!Number of buffers equals to number of output channels.
    std::vector<std::array<float, 4>> mMasterInputGains;

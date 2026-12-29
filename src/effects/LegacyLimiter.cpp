@@ -165,6 +165,7 @@ struct EffectLegacyLimiter::Instance final
 
    bool RealtimeInitialize(EffectSettings &settings, double) override
    {
+      liveHold = GetSettings(settings).hold;
       SetBlockSize(512);
       realtime.clear();
       bypassed = !settings.extra.GetActive();
@@ -174,7 +175,9 @@ struct EffectLegacyLimiter::Instance final
    bool RealtimeAddProcessor(EffectSettings &settings, EffectOutputs *, unsigned,
       float rate) override
    {
-      realtime.emplace_back(GetSettings(settings), rate, true);
+      auto initial = GetSettings(settings);
+      initial.hold = liveHold;
+      realtime.emplace_back(initial, rate, true);
       return true;
    }
 
@@ -189,20 +192,27 @@ struct EffectLegacyLimiter::Instance final
    {
       if (group >= realtime.size())
          return 0;
-      realtime[group].Process(GetSettings(settings), in, out, length, bypassed);
+      realtime[group].Process(LiveSettings(settings), in, out, length, bypassed);
       return length;
+   }
+
+   LimiterSettings LiveSettings(const EffectSettings &settings) const
+   {
+      auto result = GetSettings(settings);
+      result.hold = std::min(result.hold, liveHold);
+      return result;
    }
 
    size_t GetRealtimeLookahead(double rate) const override
    {
-      return Channel::Maximum(rate).Latency();
+      return Channel::LiveLatency(Shape::From(Mode::SoftLimit, rate, liveHold));
    }
 
    void RealtimeReset(const EffectSettings &settings) noexcept override
    {
       for (auto &group : realtime)
          for (auto &channel : group.channels)
-            channel.Reset(GetSettings(settings).GetShape(group.rate));
+            channel.Reset(LiveSettings(settings).GetShape(group.rate));
    }
 
    bool RealtimeSuspend() override { bypassed = true; return true; }
@@ -211,11 +221,12 @@ struct EffectLegacyLimiter::Instance final
    SampleCount GetLatency(const EffectSettings &settings, double rate) const override
    {
       return realtime.empty() ? GetSettings(settings).GetShape(rate).Latency()
-                              : Channel::Maximum(rate).Latency();
+                              : GetRealtimeLookahead(rate);
    }
 
    std::optional<StereoProcessor> offline;
    std::vector<StereoProcessor> realtime;
+   double liveHold{10};
    bool bypassed{};
 };
 
