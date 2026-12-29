@@ -81,6 +81,9 @@ struct TrackWaveformPreview
    float AbsolutePeak(double first, double last) const;
    Peak Range(size_t channel, double first, double last) const;
 
+   struct Detail;
+   std::shared_ptr<Detail> detail;
+   double detailScale{1.0};
    size_t resolution{defaultResolution};
    double rate{};
    double start{}, end{};

@@ -253,6 +253,96 @@ void Include(Peak &peak, const Peak &other)
    peak.samples += other.samples;
 }
 
+}
+
+// The project document contains only a small overview. Zoomed views can
+// use the immutable audio blocks already retained for rendering. Keep a
+// bounded working set per displayed channel, shared by virtual stages.
+struct TrackWaveformPreview::Detail {
+   explicit Detail(const TrackListHolder &source) : audio(source) {}
+   std::weak_ptr<TrackList> audio;
+   struct Page {
+      size_t index{size_t(-1)};
+      std::vector<float> data;
+   };
+   struct ChannelCache {
+      std::array<Page, 128> summaries;
+      std::array<Page, 4> samples;
+   };
+   std::array<std::unique_ptr<ChannelCache>, 2> cache;
+
+   Peak Read(size_t channel, size_t begin, size_t end, double factor)
+   {
+      const auto source = audio.lock();
+      if (!source || channel >= cache.size())
+         return {};
+      const auto *leader = *source->Any<const WaveTrack>().begin();
+      if (channel >= leader->NChannels())
+         return {};
+      const auto &clips = leader->GetChannel(channel)->GetTrack().GetClips();
+      if (clips.size() != 1)
+         return {};
+      const auto &blocks = clips.front()->GetSequence(0)->GetBlockArray();
+      auto it = std::upper_bound(blocks.begin(), blocks.end(), begin,
+         [](size_t pos, const SeqBlock &block) { return pos < block.start.as_size_t(); });
+      if (it == blocks.begin())
+         return {};
+      --it;
+      if (!cache[channel])
+         cache[channel] = std::make_unique<ChannelCache>();
+      auto &pages = *cache[channel];
+      const bool raw = end - begin < 256;
+      Peak result;
+      while (begin < end) {
+         if (it == blocks.end())
+            return {};
+         const auto index = size_t(it - blocks.begin());
+         const auto offset = it->start.as_size_t();
+         const auto count = it->sb->GetSampleCount();
+         if (begin < offset || begin - offset >= count)
+            return {};
+         const auto stop = std::min(end - offset, count);
+         auto &page = raw ? pages.samples[index % pages.samples.size()]
+                          : pages.summaries[index % pages.summaries.size()];
+         if (page.index != index) {
+            page.index = size_t(-1);
+            const auto bins = (count + 255) / 256;
+            page.data.resize(raw ? count : 3 * bins);
+            if (raw) {
+               if (it->sb->GetSamples(reinterpret_cast<samplePtr>(page.data.data()),
+                     floatSample, 0, count, false) != count)
+                  return {};
+            }
+            else if (!it->sb->GetSummary256(page.data.data(), 0, bins))
+               return {};
+            page.index = index;
+         }
+         if (raw) {
+            for (auto i = begin - offset; i < stop; ++i) {
+               const auto x = page.data[i];
+               Include(result, {x, x, double(x) * x, 1});
+            }
+         }
+         else {
+            for (auto i = (begin - offset) / 256; i * 256 < stop; ++i) {
+               const auto *p = page.data.data() + 3 * i;
+               const auto n = std::min<size_t>(256, count - i * 256);
+               Include(result, {p[0], p[1], double(p[2]) * p[2] * n, n});
+            }
+         }
+         begin = offset + stop;
+         ++it;
+      }
+      result.minimum *= factor;
+      result.maximum *= factor;
+      if (factor < 0)
+         std::swap(result.minimum, result.maximum);
+      result.sumSquares *= factor * factor;
+      return result;
+   }
+};
+
+namespace {
 TrackWaveformPreview ScaledPreview(const TrackWaveformPreview &input, size_t row, double gain)
 {
    auto output = input;
@@ -265,6 +355,7 @@ TrackWaveformPreview ScaledPreview(const TrackWaveformPreview &input, size_t row
             bucket.maximum *= factor;
             bucket.sumSquares *= factor * factor;
          }
+   output.detailScale *= factor;
    output.fullPeak *= factor;
    output.loudness *= factor * factor;
    return output;
@@ -274,6 +365,7 @@ TrackWaveformPreview InvertedPreview(const TrackWaveformPreview &input, size_t r
 {
    auto output = input;
    output.row = row;
+   output.detailScale *= -1;
    for (auto &levels : output.channels)
       for (auto &level : levels)
          for (auto &bucket : level) {
@@ -604,6 +696,24 @@ void RestorePreviews(PreviewCache &cache)
             wxLogMessage("Preview restore: %s stopped at effect row %llu (%s)",
                track->GetName(), static_cast<unsigned long long>(output.row + 1), reason);
             break;
+         }
+         if (stages.audio[valid])
+            output.detail = std::make_shared<TrackWaveformPreview::Detail>(stages.audio[valid]);
+         else if (valid) {
+            // Normalization and Invert have no audio blocks of their own.
+            const auto &input = stages.outputs[valid - 1];
+            const auto state = RealtimeEffectList::Get(*track).GetStateAt(output.row);
+            if (state && input.frames == output.frames && input.rate == output.rate &&
+                input.start == output.start) {
+               if (dynamic_cast<const EffectInvert *>(state->GetEffect())) {
+                  output.detail = input.detail;
+                  output.detailScale = -input.detailScale;
+               }
+               else if (const auto gain = PreviewPeakGain::Read(state->GetSettings())) {
+                  output.detail = input.detail;
+                  output.detailScale = input.detailScale * std::pow(10.0, *gain / 20.0);
+               }
+            }
          }
          output.signature = Signature(*track, output.row);
          ++valid;
@@ -1601,6 +1711,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
             if (pendingSilence[index - begin])
                AppendPreviewSilence(*rendered, factory, pendingSilence[index - begin]);
             rendered->Flush();
+            output.detail = std::make_shared<Detail>(stages.audio[index]);
             output.row = stages.rows[index];
             // Match Loudness Normalization's default dual-mono convention.
             output.loudness = meters[index - begin]->IntegrativeLoudness() *
@@ -2178,6 +2289,12 @@ TrackWaveformPreview::Peak TrackWaveformPreview::Range(
       std::ceil((last - start) * rate), 0.0, limit));
    if (begin >= endFrame)
       return {};
+
+   if (detail && endFrame - begin < resolution) {
+      const auto fine = detail->Read(channel, begin, endFrame, detailScale);
+      if (fine.samples)
+         return fine;
+   }
 
    const auto &levels = channels[channel];
    // Use larger summaries only when fully covered. Only the fine
