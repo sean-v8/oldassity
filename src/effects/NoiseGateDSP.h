@@ -147,8 +147,8 @@ class Processor {
    std::array<Filter, 2> low{}, high{};
    Settings last;
 public:
-   Processor(const Settings &s, double rate, bool live)
-      : rate{rate}, delay(Samples(rate, live ? 1000 : s.attack)) { Reset(); }
+   Processor(double rate, double attackMs)
+      : rate{rate}, delay(Samples(rate, attackMs)) { Reset(); }
 
    void Reset()
    {
@@ -158,9 +158,12 @@ public:
       last.frequency = -1;
    }
 
-   void Process(const Settings &s, const float *const *in, float *const *out,
+   void Process(Settings s, const float *const *in, float *const *out,
       size_t length, bool bypass = false)
    {
+      // Cap both the detector tap and its rise time, without changing
+      // the user's saved attack. Larger edits take effect on restart.
+      s.attack = std::min(s.attack, 1000.0 * delay.size() / rate);
       const Timing t{rate, s};
       const double hz = 1000*s.frequency;
       bypass |= s.mode != 0 || hz >= rate * .45;

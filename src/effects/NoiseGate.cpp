@@ -118,7 +118,7 @@ struct EffectNoiseGate::Instance final
    {
       if (GetSettings(settings).frequency * 1000 >= .45 * rate)
          return false;
-      offline.emplace(GetSettings(settings), rate, false);
+      offline.emplace(rate, GetSettings(settings).attack);
       return true;
    }
 
@@ -137,16 +137,19 @@ struct EffectNoiseGate::Instance final
 
    bool RealtimeInitialize(EffectSettings &settings, double) override
    {
+      // The mixer discards latency once per stream. Keep every processor
+      // and the transport on the same delay until playback restarts.
+      liveAttack = GetSettings(settings).attack;
       SetBlockSize(512);
       realtime.clear();
       bypassed = !settings.extra.GetActive();
       return true;
    }
 
-   bool RealtimeAddProcessor(EffectSettings &settings, EffectOutputs *, unsigned,
+   bool RealtimeAddProcessor(EffectSettings &, EffectOutputs *, unsigned,
       float rate) override
    {
-      realtime.emplace_back(GetSettings(settings), rate, true);
+      realtime.emplace_back(rate, liveAttack);
       return true;
    }
 
@@ -167,7 +170,7 @@ struct EffectNoiseGate::Instance final
 
    size_t GetRealtimeLookahead(double rate) const override
    {
-      return NoiseGate::Samples(rate, 1000);
+      return NoiseGate::Samples(rate, liveAttack);
    }
 
    void RealtimeReset(const EffectSettings &settings) noexcept override
@@ -183,11 +186,12 @@ struct EffectNoiseGate::Instance final
    SampleCount GetLatency(const EffectSettings &settings, double rate) const override
    {
       return realtime.empty() ? NoiseGate::Samples(rate, GetSettings(settings).attack)
-                              : NoiseGate::Samples(rate, 1000);
+                              : NoiseGate::Samples(rate, liveAttack);
    }
 
    std::optional<Processor> offline;
    std::vector<Processor> realtime;
+   double liveAttack{};
    bool bypassed{};
 };
 
