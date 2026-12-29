@@ -2163,6 +2163,39 @@ auto ProjectFileIO::LoadProject(const FilePath &fileName, bool ignoreAutosave)
          return {};
       }
 
+      // Autosave owns all edits, but only explicit saves write the preview
+      // manifest. Reattach its block references before orphan collection.
+      // RestorePreviews validates each stage against the recovered tracks.
+      if (useAutosave)
+      {
+         struct PreviewReader final : XMLTagHandler {
+            explicit PreviewReader(ProjectFileIO &owner) : io(owner) {}
+            bool HandleXMLTag(const std::string_view &tag,
+                              const AttributesList &) override
+            {
+               return tag == "project";
+            }
+            XMLTagHandler *HandleXMLChild(const std::string_view &tag) override
+            {
+               return tag == "oldassity-preview-cache"
+                  ? io.HandleXMLChild(tag) : nullptr;
+            }
+            ProjectFileIO &io;
+         } reader{*this};
+         int64_t savedId{};
+         if (GetValue("SELECT ROWID FROM main.project WHERE id = 1;", savedId, true))
+         {
+            try {
+               BufferedProjectBlobStream saved(DB(), "main", "project", savedId);
+               if (!ProjectSerializer::Decode(saved, &reader))
+                  wxLogMessage("Recovery: incomplete saved preview metadata");
+            }
+            catch (const AudacityException &) {
+               wxLogMessage("Recovery: could not read saved preview metadata");
+            }
+         }
+      }
+
       // Check for orphans blocks...sets mRecovered if any were deleted
       
       auto blockids = WaveTrackFactory::Get( mProject )

@@ -66,6 +66,7 @@ private:
    AudacityProject &mProject;
 
    bool mDirty{ false };
+   bool mRestoringState{};
 };
 
 #endif

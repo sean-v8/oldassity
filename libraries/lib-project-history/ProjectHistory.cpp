@@ -11,6 +11,7 @@ Paul Licameli split from ProjectManager.cpp
 #include "ProjectHistory.h"
 
 #include "Project.h"
+#include "MemoryX.h"
 #include "UndoManager.h"
 
 static AudacityProject::AttachedObjects::RegisteredFactory sProjectHistoryKey {
@@ -91,6 +92,10 @@ void ProjectHistory::RollbackState()
 
 void ProjectHistory::ModifyState(bool bWantsAutoSave)
 {
+   // Power-switch notifications during Undo are reflections of the snapshot.
+   // Recapturing here destroys the extensions PopState is iterating.
+   if (mRestoringState)
+      return;
    auto &project = mProject;
    if (bWantsAutoSave)
       AutoSave::Call(project);
@@ -111,6 +116,7 @@ void ProjectHistory::PopState(const UndoState &state, bool doAutosave)
 
    // remaining no-fail operations "commit" the changes of undo manager state
 
+   const auto restoring = valueRestorer(mRestoringState, true);
    // Restore extra state
    for (auto &pExtension : state.extensions)
       if (pExtension)

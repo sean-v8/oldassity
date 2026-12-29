@@ -200,7 +200,8 @@ public:
             {reference.start, blockSize, reference.channel, std::move(peaks)});
          const auto &stored = mFineSummaries.front().peaks;
          mFineSummaryBytes += stored.capacity() * sizeof(stored.front());
-         constexpr size_t budget = 4 * 1024 * 1024;
+         // Keep a stereo viewport near the 64K crossover resident.
+         constexpr size_t budget = 16 * 1024 * 1024;
          while (mFineSummaryBytes > budget && mFineSummaries.size() > 1) {
             const auto &old = mFineSummaries.back().peaks;
             mFineSummaryBytes -= old.capacity() * sizeof(old.front());

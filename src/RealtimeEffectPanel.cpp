@@ -656,6 +656,7 @@ namespace
       ThemedAButtonWrapper<AButton>* mOptionsButton{};
 
       Observer::Subscription mSubscription;
+      std::optional<RealtimeNoiseReduction::ProfileStatus> mProfileStatus;
       bool mPreviewProcessing{};
       bool mShowingNormalization{};
       wxSizer *mNormalControls{}, *mNormalizationControls{};
@@ -853,6 +854,7 @@ namespace
          mProject = &project;
          mTrack = track;
          mEffectState = pState;
+         mProfileStatus.reset();
          SetMovable(!IsPreviewNormalization(pState));
 
          mSubscription = mEffectState->Subscribe([this](RealtimeEffectStateChange state) {
@@ -893,6 +895,32 @@ namespace
          if (!mEffectState || !mSettingsAccess)
             return;
          const auto &settings = mSettingsAccess->Get();
+         if (mOptionsButton && RealtimeNoiseReduction::IsNoiseReduction(settings)) {
+            auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
+            const auto row = EffectRow(track);
+            if (!row)
+               return;
+            using Status = RealtimeNoiseReduction::ProfileStatus;
+            const auto status = RealtimeNoiseReduction::Status(settings, *track, *row);
+            if (mProfileStatus == status)
+               return;
+            mProfileStatus = status;
+            auto label = GetEffectName();
+            TranslatableString hint;
+            if (status == Status::Missing) {
+               label = XO("NR (unlearned)");
+               hint = XO("Audio passes through unchanged. Right-click to learn a noise profile.");
+            }
+            else if (status == Status::Stale) {
+               label = XO("NR (stale)");
+               hint = XO("Upstream processing changed. The saved profile is still in use. Right-click to relearn.");
+            }
+            else if (status == Status::Unknown)
+               hint = XO("This profile has no record of upstream settings. Right-click to relearn.");
+            mOptionsButton->SetTranslatableLabel(label);
+            mOptionsButton->SetToolTip(hint);
+            return;
+         }
          if (const auto norm = PreviewPeakGain::ReadNormalization(settings)) {
             SetMovable(false);
             auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
@@ -2681,6 +2709,7 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
    // Session-local snapshots survive closing the source project. Keep the
    // two stack types separate, just like the track and master preset menus.
    static std::optional<wxString> trackCopy, masterCopy;
+   static TrackId copiedTrack;
    auto &clipboard = master ? masterCopy : trackCopy;
    auto presets = ReadChainPresets(master);
    const auto current = CaptureChain(chain);
@@ -2718,8 +2747,11 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
       return;
 
    if (chosen == copy->GetId()) {
-      if (current && chain.GetStatesCount())
+      if (current && chain.GetStatesCount()) {
          clipboard = *current;
+         if (!master)
+            copiedTrack = track->GetId();
+      }
       return;
    }
    if (chosen == manage->GetId()) {
@@ -2734,6 +2766,7 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
       return;
 
    const bool pasting = chosen == paste->GetId();
+   const bool otherTrack = pasting && !master && copiedTrack != track->GetId();
    RealtimeEffectList replacement;
    TranslatableString description;
    if (chosen == none->GetId()) {
@@ -2744,7 +2777,7 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
    else {
       const ChainPreset *preset = nullptr;
       if (pasting) {
-         if (!clipboard || (current && ChainContents(*current) == ChainContents(*clipboard)))
+         if (!clipboard || (!otherTrack && current && ChainContents(*current) == ChainContents(*clipboard)))
             return;
       }
       else {
@@ -2760,6 +2793,11 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
       for (size_t index = 0; valid && index < replacement.GetStatesCount(); ++index) {
          const auto state = replacement.GetStateAt(index);
          valid = state && state->GetEffect();
+         if (valid && otherTrack && RealtimeNoiseReduction::IsNoiseReduction(state->GetSettings())) {
+            auto settings = state->GetSettings();
+            RealtimeNoiseReduction::ClearProfile(settings);
+            state->RestoreSettings(std::move(settings));
+         }
          if (valid && pasting && !master && IsPreviewNormalization(state)) {
             // Keep the target and enable flag. Preview measures the new
             // track before applying any source-dependent amplification.

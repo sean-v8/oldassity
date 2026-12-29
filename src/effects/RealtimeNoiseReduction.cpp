@@ -15,6 +15,12 @@
 #include "StatelessPerTrackEffect.h"
 #include "StretchingSequence.h"
 #include "WaveTrack.h"
+#include "WaveClip.h"
+#include "Envelope.h"
+#include "RealtimeEffectList.h"
+#include "RealtimeEffectState.h"
+#include "XMLWriter.h"
+#include <cstdint>
 #include "../widgets/valnum.h"
 
 #include <cstring>
@@ -38,7 +44,39 @@ struct NoiseSettings
    bool legacy{};
    bool noiseOnly{};
    Profile profile;
+   uint64_t learnedInput{};
 };
+
+// Stable across project reloads. Compare the processing actually heard by
+// Learn, excluding bypassed rows, the NR controls and all downstream effects.
+uint64_t InputKey(const WaveTrack &track, size_t row)
+{
+   XMLStringWriter xml;
+   xml.StartTag("input");
+   xml.WriteAttr("rate", track.GetRate(), 17);
+   for (const auto channel : track.Channels())
+      for (const auto &clip : channel->GetTrack().GetClips()) {
+         xml.StartTag("clip");
+         xml.WriteAttr("gain", clip->GetClipGain(), 17);
+         clip->GetEnvelope()->WriteXML(xml);
+         xml.EndTag("clip");
+      }
+   const auto owner = track.GetOwner();
+   const auto *project = owner ? owner->GetOwner() : nullptr;
+   auto &chain = RealtimeEffectList::Get(const_cast<WaveTrack &>(track));
+   if (chain.IsActive() && (!project || RealtimeEffectList::Get(*project).AreProjectEffectsEnabled()))
+      for (size_t i = 0; i < row; ++i) {
+         auto state = chain.GetStateAt(i);
+         if (state && chain.IsStageEnabled(i) && state->GetEffect())
+            state->WriteXML(xml);
+      }
+   xml.EndTag("input");
+   const auto text = static_cast<const wxString &>(xml).utf8_str();
+   uint64_t key = 14695981039346656037ULL;
+   for (size_t i = 0; i < text.length(); ++i)
+      key = (key ^ static_cast<unsigned char>(text[i])) * 1099511628211ULL;
+   return key ? key : 1;
+}
 
 using NoiseEffectBase = EffectWithSettings<NoiseSettings, StatelessPerTrackEffect>;
 class EffectRealtimeNoiseReduction final : public NoiseEffectBase
@@ -76,7 +114,11 @@ public:
          return false;
       const auto &profile = data.profile;
       if (!(profile.rate > 0))
-         return true;
+         // Distinguish old unlearned previews (especially Noise Only).
+         return parms.Write("UnlearnedPassthrough", true);
+      if (data.learnedInput && !parms.Write("NoiseProfileInput",
+            wxString::Format("%016llx", static_cast<unsigned long long>(data.learnedInput))))
+         return false;
       return parms.Write("NoiseProfileRate", profile.rate) &&
          parms.Write("NoiseProfileByteOrder", static_cast<long>(wxBYTE_ORDER)) &&
          parms.Write("NoiseProfile", wxBase64Encode(profile.power.data(), sizeof(profile.power)));
@@ -94,6 +136,7 @@ public:
          return false;
       auto &profile = data.profile;
       profile = {};
+      data.learnedInput = 0;
       double rate{};
       long order{};
       if (!parms.Read("NoiseProfileRate", &rate) || !std::isfinite(rate) || rate <= 0 ||
@@ -106,6 +149,9 @@ public:
       if (bytes.GetDataLen() == sizeof(profile.power)) {
          std::memcpy(profile.power.data(), bytes.GetData(), sizeof(profile.power));
          profile.rate = rate;
+         unsigned long long key{};
+         if (parms.Read("NoiseProfileInput", wxEmptyString).ToULongLong(&key, 16))
+            data.learnedInput = key;
       }
       return true;
    }
@@ -282,6 +328,7 @@ struct EffectRealtimeNoiseReduction::Editor final : EffectEditor
             }
             mAccess.ModifySettings([&](EffectSettings &settings) {
                GetSettings(settings).profile = GetSettings(candidate).profile;
+               GetSettings(settings).learnedInput = GetSettings(candidate).learnedInput;
                return nullptr;
             });
             Publish(EffectSettingChanged{});
@@ -330,6 +377,26 @@ bool RealtimeNoiseReduction::IsNoiseReduction(const EffectSettings &settings)
    return settings.cast<NoiseSettings>() != nullptr;
 }
 
+void RealtimeNoiseReduction::ClearProfile(EffectSettings &settings)
+{
+   if (auto *values = settings.cast<NoiseSettings>()) {
+      values->profile = {};
+      values->learnedInput = 0;
+   }
+}
+
+RealtimeNoiseReduction::ProfileStatus RealtimeNoiseReduction::Status(
+   const EffectSettings &settings, const WaveTrack &track, size_t row)
+{
+   const auto *data = settings.cast<NoiseSettings>();
+   if (!data || !(data->profile.rate > 0))
+      return ProfileStatus::Missing;
+   if (!data->learnedInput)
+      return ProfileStatus::Unknown;
+   return data->learnedInput == InputKey(track, row)
+      ? ProfileStatus::Current : ProfileStatus::Stale;
+}
+
 bool RealtimeNoiseReduction::Learn(EffectSettings &settings, const WaveTrack &track,
    size_t row, double start, double end)
 {
@@ -341,6 +408,7 @@ bool RealtimeNoiseReduction::Learn(EffectSettings &settings, const WaveTrack &tr
       return false;
 
    std::vector<size_t> rows;
+   const auto key = InputKey(track, row);
    auto stages = GetEffectStages(track, &rows);
    const auto prefix = std::lower_bound(rows.begin(), rows.end(), row) - rows.begin();
    const double preStart = prefix ? std::max(track.GetStartTime(), start - 1.0) : start;
@@ -370,5 +438,6 @@ bool RealtimeNoiseReduction::Learn(EffectSettings &settings, const WaveTrack &tr
       return false;
    profile.rate = rate;
    values->profile = profile;
+   values->learnedInput = key;
    return true;
 }

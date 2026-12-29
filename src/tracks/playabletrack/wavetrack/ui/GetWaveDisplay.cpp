@@ -136,13 +136,10 @@ bool GetWaveDisplay(const Sequence &sequence,
       // Decide the summary level
       const double samplesPerPixel =
          (whereNext - whereNow).as_double() / (nextPixel - pixel);
-      // For a linked overview, the stored coarse summaries cover at most
-      // about four pixels each. Keep the overview responsive without decoding
-      // a large part of the external recording on the first zoom.
-      const bool linkedOverview = samplesPerPixel >= 16384 &&
-         !seqBlock.sb->GetExternalAudioPath().empty();
+      // Reusing one coarse bucket across adjacent pixels produces
+      // stair steps on linked tracks. Fetch fine summaries on demand.
       const int divisor =
-           (samplesPerPixel >= 65536 || linkedOverview) ? 65536
+           (samplesPerPixel >= 65536) ? 65536
          : (samplesPerPixel >= 256) ? 256
          : 1;
 

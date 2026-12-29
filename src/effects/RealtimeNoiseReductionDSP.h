@@ -114,10 +114,12 @@ public:
    }
    static size_t Latency(double rate) { return fftSize + (History(rate) - 1)*hop; }
 
-   explicit Channel(double rate) : rate{rate}, history(History(rate)) { Reset(); }
+   explicit Channel(double rate) : rate{rate}, history(History(rate)), dry(Latency(rate)) { Reset(); }
 
    void Reset()
    {
+      std::fill(dry.begin(), dry.end(), 0.f);
+      dryPosition = 0;
       input.fill(0);
       output.fill(0);
       previous.fill(1);
@@ -133,7 +135,11 @@ public:
       const float minimum = static_cast<float>(std::pow(10.0, -reduction / 20.0));
       for (size_t i = 0; i < count; ++i) {
          const auto sample = in[i];
-         out[i] = output[position];
+         // With no learned spectrum, pass the original samples through
+         // exactly, even in Noise Only mode. Keep the stream delay fixed.
+         out[i] = profile.rate > 0 ? output[position] : dry[dryPosition];
+         dry[dryPosition] = sample;
+         dryPosition = (dryPosition + 1) % dry.size();
          output[position] = 0;
          input[position] = sample;
          position = (position + 1) % fftSize;
@@ -225,6 +231,8 @@ private:
 
    double rate;
    std::vector<Frame> history;
+   std::vector<float> dry;
+   size_t dryPosition{};
    size_t head{};
    Transform transform;
    std::array<float, fftSize> input{}, output{};
