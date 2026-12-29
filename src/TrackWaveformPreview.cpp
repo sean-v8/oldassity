@@ -1445,6 +1445,18 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          if (output.row != stages.rows[firstStage] ||
              toSample(output.start) != toSample(result.start) || output.IsStale(track))
             break;
+         // Older rail previews could be signed with a gain calculated
+         // before the parent changed. Stop reuse at the first such row.
+         if (firstStage) {
+            const auto &settings = effects[firstStage].settings;
+            if (const auto target = PreviewPeakGain::ReadNormalization(settings)) {
+               const auto &parent = stages.outputs[firstStage - 1];
+               const auto gain = PreviewPeakGain::RequiredGain(
+                  *target, parent.AbsolutePeak(), parent.loudness);
+               if (gain && PreviewPeakGain::NeedsRefresh(*PreviewPeakGain::Read(settings), *gain))
+                  break;
+            }
+         }
          if (!virtualStage(firstStage)) {
             if (firstStage >= previous->audio.size() || !previous->audio[firstStage])
                break;
@@ -1727,14 +1739,10 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          auto &settings = effects[boundary].settings;
          const auto normalization = *PreviewPeakGain::ReadNormalization(settings);
          const auto &input = stages.outputs[boundary - 1];
-         const auto peak = input.AbsolutePeak();
-         const auto gain = normalization.mode == 1
-            ? normalization.peakTarget - 20.0 * std::log10(peak)
-            : normalization.loudnessTarget - 10.0 * std::log10(input.loudness);
-         if (std::isfinite(gain) && std::abs(gain) <= 300.0) {
-            const auto adjustment = PreviewPeakGain::NormalizationGain(gain);
-            PreviewPeakGain::SetGain(settings, adjustment);
-            updatedGains.emplace_back(stages.rows[boundary], adjustment);
+         if (const auto adjustment = PreviewPeakGain::RequiredGain(
+               normalization, input.AbsolutePeak(), input.loudness)) {
+            PreviewPeakGain::SetGain(settings, *adjustment);
+            updatedGains.emplace_back(stages.rows[boundary], *adjustment);
          }
          // Reuse the unscaled audio checkpoint. The next batch runs this gain
          // before its first measured effect, with no extra PCM copy.
@@ -2198,6 +2206,25 @@ void TrackWaveformPreview::RefreshNormalizationStage(WaveTrack &track, size_t ro
    const auto position = std::lower_bound(stages.rows.begin(), stages.rows.end(), row);
    const auto index = static_cast<size_t>(position - stages.rows.begin());
    const bool exists = position != stages.rows.end() && *position == row;
+   bool changed = false;
+   if (chain.IsStageEnabled(row)) {
+      if (!index || stages.rows[index - 1] != row - 1 ||
+          stages.outputs[index - 1].IsStale(track))
+         return;
+      const auto &parent = stages.outputs[index - 1];
+      auto settings = state->GetSettings();
+      const auto gain = PreviewPeakGain::RequiredGain(
+         *PreviewPeakGain::ReadNormalization(settings), parent.AbsolutePeak(), parent.loudness);
+      // A rail visit can follow a partial render ending at the parent.
+      // Update the actual effect before signing any scaled preview.
+      if (gain && PreviewPeakGain::NeedsRefresh(*PreviewPeakGain::Read(settings), *gain)) {
+         PreviewPeakGain::SetGain(settings, *gain);
+         settings.extra.SetActive(*gain != 0.0);
+         state->RestoreSettings(std::move(settings));
+         ProjectHistory::Get(*project).ModifyState(false);
+         changed = true;
+      }
+   }
    if (!chain.IsStageEnabled(row)) {
       if (!exists)
          return;
@@ -2209,9 +2236,7 @@ void TrackWaveformPreview::RefreshNormalizationStage(WaveTrack &track, size_t ro
          --stages.selected;
    }
    else {
-      if (!index || stages.rows[index - 1] != row - 1 ||
-          stages.outputs[index - 1].IsStale(track) ||
-          (exists && !stages.outputs[index].IsStale(track)))
+      if (!changed && exists && !stages.outputs[index].IsStale(track))
          return;
       const auto gain = *PreviewPeakGain::Read(state->GetSettings());
       auto output = ScaledPreview(stages.outputs[index - 1], row, gain);

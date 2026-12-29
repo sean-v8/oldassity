@@ -1027,11 +1027,8 @@ namespace
          std::optional<double> gain;
          if (const auto *preview = TrackWaveformPreview::FindRow(*track, *row - 1);
              active && preview && !preview->IsStale(*track)) {
-            const auto measured = norm->mode == 1 ? 20.0 * std::log10(preview->AbsolutePeak())
-                                                  : 10.0 * std::log10(preview->loudness);
-            const auto value = (norm->mode == 1 ? norm->peakTarget : norm->loudnessTarget) - measured;
-            if (std::isfinite(value) && std::abs(value) <= 300.0)
-               gain = PreviewPeakGain::NormalizationGain(value);
+            gain = PreviewPeakGain::RequiredGain(*norm,
+               preview->AbsolutePeak(), preview->loudness);
          }
          if (!edit && active && !gain) {
             RefreshPreviewGainLabel();
@@ -2617,9 +2614,10 @@ void RealtimeEffectPanel::SelectPreviewAt(int y, bool renderMissing)
       const auto selectedRow = stop - 1;
       const auto state = RealtimeEffectList::Get(*track).GetStateAt(selectedRow);
       const bool normalization = selectedRow > 0 && IsPreviewNormalization(state);
-      const bool bypassed = normalization && !state->IsEnabled();
-      if (normalization && !bypassed)
+      if (normalization && state->IsEnabled())
          TrackWaveformPreview::RefreshNormalizationStage(*track, selectedRow);
+      // Refresh can disable a now-unity gain. Select its parent in that case.
+      const bool bypassed = normalization && !state->IsEnabled();
       const auto row = bypassed ? selectedRow - 1 : selectedRow;
       if (bypassed)
          mBypassedPreviewRow = selectedRow;
