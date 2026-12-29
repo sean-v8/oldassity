@@ -169,6 +169,12 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
          continue;
       const auto state = chain.GetStateAt(index);
       state->WriteXML(writer);
+      // Reject old renders that applied a gain under a bypassed parent.
+      if (state->IsEnabled() && RealtimeEffectState::FollowsParent(state->GetSettings()) &&
+          !chain.IsStageEnabled(index)) {
+         writer.StartTag("suppressed-normalization");
+         writer.EndTag("suppressed-normalization");
+      }
 #if USE_LV2
       if (NeedsLV2RenderVersion(*state)) {
          writer.StartTag("lv2-render");
@@ -977,7 +983,7 @@ std::vector<size_t> TrackWaveformPreview::AvailableRows(const WaveTrack &track)
       return rows;
    for (size_t row = 0; row < chain.GetStatesCount(); ++row) {
       const auto state = chain.GetStateAt(row);
-      if (state->IsEnabled() && state->GetEffect() && state->GetSettings().has_value())
+      if (chain.IsStageEnabled(row) && state->GetEffect() && state->GetSettings().has_value())
          rows.push_back(row);
    }
    return rows;
@@ -2081,7 +2087,7 @@ void TrackWaveformPreview::RefreshNormalizationStage(WaveTrack &track, size_t ro
    const auto position = std::lower_bound(stages.rows.begin(), stages.rows.end(), row);
    const auto index = static_cast<size_t>(position - stages.rows.begin());
    const bool exists = position != stages.rows.end() && *position == row;
-   if (!state->IsEnabled()) {
+   if (!chain.IsStageEnabled(row)) {
       if (!exists)
          return;
       stages.rows.erase(position);

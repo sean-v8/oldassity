@@ -232,7 +232,7 @@ std::vector<MixerOptions::StageSpecification> GetEffectStagesFor(const Host &hos
    std::vector<MixerOptions::StageSpecification> result;
    for (size_t i = 0, count = effects.GetStatesCount(); i < count; ++i) {
       const auto pState = effects.GetStateAt(i);
-      if (!pState->IsEnabled())
+      if (!effects.IsStageEnabled(i))
          continue;
       const auto pEffect = pState->GetEffect();
       if (!pEffect)

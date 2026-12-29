@@ -79,7 +79,19 @@ public:
    /*! @param running means no pause or deactivation of containing list */
    size_t GetRealtimeLookahead(double rate) const;
    void ResetRealtimeLookahead();
-   bool ProcessStart(bool running);
+   // Mode zero is an independent gain. Peak/LUFS rows follow their parent.
+   struct PreviewGainSettings {
+      double decibels{};
+      int mode{};
+      double peakTarget{-0.02};
+      double loudnessTarget{-22.0};
+   };
+   static bool FollowsParent(const EffectSettings &settings)
+   {
+      const auto *gain = settings.cast<PreviewGainSettings>();
+      return gain && gain->mode != 0;
+   }
+   bool ProcessStart(bool running, bool parentActive = false);
    //! Worker thread processes part of a batch of samples
    /*!
     @return how many leading samples are discardable for latency

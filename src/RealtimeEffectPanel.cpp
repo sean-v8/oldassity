@@ -889,7 +889,16 @@ namespace
          const auto &settings = mSettingsAccess->Get();
          if (const auto norm = PreviewPeakGain::ReadNormalization(settings)) {
             SetMovable(false);
-            const bool active = settings.extra.GetActive();
+            auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
+            const auto row = EffectRow(track);
+            const bool enabled = row && *row &&
+               RealtimeEffectList::Get(*track).IsStageEnabled(*row - 1);
+            if (IsThisEnabled() != enabled)
+               Enable(enabled);
+            for (auto *button : { mPeakToggle, mLoudnessToggle })
+               if (button->IsEnabled() != enabled)
+                  button->SetEnabled(enabled);
+            const bool active = enabled && settings.extra.GetActive();
             const auto showPower = [](AButton &button, bool enabled) {
                if (enabled != button.IsDown())
                   enabled ? button.PushDown() : button.PopUp();
@@ -902,9 +911,7 @@ namespace
                   Layout();
                }
             };
-            auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
-            const auto row = EffectRow(track);
-            const auto *preview = row && *row > 0
+            const auto *preview = enabled
                ? TrackWaveformPreview::FindRow(*track, active ? *row : *row - 1) : nullptr;
             update(mPeakTarget, wxString::Format("%.2f", norm->peakTarget));
             update(mLoudnessTarget, wxString::Format("%.1f", norm->loudnessTarget));
@@ -990,7 +997,7 @@ namespace
             return;
          auto *track = dynamic_cast<WaveTrack *>(mTrack.get());
          const auto row = EffectRow(track);
-         if (!row || *row == 0)
+         if (!row || *row == 0 || !RealtimeEffectList::Get(*track).IsStageEnabled(*row - 1))
             return;
          auto &target = mode == 1 ? norm->peakTarget : norm->loudnessTarget;
          const bool wasActive = current.extra.GetActive();
@@ -2571,7 +2578,8 @@ std::vector<std::pair<size_t, int>> RealtimeEffectPanel::PreviewStops() const
    for (size_t row = 0; row < mEffectList->EffectRowCount(); ++row) {
       const auto state = chain.GetStateAt(row);
       const bool bypassedNormalization = row > 0 && IsPreviewNormalization(state) &&
-         !state->IsEnabled() && TrackWaveformPreview::FindRow(*track, row - 1);
+         chain.IsStageEnabled(row - 1) && !state->IsEnabled() &&
+         TrackWaveformPreview::FindRow(*track, row - 1);
       if (bypassedNormalization || std::binary_search(available.begin(), available.end(), row))
          stops.emplace_back(row + 1, mEffectList->PreviewRowY(*mPreviewStage, row));
    }

@@ -919,7 +919,9 @@ int AudioIO::StartStream(const TransportSequences &sequences,
    mCaptureSequences = sequences.captureSequences;
    mCaptureInputMask = sequences.captureInputMask;
    mPlaybackSequences = sequences.playbackSequences;
-   SetTrackMetersEnabled(gPrefs->Read(TrackMetersPreference, false));
+   // Prime track peaks alongside the output meter. TrackPanel also uses
+   // them for clipping when inline meters are hidden.
+   SetTrackMetersEnabled(!mPlaybackSequences.empty());
    for (const auto &sequence : mPlaybackSequences)
       sequence->ResetPlaybackPeaks();
 
@@ -1053,6 +1055,19 @@ int AudioIO::StartStream(const TransportSequences &sequences,
       // Reset mixer positions for all playback sequences
       for (auto &mixer : mPlaybackMixers)
          mixer->Reposition( time );
+   }
+
+   // Time stamps are produced before the effects discard their latency.
+   // Keep the unread head safe even while priming multiple delayed stages.
+   // All groups exist now and the producer and consumer are still stopped.
+   if (const auto &scope = mpTransportState->mpRealtimeInitialization) {
+      const auto ahead = scope->GetRealtimeLookahead();
+      if (ahead) {
+         const auto frames = static_cast<size_t>(
+            lrint(mRate * mPlaybackRingBufferSecs.count())) + ahead;
+         mPlaybackSchedule.mTimeQueue.Resize(
+            1 + (frames + TimeQueueGrainSize - 1) / TimeQueueGrainSize);
+      }
    }
 
    // Now that we are done with AllocateBuffers() and SetSequenceTime():

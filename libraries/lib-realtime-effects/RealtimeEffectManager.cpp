@@ -135,9 +135,17 @@ void RealtimeEffectManager::ProcessStart(bool suspended)
    // Can be suspended because of the audio stream being paused or because
    // effects have been suspended.
    const auto enabled = RealtimeEffectList::Get(mProject).AreProjectEffectsEnabled();
-   VisitAll([suspended, enabled](RealtimeEffectState &state, bool listIsActive){
-      state.ProcessStart(!suspended && enabled && listIsActive);
-   });
+   const auto start = [&](const ChannelGroup *group) {
+      bool parentActive = false;
+      VisitGroup(group, [&](RealtimeEffectState &state, bool listIsActive) {
+         // Use the parent after its pending worker settings have been read.
+         parentActive = state.ProcessStart(
+            !suspended && enabled && listIsActive, parentActive);
+      });
+   };
+   start(MasterGroup);
+   for (const auto *group : mGroups)
+      start(group);
 }
 
 // This will be called in a thread other than the main GUI thread.

@@ -505,7 +505,7 @@ void RealtimeEffectState::ResetRealtimeLookahead()
    }
 }
 
-bool RealtimeEffectState::ProcessStart(bool running)
+bool RealtimeEffectState::ProcessStart(bool running, bool parentActive)
 {
    // Get state changes from the main thread
    // Note that it is only here that the answer of IsActive() may be changed,
@@ -516,7 +516,8 @@ bool RealtimeEffectState::ProcessStart(bool running)
 
    // Detect transitions of activity state
    auto pInstance = mwInstance.lock();
-   bool active = IsActive() && running;
+   const bool active = IsActive() && running &&
+      (parentActive || !FollowsParent(mWorkerSettings.settings));
    if (active != mLastActive) {
       if (pInstance) {
          bool success = active

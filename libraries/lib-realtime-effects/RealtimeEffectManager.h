@@ -264,6 +264,13 @@ public:
             .AddGroup(*this, group, chans, rate);
    }
 
+   size_t GetRealtimeLookahead() const
+   {
+      if (auto project = mwProject.lock())
+         return RealtimeEffectManager::Get(*project).GetRealtimeLookahead();
+      return 0;
+   }
+
    std::vector<std::shared_ptr<EffectInstance>> mInstances;
    double mSampleRate;
    unsigned mNumPlaybackChannels;

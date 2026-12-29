@@ -131,6 +131,7 @@ public:
    //! Returns effect state at given position
    //! Use only in the main thread, to avoid races
    std::shared_ptr<RealtimeEffectState> GetStateAt(size_t index) noexcept;
+   bool IsStageEnabled(size_t index) const;
    //! Returns effect state at given position
    //! Use only in the main thread, to avoid races
    std::shared_ptr<const RealtimeEffectState> GetStateAt(size_t index) const

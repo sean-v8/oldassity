@@ -16,6 +16,18 @@ RealtimeEffectList::RealtimeEffectList()
 {
 }
 
+bool RealtimeEffectList::IsStageEnabled(size_t index) const
+{
+   const auto state = GetStateAt(index);
+   if (!state || !state->IsEnabled())
+      return false;
+   if (!RealtimeEffectState::FollowsParent(state->GetSettings()))
+      return true;
+   const auto parent = index ? GetStateAt(index - 1) : nullptr;
+   return parent && parent->IsEnabled() && parent->GetEffect() &&
+      parent->GetSettings().has_value();
+}
+
 RealtimeEffectList::~RealtimeEffectList()
 {
 }

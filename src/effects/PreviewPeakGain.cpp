@@ -10,13 +10,10 @@
 #include <cmath>
 #include <wx/stattext.h>
 
+#include "RealtimeEffectState.h"
+
 namespace {
-struct PeakGainSettings {
-   double decibels{};
-   int mode{};
-   double peakTarget{-0.02};
-   double loudnessTarget{-22.0};
-};
+using PeakGainSettings = RealtimeEffectState::PreviewGainSettings;
 
 class EffectPreviewPeakGain final
    : public EffectWithSettings<PeakGainSettings, StatelessPerTrackEffect>
