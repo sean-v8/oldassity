@@ -2678,6 +2678,10 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
       return;
 
    auto &chain = master ? RealtimeEffectList::Get(mProject) : RealtimeEffectList::Get(*track);
+   // Session-local snapshots survive closing the source project. Keep the
+   // two stack types separate, just like the track and master preset menus.
+   static std::optional<wxString> trackCopy, masterCopy;
+   auto &clipboard = master ? masterCopy : trackCopy;
    auto presets = ReadChainPresets(master);
    const auto current = CaptureChain(chain);
    wxMenu menu;
@@ -2699,6 +2703,11 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
       ids.push_back(item->GetId());
    }
    menu.AppendSeparator();
+   auto *copy = menu.Append(wxID_ANY, _("Copy Stack"));
+   copy->Enable(current.has_value() && chain.GetStatesCount() != 0);
+   auto *paste = menu.Append(wxID_ANY, _("Paste Stack"));
+   paste->Enable(canReplace && clipboard.has_value());
+   menu.AppendSeparator();
    auto *save = menu.Append(wxID_ANY, _("Save Preset…"));
    save->Enable(chain.GetStatesCount() != 0);
    auto *manage = menu.Append(wxID_ANY, _("Manage Presets…"));
@@ -2708,6 +2717,11 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
           std::weak_ptr<SampleTrack>{track}))
       return;
 
+   if (chosen == copy->GetId()) {
+      if (current && chain.GetStatesCount())
+         clipboard = *current;
+      return;
+   }
    if (chosen == manage->GetId()) {
       ManageChainPresets(*this, master);
       return;
@@ -2719,6 +2733,7 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
    if (!CanReplaceChain(mProject))
       return;
 
+   const bool pasting = chosen == paste->GetId();
    RealtimeEffectList replacement;
    TranslatableString description;
    if (chosen == none->GetId()) {
@@ -2727,25 +2742,47 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
       description = XO("Cleared realtime effects");
    }
    else {
-      const auto item = std::find(ids.begin(), ids.end(), chosen);
-      if (item == ids.end())
-         return;
-
-      const auto &preset = presets[std::distance(ids.begin(), item)];
+      const ChainPreset *preset = nullptr;
+      if (pasting) {
+         if (!clipboard || (current && ChainContents(*current) == ChainContents(*clipboard)))
+            return;
+      }
+      else {
+         const auto item = std::find(ids.begin(), ids.end(), chosen);
+         if (item == ids.end())
+            return;
+         preset = &presets[std::distance(ids.begin(), item)];
+      }
+      const auto &xml = pasting ? *clipboard : preset->xml;
       XMLFileReader reader;
-      bool valid = reader.ParseString(&replacement, preset.xml) &&
+      bool valid = reader.ParseString(&replacement, xml) &&
          replacement.GetStatesCount() != 0;
       for (size_t index = 0; valid && index < replacement.GetStatesCount(); ++index) {
          const auto state = replacement.GetStateAt(index);
          valid = state && state->GetEffect();
+         if (valid && pasting && !master && IsPreviewNormalization(state)) {
+            // Keep the target and enable flag. Preview measures the new
+            // track before applying any source-dependent amplification.
+            auto settings = state->GetSettings();
+            PreviewPeakGain::SetGain(settings, 0.0);
+            state->RestoreSettings(std::move(settings));
+         }
       }
       if (!valid) {
-         wxMessageBox(_("This preset could not be loaded. Check that its effects are installed."),
+         wxMessageBox(pasting
+            ? _("This stack could not be pasted. Check that its effects are installed.")
+            : _("This preset could not be loaded. Check that its effects are installed."),
             _("Realtime Effect Presets"), wxOK | wxICON_WARNING, this);
          return;
       }
-      replacement.SetPresetId(preset.id);
-      description = XO("Applied realtime effect preset %s").Format(preset.name);
+      if (pasting) {
+         replacement.SetPresetId({});
+         description = XO("Pasted realtime effect stack");
+      }
+      else {
+         replacement.SetPresetId(preset->id);
+         description = XO("Applied realtime effect preset %s").Format(preset->name);
+      }
    }
 
    chain.Visit([](RealtimeEffectState &state, bool) {
@@ -2756,7 +2793,8 @@ void RealtimeEffectPanel::ShowChainPresetMenu(wxWindow &anchor, bool master)
       UpdateRealtimeEffectUIData(*track);
       TrackPanel::Get(mProject).RefreshTrack(track.get());
    }
-   ProjectHistory::Get(mProject).PushState(description, XO("Realtime Effect Preset"));
+   ProjectHistory::Get(mProject).PushState(description,
+      pasting ? XO("Paste Stack") : XO("Realtime Effect Preset"));
 }
 
 void RealtimeEffectPanel::ManageFavorites(wxWindow &parent)
