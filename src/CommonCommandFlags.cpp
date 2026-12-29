@@ -221,7 +221,7 @@ const ReservedCommandFlag&
    LabelTracksExistFlag() { static ReservedCommandFlag flag{
       [](const AudacityProject &project){
          return !TrackList::Get(project)
-            .Selected<const LabelTrack>().empty();
+            .Any<const LabelTrack>().empty();
       }
    }; return flag; }
 const ReservedCommandFlag&

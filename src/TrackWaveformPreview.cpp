@@ -152,7 +152,8 @@ bool NeedsLV2RenderVersion(const RealtimeEffectState &state)
 
 wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
    bool persistent = false, bool effectsOnly = false, bool includeEnvelopes = true,
-   std::optional<size_t> omitRow = {})
+   std::optional<size_t> omitRow = {},
+   const std::shared_ptr<RealtimeEffectState> &removed = {})
 {
    XMLStringWriter writer;
    writer.StartTag("preview");
@@ -162,16 +163,20 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
    writer.WriteAttr("rate", track.GetRate(), 17);
    auto &chain = RealtimeEffectList::Get(const_cast<WaveTrack &>(track));
    writer.WriteAttr("trackEnabled", chain.IsActive());
-   const auto count = lastRow ? std::min(*lastRow + 1, chain.GetStatesCount())
-                              : chain.GetStatesCount();
+   // Remove notifications arrive after the list has changed. Replay the
+   // removed row in its original slot when validating cached signatures.
+   const auto size = chain.GetStatesCount() + (removed ? 1 : 0);
+   const auto count = lastRow ? std::min(*lastRow + 1, size) : size;
    for (size_t index = 0; index < count; ++index) {
-      if (omitRow && index == *omitRow)
+      if (omitRow && index == *omitRow && !removed)
          continue;
-      const auto state = chain.GetStateAt(index);
+      const bool replay = removed && index == *omitRow;
+      const auto current = index - (removed && index > *omitRow ? 1 : 0);
+      const auto state = replay ? removed : chain.GetStateAt(current);
       state->WriteXML(writer);
       // Reject old renders that applied a gain under a bypassed parent.
       if (state->IsEnabled() && RealtimeEffectState::FollowsParent(state->GetSettings()) &&
-          !chain.IsStageEnabled(index)) {
+          (replay || !chain.IsStageEnabled(current))) {
          writer.StartTag("suppressed-normalization");
          writer.EndTag("suppressed-normalization");
       }
@@ -2167,8 +2172,63 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
    return copy;
 }
 
-void TrackWaveformPreview::ReturnBeforeRemovedStage(WaveTrack &track, size_t row)
+void TrackWaveformPreview::RemovedStage(WaveTrack &track, size_t row,
+   const std::shared_ptr<RealtimeEffectState> &removed)
 {
+   auto &chain = RealtimeEffectList::Get(track);
+   const auto parent = row ? chain.GetStateAt(row - 1) : nullptr;
+   // The panel removes the attached normalization first. It can still
+   // have its own switch on while suppressed by the bypassed parent.
+   if (removed && row <= chain.GetStatesCount() &&
+       (!removed->IsEnabled() ||
+        (RealtimeEffectState::FollowsParent(removed->GetSettings()) &&
+         parent && !parent->IsEnabled()))) {
+      const auto [cache, project] = GetCache(track);
+      if (!cache)
+         return;
+      RestorePreviews(*cache);
+      const auto rebase = [&](wxString &signature, std::optional<size_t> end,
+                              bool effectsOnly = false, bool envelopes = true) {
+         if (signature.empty() || signature != Signature(track, end, false,
+               effectsOnly, envelopes, row, removed))
+            return;
+         if (end)
+            --*end;
+         signature = Signature(track, end, false, effectsOnly, envelopes);
+      };
+      const auto mix = cache->mixCheckpoints.find(track.GetId());
+      if (mix != cache->mixCheckpoints.end())
+         rebase(mix->second.signature, {});
+      const auto entry = cache->entries.find(track.GetId());
+      if (entry == cache->entries.end())
+         return;
+      auto &stages = entry->second;
+      for (size_t i = 0; i < stages.rows.size(); ) {
+         auto &output = stages.outputs[i];
+         if (output.row == row) {
+            // An earlier render from before bypass may still occupy this slot.
+            stages.rows.erase(stages.rows.begin() + i);
+            stages.outputs.erase(stages.outputs.begin() + i);
+            if (i < stages.audio.size())
+               stages.audio.erase(stages.audio.begin() + i);
+            if (stages.selected > i)
+               --stages.selected;
+            continue;
+         }
+         if (output.row > row) {
+            rebase(output.signature, output.row, output.sourceInverted);
+            stages.rows[i] = --output.row;
+         }
+         ++i;
+      }
+      if (!stages.rows.empty() && stages.rows.back() >= row)
+         rebase(stages.inputWithoutEnvelopes, stages.rows.back() + 1, false, false);
+      if (stages.rows.empty())
+         cache->entries.erase(entry);
+      TrackPanel::Get(*project).RefreshTrack(&track);
+      return;
+   }
+
    const auto selected = SelectedStage(track);
    const auto &cachedRows = StageRows(track);
    if (!selected || selected > cachedRows.size() || cachedRows[selected - 1] < row)

@@ -12,6 +12,7 @@
 
 class TrackList;
 class WaveTrack;
+class RealtimeEffectState;
 class WaveClip;
 namespace AudioGraph { class Buffers; }
 class AudacityProject;
@@ -59,7 +60,8 @@ struct TrackWaveformPreview
    static std::optional<Progress> GetProgress(const WaveTrack &track);
 
    static void RefreshNormalizationStage(WaveTrack &track, size_t row);
-   static void ReturnBeforeRemovedStage(WaveTrack &track, size_t row);
+   static void RemovedStage(WaveTrack &track, size_t row,
+      const std::shared_ptr<RealtimeEffectState> &removed);
    static std::shared_ptr<TrackList> MakeRenderSource(
       const WaveTrack &track, double mixStart, size_t &processedStages);
    static std::shared_ptr<TrackList> RenderSparseExportSource(
