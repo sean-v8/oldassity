@@ -41,6 +41,26 @@ public:
    EffectType GetType() const override { return EffectTypeProcess; }
    RealtimeSince RealtimeSupport() const override { return RealtimeSince::After_3_1; }
 
+   RegistryPaths GetFactoryPresets() const override
+   {
+      return { wxT("C2"), wxT("C3"), wxT("jcable"), wxT("vox_C5") };
+   }
+
+   OptionalMessage LoadFactoryPreset(int id, EffectSettings &settings) const override
+   {
+      // Legacy RMS settings. Apply any peak normalization after compression.
+      static constexpr CompressorSettings presets[] = {
+         { -40, -25, 2.0, 0.2, 1.0, 0.0, false },
+         { -40, -25, 3.0, 0.2, 1.0, 0.0, false },
+         { -40, -25, 1.7, 0.2, 1.0, 0.0, false },
+         { -20, -40, 5.0, 0.2, 1.0, 0.0, false },
+      };
+      if (id < 0 || id >= static_cast<int>(WXSIZEOF(presets)))
+         return {};
+      GetSettings(settings) = presets[id];
+      return { nullptr };
+   }
+
    std::shared_ptr<EffectInstance> MakeInstance() const override;
    std::unique_ptr<EffectEditor> MakeEditor(ShuttleGui &, EffectInstance &,
       EffectSettingsAccess &, const EffectOutputs *) const override;
