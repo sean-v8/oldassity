@@ -16,6 +16,7 @@
 #include <chrono>
 #include <wx/button.h>
 #include "TrackWaveformPreview.h"
+#include "ProjectFileIO.h"
 #include "ViewInfo.h"
 #include "effects/Invert.h"
 #include "effects/PreviewPeakGain.h"
@@ -2115,6 +2116,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
          double audio{};
          const auto summary = [&](const wxString &status) {
             const auto elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+            wxLogMessage("%s", ProjectFileIO::PackingReport());
             wxLogMessage("Preview All: %s in %.2f s, %zu/%zu tracks completed, %zu skipped, "
                "%zu stages reused, %zu built, %.2f MiB new PCM, %.1f track seconds "
                "(%.1fx realtime including cache hits)", status, elapsed, done,

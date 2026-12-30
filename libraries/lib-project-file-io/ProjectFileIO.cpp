@@ -63,6 +63,7 @@ Paul Licameli split from AudacityProject.cpp
 // as an Audacity project file. It can be used by applications that identify file
 // types, such as the Linux "file" command.
 static const int ProjectFileID = PACK('A', 'U', 'D', 'Y');
+static const int PackedProjectFileID = PACK('O', 'L', 'Z', 'P');
 static const int LinkedProjectFileID = PACK('O', 'L', 'D', 'P');
 
 static bool IsLinkedProjectName(const FilePath &path)
@@ -805,7 +806,7 @@ bool ProjectFileIO::CheckVersion()
 
    // It's a database that SQLite recognizes, but it's not one of ours
    const auto id = wxStrtoul<char **>(result, nullptr, 10);
-   if (id != ProjectFileID && id != LinkedProjectFileID)
+   if (id != ProjectFileID && id != LinkedProjectFileID && id != PackedProjectFileID)
    {
       SetError(XO("This file is not a supported project file."));
       return false;
@@ -833,8 +834,47 @@ bool ProjectFileIO::CheckVersion()
    return true;
 }
 
+bool ProjectFileIO::EnablePackedAudio()
+{
+   int64_t id{};
+   if (IsTemporary() || !IsLinkedProjectName(mFileName) ||
+       !GetValue("PRAGMA main.application_id", id))
+      return false;
+   return id == PackedProjectFileID ||
+      Query(wxString::Format("PRAGMA main.application_id = %d", PackedProjectFileID).c_str(),
+         [](auto...) { return 0; });
+}
+
+// Bounded work only. Never VACUUM or rewrite an existing database here.
+bool ProjectFileIO::ReclaimPages(int64_t *released)
+{
+   if (released)
+      *released = 0;
+   int64_t mode{}, count{}, pageSize{};
+   if (!CurrConn() || IsTemporary() || !IsLinkedProjectName(mFileName) ||
+       !sqlite3_get_autocommit(DB()) || !GetValue("PRAGMA main.auto_vacuum", mode, true) ||
+       mode != 2 || !GetValue("PRAGMA main.freelist_count", count, true) ||
+       !GetValue("PRAGMA main.page_size", pageSize, true) || pageSize <= 0)
+      return false;
+   if (!count)
+      return true;
+   const int pages = std::max<int>(1, (16 * 1024 * 1024) / pageSize);
+   if (!Query(wxString::Format("PRAGMA main.incremental_vacuum(%d)", pages).c_str(),
+          [](auto...) { return 0; }, true))
+      return false;
+   int64_t remaining{};
+   if (released && GetValue("PRAGMA main.freelist_count", remaining, true))
+      *released = std::max<int64_t>(0, count - remaining) * pageSize;
+   return true;
+}
+
 bool ProjectFileIO::EnableLinkedAudio()
 {
+   int64_t id{};
+   if (!GetValue("PRAGMA main.application_id", id))
+      return false;
+   if (id == PackedProjectFileID)
+      return true;
    return Query(wxString::Format("PRAGMA application_id = %d",
       LinkedProjectFileID).c_str(), [](auto...) { return 0; });
 }
@@ -845,6 +885,8 @@ bool ProjectFileIO::InstallSchema(sqlite3 *db, const char *schema /* = "main" */
 
    wxString sql;
    sql.Printf(ProjectFileSchema, ProjectFileID, BaseProjectFormatVersion.GetPacked());
+   // Pointer maps must be enabled before creating the first table.
+   sql.Prepend("PRAGMA <schema>.auto_vacuum = INCREMENTAL;");
    sql.Replace("<schema>", schema);
 
    rc = sqlite3_exec(db, sql, nullptr, nullptr, nullptr);
@@ -1079,9 +1121,9 @@ bool ProjectFileIO::CopyTo(const FilePath &destpath,
    int64_t sourceId{};
    if (!GetValue("PRAGMA main.application_id;", sourceId))
       return false;
-   if (sourceId == LinkedProjectFileID || IsLinkedProjectName(destpath)) {
+   if (sourceId == PackedProjectFileID || sourceId == LinkedProjectFileID || IsLinkedProjectName(destpath)) {
       const auto sql = wxString::Format("PRAGMA outbound.application_id = %d",
-         LinkedProjectFileID);
+         sourceId == PackedProjectFileID ? PackedProjectFileID : LinkedProjectFileID);
       if (!Query(sql.c_str(), [](auto...) { return 0; }))
          return false;
    }
@@ -2273,7 +2315,7 @@ bool ProjectFileIO::SaveProject(
    if (!IsLinkedProjectName(fileName) &&
        (IsLinkedProjectName(mFileName) ||
         (IsTemporary() && GetValue("PRAGMA main.application_id;", projectId) &&
-         projectId == LinkedProjectFileID))) {
+         (projectId == LinkedProjectFileID || projectId == PackedProjectFileID)))) {
       ShowError({}, XO("Error Saving Project"),
          XO("Save this Oldassity project with the .olp extension."), {});
       return false;
@@ -2494,7 +2536,7 @@ bool ProjectFileIO::SaveCopy(const FilePath& fileName)
    if (!IsLinkedProjectName(fileName) &&
        (IsLinkedProjectName(mFileName) ||
         (IsTemporary() && GetValue("PRAGMA main.application_id;", projectId) &&
-         projectId == LinkedProjectFileID))) {
+         (projectId == LinkedProjectFileID || projectId == PackedProjectFileID)))) {
       ShowError({}, XO("Error Saving Project"),
          XO("Save the project copy with the .olp extension."), {});
       return false;
@@ -2716,8 +2758,8 @@ std::optional<ProjectFileIO::Storage> ProjectFileIO::MeasureStorage(
    const auto finish = finally([&] { sqlite3_finalize(stmt); });
    if (sqlite3_prepare_v2(DB(),
          "SELECT blockid, coalesce(length(summary256),0)+coalesce(length(summary64k),0),"
-         " CASE WHEN typeof(samples)='blob' THEN length(samples) ELSE 0 END"
-         " FROM main.sampleblocks", -1, &stmt, nullptr) != SQLITE_OK)
+         " CASE WHEN typeof(samples)='blob' THEN length(samples) ELSE 0 END,"
+         " sampleformat, length(summary256) FROM main.sampleblocks", -1, &stmt, nullptr) != SQLITE_OK)
       return {};
    int rc;
    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
@@ -2725,7 +2767,16 @@ std::optional<ProjectFileIO::Storage> ProjectFileIO::MeasureStorage(
       result.summaries += sqlite3_column_int64(stmt, 1);
       auto &bucket = source.count(id) ? result.source :
          preview.count(id) ? result.preview : history.count(id) ? result.history : result.other;
-      bucket += sqlite3_column_int64(stmt, 2);
+      const auto bytes = sqlite3_column_int64(stmt, 2);
+      bucket += bytes;
+      const auto format = sqlite3_column_int64(stmt, 3);
+      const auto logical = format >> 32;
+      if (format & 0x10000000)
+         result.pcmSavings += logical - bytes;
+      const auto width = (format >> 16) & 255;
+      if ((format & 0x20000000) && width)
+         result.summarySavings += ((logical / width + 65535) / 65536) * 3072 -
+            sqlite3_column_int64(stmt, 4);
    }
    if (rc != SQLITE_DONE)
       return {};

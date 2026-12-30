@@ -264,6 +264,52 @@ void OnClose(const CommandContext &context )
    window.Close();
 }
 
+void OnStorageOptions(const CommandContext &context)
+{
+   wxArrayString choices;
+   choices.Add(_("Compress embedded audio"));
+   choices.Add(_("Compress preview and mix checkpoint audio"));
+   choices.Add(_("Compress detailed sample block summaries"));
+   choices.Add(_("Reclaim up to 16 MiB of free pages per save when supported"));
+   wxMultiChoiceDialog dialog(&ProjectWindow::Get(context.project),
+      _("Applies to future writes in saved OLP projects. Compressed projects require this version or newer, even after disabling compression."),
+      _("Storage Options"), choices);
+   const wxString keys[]{"/OLP/Audio", "/OLP/Preview", "/OLP/Summaries", "/OLP/Reclaim"};
+   wxArrayInt selected;
+   for (int i = 0; i < 4; ++i)
+      if (gPrefs->ReadBool(keys[i], false))
+         selected.Add(i);
+   dialog.SetSelections(selected);
+   if (dialog.ShowModal() != wxID_OK)
+      return;
+   selected = dialog.GetSelections();
+   for (int i = 0; i < 4; ++i)
+      gPrefs->Write(keys[i], selected.Index(i) != wxNOT_FOUND);
+   gPrefs->Flush();
+}
+
+void OnClearIntermediate(const CommandContext &context)
+{
+   auto &project = context.project;
+   if (auto *toolbar = OperationsToolBar::Get(project); toolbar && toolbar->IsRunning())
+      return;
+   const auto count = TrackWaveformPreview::ClearIntermediateAudio(project);
+   AudacityMessageBox(XO("Released %zu preview stages. Waveforms and the last valid audio stage per track were kept. Save to release previously saved references.").Format(count),
+      XO("Clear Intermediate Preview Audio"));
+}
+
+void OnReclaim(const CommandContext &context)
+{
+   if (auto *toolbar = OperationsToolBar::Get(context.project); toolbar && toolbar->IsRunning())
+      return;
+   int64_t released{};
+   if (!ProjectFileIO::Get(context.project).ReclaimPages(&released))
+      AudacityMessageBox(XO("Incremental reclamation is unavailable. Use a saved OLP created or rebuilt with incremental vacuum enabled."), XO("Project Storage"));
+   else
+      AudacityMessageBox(XO("Reclaimed %.2f MiB of free pages. File size can lag until the journal is checkpointed.").Format(released / 1048576.),
+         XO("Project Storage"));
+}
+
 void OnProjectStorage(const CommandContext &context)
 {
    auto &project = context.project;
@@ -312,6 +358,9 @@ void OnProjectStorage(const CommandContext &context)
       line(XO("Free pages available for reuse"), info->freePages) + wxT("\n") +
       line(XO("Linked files on disk (whole files)"), linked) +
       line(XO("Preview waveform buffers in memory"), ram) + wxT("\n") +
+      line(XO("PCM saved by compression"), info->pcmSavings) +
+      line(XO("Summary data saved by compression"), info->summarySavings) +
+      ProjectFileIO::PackingReport() + wxT("\n") +
       XO("Shared blocks count once. Database size excludes the separate journal.").Translation();
    AudacityMessageBox(Verbatim(message), XO("Project Storage"));
 }
@@ -878,6 +927,12 @@ BaseItemSharedPtr FileMenu()
                AudioIONotBusyFlag() )
          ),
          Command( wxT("ProjectStorage"), XXO("Project Storage..."), OnProjectStorage,
+            AudioIONotBusyFlag() ),
+         Command( wxT("StorageOptions"), XXO("Storage Options..."), OnStorageOptions,
+            AudioIONotBusyFlag() ),
+         Command( wxT("ClearIntermediate"), XXO("Clear Intermediate Preview Audio"), OnClearIntermediate,
+            AudioIONotBusyFlag() ),
+         Command( wxT("ReclaimPages"), XXO("Reclaim Free Space (16 MiB)"), OnReclaim,
             AudioIONotBusyFlag() ),
          Command( wxT("Compact"), XXO("Co&mpact Project..."), OnCompact,
             AudioIONotBusyFlag() )

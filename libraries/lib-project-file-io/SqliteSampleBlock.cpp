@@ -46,6 +46,25 @@ Paul Licameli -- split from SampleBlock.cpp and SampleBlock.h
 #include <wx/log.h>
 
 #include <mutex>
+#include <future>
+#include <wx/thread.h>
+#include "BlockPacking.h"
+
+static thread_local int previewWrite{};
+ProjectFileIO::PreviewWrite::PreviewWrite(bool spareWorker) : prior{previewWrite}
+{
+   previewWrite = spareWorker ? 2 : 1;
+}
+ProjectFileIO::PreviewWrite::~PreviewWrite() { previewWrite = prior; }
+
+wxString ProjectFileIO::PackingReport()
+{
+   auto &t = BlockPacking::totals;
+   return wxString::Format(
+      "Zstd (session, MiB)   %.1f -> %.1f in %.3f s, decoded %.1f in %.3f s",
+      t.input.load() / 1048576., t.stored.load() / 1048576., t.encodeUs.load() / 1e6,
+      t.decoded.load() / 1048576., t.decodeUs.load() / 1e6);
+}
 
 namespace {
 struct WavReference
@@ -260,7 +279,7 @@ public:
 
    //! Numbers of bytes needed for 256 and for 64k summaries
    using Sizes = std::pair< size_t, size_t >;
-   void Commit(Sizes sizes);
+   void Commit(Sizes sizes, const BlockPacking::Bytes &pcm, const BlockPacking::Bytes &fine);
 
    void Delete();
 
@@ -313,7 +332,7 @@ private:
                   sampleFormat srcformat,
                   size_t srcoffset,
                   size_t srcbytes,
-                  bool *empty = nullptr);
+                  bool *empty = nullptr, bool fineSummary = false);
 
    enum {
       fields = 3, /* min, max, rms */
@@ -335,6 +354,8 @@ private:
 
    const std::shared_ptr<SqliteSampleBlockFactory> mpFactory;
    bool mValid{ false };
+   bool mPacked{}, mFinePacked{};
+   const unsigned long long mPageKey{BlockPacking::nextKey.fetch_add(1)};
    bool mLocked = false;
 
    SampleBlockID mBlockID{ 0 };
@@ -1047,9 +1068,31 @@ void SqliteSampleBlock::SetSamples(constSamplePtr src,
    mSamples.reinit(mSampleBytes);
    memcpy(mSamples.get(), src, mSampleBytes);
 
-   CalcSummary( sizes );
-
-   Commit( sizes );
+   const bool eligible = !mWav && wxIsMainThread() && mSampleBytes <= BlockPacking::maxBytes &&
+      !ProjectFileIO::Get(mpFactory->mProject).IsTemporary() &&
+      ProjectFileIO::Get(mpFactory->mProject).GetFileName().AfterLast('.').IsSameAs("olp", false);
+   const bool pack = eligible && srcformat == floatSample &&
+      gPrefs->ReadBool(previewWrite ? "/OLP/Preview" : "/OLP/Audio", false);
+   std::future<BlockPacking::Bytes> pending;
+   if (pack && previewWrite == 2 && mSampleBytes >= 65536) {
+      try {
+         pending = std::async(std::launch::async, BlockPacking::Encode,
+            mSamples.get(), mSampleBytes);
+      }
+      catch (const std::system_error &) {} // Fall back to the owner thread.
+   }
+   CalcSummary(sizes);
+   BlockPacking::Bytes pcm, fine;
+   if (pack)
+      pcm = pending.valid() ? pending.get() : BlockPacking::Encode(mSamples.get(), mSampleBytes);
+   if (eligible && gPrefs->ReadBool("/OLP/Summaries", false))
+      fine = BlockPacking::Encode(mSummary256.get(), sizes.first);
+   if ((!pcm.empty() || !fine.empty()) &&
+       !ProjectFileIO::Get(mpFactory->mProject).EnablePackedAudio()) {
+      pcm.clear();
+      fine.clear();
+   }
+   Commit(sizes, pcm, fine);
 }
 
 bool SqliteSampleBlock::GetSummary256(float *dest,
@@ -1089,7 +1132,7 @@ bool SqliteSampleBlock::GetSummary(float *dest,
                      stmt,
                      floatSample,
                      frameoffset * fields * SAMPLE_SIZE(floatSample),
-                     numframes * fields * SAMPLE_SIZE(floatSample), &empty);
+                     numframes * fields * SAMPLE_SIZE(floatSample), &empty, id == DBConnection::GetSummary256);
          if (empty && mWav && id == DBConnection::GetSummary256)
             mWavSource->ReadFineSummary(*mWav, mSampleCount, frameoffset, numframes, dest);
          return true;
@@ -1188,7 +1231,7 @@ size_t SqliteSampleBlock::GetBlob(void *dest,
                                   sampleFormat srcformat,
                                   size_t srcoffset,
                                   size_t srcbytes,
-                                  bool *empty)
+                                  bool *empty, bool fineSummary)
 {
    auto db = DB();
 
@@ -1242,6 +1285,29 @@ size_t SqliteSampleBlock::GetBlob(void *dest,
    // Retrieve returned data
    samplePtr src = (samplePtr) sqlite3_column_blob(stmt, 0);
    size_t blobbytes = (size_t) sqlite3_column_bytes(stmt, 0);
+   // Only the fine summary has a packed representation.
+   const bool fine = fineSummary && mFinePacked;
+   if (fine || (!empty && mPacked)) {
+      const auto expected = fine ? ((mSampleCount + 65535) / 65536) * 256 * bytesPerFrame
+                                 : mSampleBytes;
+      const char *decoded{};
+      try {
+         decoded = BlockPacking::Decode(mPageKey, fine, src, blobbytes, expected);
+      }
+      catch (...) {
+         sqlite3_clear_bindings(stmt);
+         sqlite3_reset(stmt);
+         throw;
+      }
+      if (!decoded) {
+         sqlite3_clear_bindings(stmt);
+         sqlite3_reset(stmt);
+         throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+            XO("A compressed project block failed validation."), XO("Project Storage")};
+      }
+      src = const_cast<char *>(decoded);
+      blobbytes = expected;
+   }
    if (empty)
       *empty = blobbytes == 0;
 
@@ -1364,7 +1430,13 @@ void SqliteSampleBlock::Load(SampleBlockID sbid)
 
    // Retrieve returned data
    mBlockID = sbid;
-   mSampleFormat = (sampleFormat) sqlite3_column_int(stmt, 0);
+   // SQLite INTEGER preserves the logical byte count in the high word.
+   // No codec detection by inspecting arbitrary audio bytes.
+   const auto format = sqlite3_column_int64(stmt, 0);
+   const auto logical = format >> 32;
+   mPacked = (format & 0x10000000) != 0;
+   mFinePacked = (format & 0x20000000) != 0;
+   mSampleFormat = static_cast<sampleFormat>(format & 0xffffff);
    mSumMin = sqlite3_column_double(stmt, 1);
    mSumMax = sqlite3_column_double(stmt, 2);
    mSumRms = sqlite3_column_double(stmt, 3);
@@ -1379,6 +1451,20 @@ void SqliteSampleBlock::Load(SampleBlockID sbid)
    sqlite3_clear_bindings(stmt);
    sqlite3_reset(stmt);
 
+   if (!Sequence::IsValidSampleFormat(static_cast<int>(mSampleFormat)) ||
+       (format & 0xcf000000LL))
+      throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+         XO("Invalid project sample format."), XO("Project Storage")};
+   if (mPacked || mFinePacked || logical) {
+      if (linked || logical <= 0 || logical > static_cast<sqlite3_int64>(BlockPacking::maxBytes) ||
+          (!mPacked && !mFinePacked) ||
+          (mPacked && mSampleFormat != floatSample) ||
+          (!mPacked && static_cast<size_t>(logical) != mSampleBytes) ||
+          logical % SAMPLE_SIZE(mSampleFormat))
+         throw SimpleMessageBoxException{ExceptionType::BadEnvironment,
+            XO("Invalid compressed block metadata."), XO("Project Storage")};
+      mSampleBytes = logical;
+   }
    if (linked) {
       std::istringstream fields{reference};
       fields.imbue(std::locale::classic());
@@ -1439,8 +1525,15 @@ void SqliteSampleBlock::Load(SampleBlockID sbid)
    mValid = true;
 }
 
-void SqliteSampleBlock::Commit(Sizes sizes)
+void SqliteSampleBlock::Commit(Sizes sizes, const BlockPacking::Bytes &pcm,
+   const BlockPacking::Bytes &fine)
 {
+   mPacked = !pcm.empty();
+   mFinePacked = !fine.empty();
+   sqlite3_int64 format = static_cast<int>(mSampleFormat);
+   if (mPacked || mFinePacked)
+      format |= (static_cast<sqlite3_int64>(mSampleBytes) << 32) |
+         (mPacked ? 0x10000000 : 0) | (mFinePacked ? 0x20000000 : 0);
    const auto mSummary256Bytes = sizes.first;
    const auto mSummary64kBytes = sizes.second;
 
@@ -1470,12 +1563,15 @@ void SqliteSampleBlock::Commit(Sizes sizes)
       samplesResult = sqlite3_bind_text(stmt, 7, description.data(),
          description.length(), SQLITE_TRANSIENT);
    }
+   else if (mPacked)
+      samplesResult = sqlite3_bind_blob(stmt, 7, pcm.data(), pcm.size(), SQLITE_STATIC);
    else
       samplesResult = sqlite3_bind_blob(stmt, 7, mSamples.get(), mSampleBytes, SQLITE_STATIC);
 
    const auto fineResult = mWav ? sqlite3_bind_zeroblob(stmt, 5, 0)
+      : mFinePacked ? sqlite3_bind_blob(stmt, 5, fine.data(), fine.size(), SQLITE_STATIC)
       : sqlite3_bind_blob(stmt, 5, mSummary256.get(), mSummary256Bytes, SQLITE_STATIC);
-   if (sqlite3_bind_int(stmt, 1, static_cast<int>(mSampleFormat)) ||
+   if (sqlite3_bind_int64(stmt, 1, format) ||
        sqlite3_bind_double(stmt, 2, mSumMin) ||
        sqlite3_bind_double(stmt, 3, mSumMax) ||
        sqlite3_bind_double(stmt, 4, mSumRms) ||

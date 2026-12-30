@@ -102,6 +102,17 @@ public:
    // Should be empty or a fully qualified file name
    const FilePath &GetFileName() const;
    bool EnableLinkedAudio();
+   bool EnablePackedAudio();
+   bool ReclaimPages(int64_t *released = nullptr);
+   static wxString PackingReport();
+   class PROJECT_FILE_IO_API PreviewWrite {
+   public:
+      explicit PreviewWrite(bool spareWorker = false);
+      ~PreviewWrite();
+      PreviewWrite(const PreviewWrite &) = delete;
+   private:
+      int prior;
+   };
    void SetFileName( const FilePath &fileName );
 
    bool IsModified() const;
@@ -141,6 +152,7 @@ public:
 
    struct Storage {
       int64_t database{}, freePages{}, summaries{}, source{}, preview{}, history{}, other{};
+      int64_t pcmSavings{}, summarySavings{};
    };
    std::optional<Storage> MeasureStorage(const BlockIDs &source,
       const BlockIDs &preview, const BlockIDs &history);

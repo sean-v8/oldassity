@@ -1170,6 +1170,7 @@ void OperationsToolBar::OnTimer(wxTimerEvent &)
          auto *track = dynamic_cast<WaveTrack *>(tracks.FindById(capture.original));
          if (!track)
             continue;
+         ProjectFileIO::PreviewWrite writing;
          audio->Flush();
          TrackWaveformPreview::RememberMixCheckpoint(*track, capture.signature,
             render.mixStart, render.mixEnd, std::move(capture.audio), capture.stages);

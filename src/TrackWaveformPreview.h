@@ -43,6 +43,7 @@ struct TrackWaveformPreview
    static void ShowBeforeClipNormalization(WaveTrack &track);
    static bool IsShowingBeforeClipNormalization(const WaveTrack &track);
    static void Clear(WaveTrack &track);
+   static size_t ClearIntermediateAudio(AudacityProject &project);
    static void ClearAudioCache(AudacityProject &project);
    static bool HasAudioCache(AudacityProject &project);
    static size_t InspectStorage(AudacityProject &project,

@@ -1139,15 +1139,22 @@ bool TrackWaveformPreview::SaveProjectWithCache(AudacityProject &project,
 {
    auto &io = ProjectFileIO::Get(project);
    auto *cache = project.Find<PreviewCache>(cacheKey);
-   if (!cache)
-      return io.SaveProject(fileName, lastSaved);
+   if (!cache) {
+      const bool saved = io.SaveProject(fileName, lastSaved);
+      if (saved && gPrefs->ReadBool("/OLP/Reclaim", false))
+         io.ReclaimPages();
+      return saved;
+   }
    BlockIDs previous;
    if (fileName != io.GetFileName())
       for (const auto &block : cache->savedBlocks)
          previous.insert(block->GetBlockID());
-   return WriteWithPreviews(*cache, HasAudioCache(project), [&] {
+   const bool saved = WriteWithPreviews(*cache, HasAudioCache(project), [&] {
       return io.SaveProject(fileName, lastSaved, previous);
    });
+   if (saved && gPrefs->ReadBool("/OLP/Reclaim", false))
+      io.ReclaimPages();
+   return saved;
 }
 
 bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project, bool keep)
@@ -1163,6 +1170,37 @@ bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project, bool 
       cache.ProtectSaved();
    }
    return true;
+}
+
+size_t TrackWaveformPreview::ClearIntermediateAudio(AudacityProject &project)
+{
+   auto *cache = project.Find<PreviewCache>(cacheKey);
+   if (!cache || cache->progress)
+      return 0;
+   RestorePreviews(*cache);
+   size_t cleared{};
+   for (auto *track : TrackList::Get(project).Any<WaveTrack>()) {
+      const auto found = cache->entries.find(track->GetId());
+      if (found == cache->entries.end())
+         continue;
+      auto &entry = found->second;
+      TrackListHolder keep;
+      for (size_t i = entry.audio.size(); i-- > 0;) {
+         if (!entry.audio[i])
+            continue;
+         if (!keep && !entry.outputs[i].IsStale(*track))
+            keep = entry.audio[i];
+         else {
+            entry.audio[i].reset();
+            ++cleared;
+         }
+      }
+      for (auto &out : entry.outputs)
+         if (out.detail && (!keep || out.detail->audio.lock() != keep))
+            out.detail.reset();
+      TrackPanel::Get(project).RefreshTrack(track);
+   }
+   return cleared;
 }
 
 void TrackWaveformPreview::ClearAudioCache(AudacityProject &project)
@@ -1395,6 +1433,7 @@ std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stage
 struct PreviewWriter {
    WaveClip *dest{};
    const BlockArray *source{}, *replayed{};
+   bool spareWorker{};
    size_t replayStart{}, replayEnd{};
    PreviewWriter *parent{};
    size_t capacity{}, written{}, lastStart{};
@@ -1408,6 +1447,7 @@ struct PreviewWriter {
       const auto n = pending.size();
       if (!n)
          return;
+      ProjectFileIO::PreviewWrite writing{spareWorker};
       parts.clear();
       // A mixer chunk may straddle a block boundary. Its tail
       // (or just one side of a stereo pair) can still be silence.
@@ -1974,12 +2014,26 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
             }
          }
          if (reused) {
-            reusableAudio = previous->audio;
+            reusableAudio.assign(previous->audio.begin(), previous->audio.begin() + physical);
             wxLogMessage("Preview: %s reusing %zu independent spans on first pass",
                track.GetName(), reused);
          }
       }
    }
+   // Drop only stale PCM. Unchanged spans have already pinned the inputs
+   // they need and savedBlocks separately protects the committed document.
+   const auto old = cache->entries.find(track.GetId());
+   if (old != cache->entries.end()) {
+      auto &entry = old->second;
+      for (size_t i = firstStage; i < entry.audio.size(); ++i)
+         if (entry.outputs[i].IsStale(track)) {
+            entry.audio[i].reset();
+            entry.outputs[i].detail.reset();
+         }
+   }
+   const auto mix = cache->mixCheckpoints.find(track.GetId());
+   if (mix != cache->mixCheckpoints.end() && mix->second.signature != Signature(track))
+      cache->mixCheckpoints.erase(mix);
    size_t workFrames = expected;
    if (skipGaps) {
       workFrames = 0;
@@ -2051,6 +2105,8 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          };
          const auto limitWorkers = static_cast<size_t>(OperationsToolBar::OfflineWorkerLimit());
          const auto helpers = std::min(limitWorkers - 1, boundary - begin);
+         for (auto &writer : writers)
+            writer.spareWorker = limitWorkers > helpers + 1;
          std::vector<std::unique_ptr<PreviewAnalysis>> workers;
          for (size_t i = 0; i < helpers; ++i)
             workers.emplace_back(std::make_unique<PreviewAnalysis>());
@@ -2186,6 +2242,8 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          for (auto &worker : workers)
             worker->Finish();
          workers.clear();
+         for (auto &writer : writers)
+            writer.spareWorker = limitWorkers > 1;
          ++pass;
          if (!frames || frames + 1 < expected)
             return fail("incomplete render");
@@ -2464,6 +2522,7 @@ std::shared_ptr<TrackList> TrackWaveformPreview::RenderSparseExportSource(
 void TrackWaveformPreview::AppendMixCheckpointBlock(WaveTrack &audio,
    std::vector<WaveClip *> &clips, double time, const AudioGraph::Buffers &buffers, size_t count)
 {
+   ProjectFileIO::PreviewWrite writing;
    const auto samples = buffers.Positions();
    const bool silent = std::all_of(samples, samples + clips.size(), [count](const float *channel) {
       return std::all_of(channel, channel + count, [](float value) { return value == 0; });

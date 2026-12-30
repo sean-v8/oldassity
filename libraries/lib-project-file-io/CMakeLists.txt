@@ -8,6 +8,7 @@ All usage of Sqlite is encapsulated in this library.
 addlib( sqlite             sqlite      SQLITE      YES   YES   "sqlite3 >= 3.31.1" )
 
 set( SOURCES
+   BlockPacking.h
    ActiveProjects.cpp
    ActiveProjects.h
    DBConnection.cpp
@@ -36,6 +37,7 @@ list( APPEND LIBRARIES
 list( APPEND LIBRARIES
    PRIVATE
       sqlite
+      zstd
       lib-file-formats-interface
 )
 
