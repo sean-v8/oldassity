@@ -59,6 +59,21 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
    // Static methods
    //
 
+   // Bounded, thread-local read history for destructive processors only.
+   class WAVE_TRACK_API EditScope final {
+   public:
+      explicit EditScope(bool enabled);
+      ~EditScope();
+      EditScope(const EditScope &) = delete;
+      EditScope &operator=(const EditScope &) = delete;
+   private:
+      struct History;
+      std::unique_ptr<History> history;
+      History *previous;
+      static thread_local History *current;
+      friend class Sequence;
+   };
+
    static void SetMaxDiskBlockSize(size_t bytes);
    static size_t GetMaxDiskBlockSize();
 

@@ -286,7 +286,7 @@ public:
    MinMaxRMS DoGetMinMaxRMS() const override;
 
    size_t GetSpaceUsage() const override;
-   SampleBlockPtr SliceLinked(size_t offset, size_t count) const override;
+   SampleBlockPtr SliceLinked(size_t offset, size_t count, const float *known = nullptr) const override;
    wxString GetExternalAudioPath() const override
    {
       return mWav ? mWav->path : wxString{};
@@ -483,18 +483,21 @@ WavReference ReadLinkedFileIdentity(const FilePath &path)
 }
 }
 
-SampleBlockPtr SqliteSampleBlock::SliceLinked(size_t offset, size_t count) const
+SampleBlockPtr SqliteSampleBlock::SliceLinked(size_t offset, size_t count, const float *known) const
 {
    if (!mWav || !count)
       return {};
    if (offset > mSampleCount || count > mSampleCount - offset)
       THROW_INCONSISTENCY_EXCEPTION;
 
+   auto reference = *mWav;
+   reference.start += static_cast<long long>(offset);
+   // Exact matches from the edit buffer already supply the summary input.
+   if (known)
+      return mpFactory->CreateLinked(reference, known, count);
    std::vector<float> samples(count);
    mWavSource->Read(*mWav, mSampleCount, offset, count,
       reinterpret_cast<samplePtr>(samples.data()), floatSample);
-   auto reference = *mWav;
-   reference.start += static_cast<long long>(offset);
    return mpFactory->CreateLinked(reference, samples.data(), count);
 }
 

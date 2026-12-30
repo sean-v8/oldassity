@@ -16,6 +16,8 @@ namespace LegacyLimiter {
 std::size_t PreviewSilencePeriod(const EffectSettings &settings, double rate);
 
 
+bool UsesHardLimit(const EffectSettings &settings);
+
 enum class Mode { SoftLimit, HardLimit, SoftClip, HardClip };
 
 inline float LinearGain(double db)
@@ -116,8 +118,11 @@ public:
       const auto second = mControls[(control + 1) % mControls.size()];
       // Nyquist interpolates the peak envelope before converting it to
       // hard-limit gain, but interpolates gain in the soft-limit stage.
-      if (!soft)
-         return delayed * threshold / std::max(threshold, first + blend * (second - first));
+      if (!soft) {
+         const auto level = std::max(threshold, first + blend * (second - first));
+         // Preserve exact unity rather than rounding a multiply/divide pair.
+         return level == threshold ? delayed : delayed * threshold / level;
+      }
       const auto firstGain = std::min(1.0f, threshold * (2.0f - first));
       const auto secondGain = std::min(1.0f, threshold * (2.0f - second));
       return delayed * (firstGain + blend * (secondGain - firstGain));
@@ -246,7 +251,9 @@ public:
             const auto dry = index < mLatency ? 0.0f : mDry[(index - mLatency) % mDry.size()];
             const auto step = 1.0f / mFadeLength;
             mWet = bypass ? std::max(0.0f, mWet - step) : std::min(1.0f, mWet + step);
-            output[i] = dry + mWet * (result * outputGain - dry);
+            const auto wet = result * outputGain;
+            output[i] = wet == dry && shape.mode == Mode::HardLimit
+               ? dry : dry + mWet * (wet - dry);
          }
          else
             output[i] = bypass ? input[i] : result * outputGain;

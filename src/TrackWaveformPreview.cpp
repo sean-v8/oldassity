@@ -191,6 +191,10 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
          writer.EndTag("lv2-render");
       }
 #endif
+      if (state->IsEnabled() && LegacyLimiter::UsesHardLimit(state->GetSettings())) {
+         writer.StartTag("hard-limit-exact-unity");
+         writer.EndTag("hard-limit-exact-unity");
+      }
       // Checkpoints generated with the older wet mix must be regenerated.
       if (state->GetSettings().cast<EffectReverbSettings>()) {
          writer.StartTag("reverb-render");

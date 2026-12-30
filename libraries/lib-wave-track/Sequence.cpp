@@ -32,6 +32,8 @@
 #include "Sequence.h"
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <optional>
 #include <float.h>
 #include <math.h>
@@ -45,6 +47,99 @@
 #include "Dither.h"
 #include "SampleBlock.h"
 #include "InconsistencyException.h"
+
+// Input reads and output writes may have different boundaries. Match by
+// immutable block identity and range, never by assumed effect latency.
+struct Sequence::EditScope::History {
+   struct Entry {
+      std::weak_ptr<SampleBlock> block;
+      size_t start{}, length{};
+      std::vector<float> samples;
+   };
+   // At most 16 MiB of sample payload. A miss uses the normal write path.
+   std::array<Entry, 16> entries;
+   size_t next{};
+
+   void Remember(const SampleBlockPtr &block, size_t start, constSamplePtr data, size_t length)
+   {
+      constexpr size_t maxFrames = 1024 * 1024 / sizeof(float);
+      if (!length || length > maxFrames)
+         return;
+      // A source refill may split one disk block into adjacent reads.
+      if (start)
+         for (auto &e : entries)
+            if (e.start + e.length == start && e.length <= maxFrames - length &&
+                e.block.lock() == block) {
+               std::memcpy(e.samples.data() + e.length, data, length * sizeof(float));
+               e.length += length;
+               return;
+            }
+      auto &e = entries[next++ % entries.size()];
+      if (e.samples.empty())
+         e.samples.resize(maxFrames);
+      std::memcpy(e.samples.data(), data, length * sizeof(float));
+      e.block = block;
+      e.start = start;
+      e.length = length;
+   }
+
+   const float *Find(const SampleBlockPtr &block, size_t start, size_t length) const
+   {
+      for (const auto &e : entries)
+         if (start >= e.start && start + length <= e.start + e.length &&
+             e.block.lock() == block)
+            return e.samples.data() + (start - e.start);
+      return nullptr;
+   }
+};
+
+thread_local Sequence::EditScope::History *Sequence::EditScope::current{};
+
+Sequence::EditScope::EditScope(bool enabled)
+   : history{enabled ? std::make_unique<History>() : nullptr}, previous{current}
+{
+   current = history.get();
+}
+
+Sequence::EditScope::~EditScope()
+{
+   current = previous;
+}
+
+namespace {
+struct EditRuns {
+   struct Part { size_t end; bool changed; };
+   std::array<Part, 9> parts{};
+   size_t size{};
+};
+
+EditRuns PlanLinkedEdit(const float *before, constSamplePtr after, size_t length)
+{
+   // Bound fragmentation and stop comparing as soon as the edit is dense.
+   constexpr size_t chunk = 4096;
+   EditRuns runs;
+   size_t changedFrames{};
+   for (size_t offset = 0; offset < length; ) {
+      const auto n = std::min(chunk, length - offset);
+      const bool changed = std::memcmp(before + offset,
+         after + offset * sizeof(float), n * sizeof(float)) != 0;
+      if (changed) {
+         changedFrames += n;
+         if (changedFrames > length / 2)
+            return {};
+      }
+      offset += n;
+      if (runs.size && runs.parts[runs.size - 1].changed == changed)
+         runs.parts[runs.size - 1].end = offset;
+      else {
+         if (runs.size == runs.parts.size())
+            return {};
+         runs.parts[runs.size++] = {offset, changed};
+      }
+   }
+   return runs;
+}
+}
 
 size_t Sequence::sMaxDiskBlockSize = 1048576;
 
@@ -1234,6 +1329,9 @@ bool Sequence::Get(int b, samplePtr buffer, sampleFormat format,
 
       if (! Read(buffer, format, block, bstart, blen, mayThrow) )
          result = false;
+      else if (EditScope::current && format == floatSample &&
+               mSampleFormats.Stored() == floatSample)
+         EditScope::current->Remember(block.sb, bstart, buffer, blen);
 
       len -= blen;
       buffer += (blen * SAMPLE_SIZE(format));
@@ -1318,8 +1416,16 @@ void Sequence::SetSamples(constSamplePtr buffer, sampleFormat format,
       // we copy the old block entirely into memory, dereference it,
       // make the change, and then write the NEW block to disk.
 
-      if (blen > 0 && (bstart > 0 || blen < fileLength) &&
-          !block.sb->GetExternalAudioPath().empty()) {
+      const auto originalSamples = EditScope::current && blen && useBuffer &&
+         dstFormat == floatSample && format == floatSample
+         ? EditScope::current->Find(block.sb, bstart, blen) : nullptr;
+      if (originalSamples &&
+          std::memcmp(originalSamples, useBuffer, blen * sizeof(float)) == 0) {
+         // newBlock already contains the immutable original, including any
+         // unselected prefix/suffix. Keep its identity and summaries.
+      }
+      else if (blen && !block.sb->GetExternalAudioPath().empty() &&
+               (bstart || blen < fileLength || originalSamples)) {
          const auto original = block.sb;
          auto position = block.start;
          auto appendPart = [&](SampleBlockPtr part) {
@@ -1331,8 +1437,22 @@ void Sequence::SetSamples(constSamplePtr buffer, sampleFormat format,
          newBlock.pop_back();
          if (bstart)
             appendPart(original->SliceLinked(0, bstart));
-         appendPart(useBuffer ? factory.Create(useBuffer, blen, dstFormat)
-                              : factory.CreateSilent(blen, dstFormat));
+         const auto runs = originalSamples
+            ? PlanLinkedEdit(originalSamples, useBuffer, blen) : EditRuns{};
+         if (!runs.size)
+            appendPart(useBuffer ? factory.Create(useBuffer, blen, dstFormat)
+                                 : factory.CreateSilent(blen, dstFormat));
+         else {
+            size_t offset{};
+            for (size_t i = 0; i < runs.size; ++i) {
+               const auto &run = runs.parts[i];
+               const auto count = run.end - offset;
+               appendPart(run.changed
+                  ? factory.Create(useBuffer + offset * sizeof(float), count, dstFormat)
+                  : original->SliceLinked(bstart + offset, count, originalSamples + offset));
+               offset = run.end;
+            }
+         }
          const auto suffix = bstart + blen;
          if (suffix < fileLength)
             appendPart(original->SliceLinked(suffix, fileLength - suffix));

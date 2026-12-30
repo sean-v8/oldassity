@@ -104,7 +104,7 @@ public:
 
    // Make a range of a linked block in its existing project. An empty
    // result means this block has no link that can be preserved.
-   virtual SampleBlockPtr SliceLinked(size_t, size_t) const { return {}; }
+   virtual SampleBlockPtr SliceLinked(size_t, size_t, const float * = nullptr) const { return {}; }
    virtual wxString GetExternalAudioPath() const { return {}; }
    virtual ExternalAudioSource GetExternalAudioSource() const { return {}; }
 

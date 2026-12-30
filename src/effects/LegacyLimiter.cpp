@@ -310,6 +310,12 @@ std::unique_ptr<EffectEditor> EffectLegacyLimiter::MakeEditor(ShuttleGui &gui,
 
 } // namespace
 
+bool LegacyLimiter::UsesHardLimit(const EffectSettings &settings)
+{
+   const auto *limiter = settings.cast<LimiterSettings>();
+   return limiter && static_cast<Mode>(limiter->mode) == Mode::HardLimit;
+}
+
 std::size_t LegacyLimiter::PreviewSilencePeriod(const EffectSettings &settings, double rate)
 {
    const auto *limiter = settings.cast<LimiterSettings>();

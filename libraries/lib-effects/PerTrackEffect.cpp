@@ -29,6 +29,7 @@
 #include "ViewInfo.h"
 #include "WaveTrack.h"
 #include "WaveTrackSink.h"
+#include "Sequence.h"
 #include "WideSampleSource.h"
 
 PerTrackEffect::Instance::~Instance() = default;
@@ -291,6 +292,8 @@ bool PerTrackEffect::ProcessPass(TrackList &outputs,
             else
                return recycledInstances.emplace_back(MakeInstance());
          };
+         // Keep the original samples through the latency-compensated flush.
+         Sequence::EditScope editScope{isProcessor};
          bGoodResult = ProcessTrack(channel, factory, settings, source, sink,
             genLength, sampleRate, leader, inBuffers, outBuffers);
          if (bGoodResult) {
