@@ -191,6 +191,9 @@ public:
       return mClipGainTarget ? mClipNormalizationBase.value_or(1.0) : GetClipGain();
    }
    wxString GetClipGainLabel() const;
+   // Stable across clip-gain changes only. Preview signatures still use
+   // GetAudioIdentity(), which changes on every edit including gain.
+   long long GetSourceIdentity() const { return mSourceIdentity; }
    long long GetAudioIdentity() const { return mAudioIdentity; }
    unsigned GetAudioRevision() const { return mAudioRevision; }
 
@@ -649,6 +652,8 @@ private:
    bool mClipGainLoudness{};
    static long long NextAudioIdentity();
    long long mAudioIdentity{NextAudioIdentity()};
+   long long mSourceIdentity{mAudioIdentity};
+   void NotifyAudioChange(bool gainOnly);
    unsigned mAudioRevision{};
 
    //! Cut Lines are nothing more than ordinary wave clips, with the

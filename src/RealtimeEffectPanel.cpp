@@ -12,6 +12,7 @@
 
 #include <wx/app.h>
 #include <wx/log.h>
+#include <map>
 #include <chrono>
 #include <wx/button.h>
 #include "TrackWaveformPreview.h"
@@ -549,6 +550,81 @@ namespace
    }
 
    constexpr auto sourceGainStop = std::numeric_limits<size_t>::max();
+
+   // A bypass is reversible even for clips normalized before opening the
+   // project. Store only gain metadata, never clips or preview audio.
+   struct SavedSourceGain {
+      struct Entry {
+         long long identity;
+         double left, right, stretch;
+         int rate;
+         double base, gain;
+         bool shared;
+      };
+      std::vector<Entry> entries;
+      double target{};
+      bool loudness{}, dualMono{};
+      size_t channels{};
+
+      void Capture(WaveTrack &track, bool lufs, double db)
+      {
+         target = db;
+         loudness = lufs;
+         dualMono = gPrefs->ReadBool(wxT("/ClipGain/DualMono"), true);
+         channels = track.NChannels();
+         entries.clear();
+         for (const auto &interval : track.Intervals())
+            for (size_t c = 0; c < channels; ++c)
+               if (const auto clip = interval->GetClip(c)) {
+                  const auto base = clip->GainBeforeClipNormalization();
+                  const auto gain = clip->GetClipGain();
+                  const auto shared = clip->IsSharedClipNormalization();
+                  entries.push_back({clip->GetSourceIdentity(), clip->GetTrimLeft(),
+                     clip->GetTrimRight(), clip->GetStretchRatio(), clip->GetRate(),
+                     base, gain, shared});
+               }
+      }
+
+      bool Restore(WaveTrack &track, bool lufs, double db) const
+      {
+         if (entries.empty() || channels != track.NChannels() ||
+             loudness != lufs || target != db ||
+             (lufs && channels == 1 &&
+              dualMono != gPrefs->ReadBool(wxT("/ClipGain/DualMono"), true)))
+            return false;
+
+         // Validate the entire group before changing any channel.
+         std::vector<std::shared_ptr<WaveClip>> clips;
+         clips.reserve(entries.size());
+         for (const auto &interval : track.Intervals())
+            for (size_t c = 0; c < channels; ++c) {
+               const auto clip = interval->GetClip(c);
+               if (!clip || clips.size() >= entries.size())
+                  return false;
+               const auto &e = entries[clips.size()];
+               if (clip->GetSourceIdentity() != e.identity ||
+                   clip->GetTrimLeft() != e.left || clip->GetTrimRight() != e.right ||
+                   clip->GetStretchRatio() != e.stretch || clip->GetRate() != e.rate ||
+                   clip->GainBeforeClipNormalization() != e.base)
+                  return false;
+               clips.push_back(clip);
+            }
+         if (clips.size() != entries.size())
+            return false;
+         for (size_t i = 0; i < clips.size(); ++i) {
+            const auto &e = entries[i];
+            clips[i]->SetClipGain(e.gain, target, loudness, e.base, e.shared);
+         }
+         return true;
+      }
+   };
+
+   struct SourceGains final : ClientData::Base {
+      std::map<std::pair<TrackId, bool>, SavedSourceGain> modes;
+   };
+   const AudacityProject::AttachedObjects::RegisteredFactory sourceGainsKey{
+      [](AudacityProject &) { return std::make_unique<SourceGains>(); }
+   };
 
    struct SourceNormalization {
       std::optional<std::pair<bool, double>> target;
@@ -2503,6 +2579,14 @@ void RealtimeEffectPanel::ChangeSourceNormalization(bool loudness, bool editTarg
       gPrefs->Flush();
    }
 
+   auto &modes = mProject.Get<SourceGains>(sourceGainsKey).modes;
+   // Save the outgoing setting even if it came from a reopened project.
+   // Never treat a mixed set of per-clip gains as a whole-track result.
+   if (current.target && !current.mixedGain && (!editTarget || active) &&
+       !modes.count({track->GetId(), current.target->first}))
+      modes[{track->GetId(), current.target->first}].Capture(
+         *track, current.target->first, current.target->second);
+
    if (active && !editTarget) {
       for (const auto &interval : track->Intervals())
          for (size_t channel = 0; channel < track->NChannels(); ++channel)
@@ -2511,8 +2595,23 @@ void RealtimeEffectPanel::ChangeSourceNormalization(bool loudness, bool editTarg
       ProjectHistory::Get(mProject).PushState(
          XO("Disabled source clip normalization"), XO("Clip Gain"));
    }
-   else if (!editTarget || active)
-      NormalizeTrackClips(mProject, *track, loudness, target);
+   else if (!editTarget || active) {
+      const auto saved = modes.find({track->GetId(), loudness});
+      if (!editTarget && !current.mixedGain &&
+          saved != modes.end() && saved->second.Restore(*track, loudness, target)) {
+         ProjectHistory::Get(mProject).PushState(XO("Normalized clip gain"), XO("Clip Gain"));
+         TrackPanel::Get(mProject).Refresh(false);
+      }
+      else {
+         NormalizeTrackClips(mProject, *track, loudness, target);
+         if (track->GetOwner()) {
+            const auto measured = ReadSourceNormalization(*track);
+            if (measured.target && !measured.mixedGain &&
+                *measured.target == std::make_pair(loudness, target))
+               modes[{track->GetId(), loudness}].Capture(*track, loudness, target);
+         }
+      }
+   }
 
    if (track->GetOwner() && (!editTarget || active))
       TrackWaveformPreview::SelectStage(*track, 0);

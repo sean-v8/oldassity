@@ -90,7 +90,10 @@ WaveClip::WaveClip(
    // Undo duplicates complete clips in the same project. Range copies
    // and unflushed recordings must keep their own identities.
    if (factory == orig.GetSequence(0)->GetFactory() && !orig.GetAppendBufferLen())
+   {
       mAudioIdentity = orig.mAudioIdentity;
+      mSourceIdentity = orig.mSourceIdentity;
+   }
 
    mName = orig.mName;
 
@@ -434,7 +437,7 @@ void WaveClip::SetClipGain(double gain, std::optional<double> target, bool loudn
       mClipGainLoudness = loudness;
       mClipNormalizationBase = normalizationBase;
       mSharedClipNormalization = shared;
-      MarkChanged();
+      NotifyAudioChange(true);
    }
 }
 
@@ -454,8 +457,15 @@ wxString WaveClip::GetClipGainLabel() const
 
 void WaveClip::MarkChanged() // NOFAIL-GUARANTEE
 {
+   NotifyAudioChange(false);
+}
+
+void WaveClip::NotifyAudioChange(bool gainOnly)
+{
    // Independent edits of the same undo snapshot must never collide.
    mAudioIdentity = NextAudioIdentity();
+   if (!gainOnly)
+      mSourceIdentity = mAudioIdentity;
    ++mAudioRevision;
    Caches::ForEach( std::mem_fn( &WaveClipListener::MarkChanged ) );
 }
