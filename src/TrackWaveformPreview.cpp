@@ -1139,22 +1139,15 @@ bool TrackWaveformPreview::SaveProjectWithCache(AudacityProject &project,
 {
    auto &io = ProjectFileIO::Get(project);
    auto *cache = project.Find<PreviewCache>(cacheKey);
-   if (!cache) {
-      const bool saved = io.SaveProject(fileName, lastSaved);
-      if (saved && gPrefs->ReadBool("/OLP/Reclaim", false))
-         io.ReclaimPages();
-      return saved;
-   }
+   if (!cache)
+      return io.SaveProject(fileName, lastSaved);
    BlockIDs previous;
    if (fileName != io.GetFileName())
       for (const auto &block : cache->savedBlocks)
          previous.insert(block->GetBlockID());
-   const bool saved = WriteWithPreviews(*cache, HasAudioCache(project), [&] {
+   return WriteWithPreviews(*cache, HasAudioCache(project), [&] {
       return io.SaveProject(fileName, lastSaved, previous);
    });
-   if (saved && gPrefs->ReadBool("/OLP/Reclaim", false))
-      io.ReclaimPages();
-   return saved;
 }
 
 bool TrackWaveformPreview::SaveAudioCacheOnClose(AudacityProject &project, bool keep)

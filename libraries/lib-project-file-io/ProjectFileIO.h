@@ -103,7 +103,6 @@ public:
    const FilePath &GetFileName() const;
    bool EnableLinkedAudio();
    bool EnablePackedAudio();
-   bool ReclaimPages(int64_t *released = nullptr);
    static wxString PackingReport();
    class PROJECT_FILE_IO_API PreviewWrite {
    public:

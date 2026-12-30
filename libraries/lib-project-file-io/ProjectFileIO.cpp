@@ -845,29 +845,6 @@ bool ProjectFileIO::EnablePackedAudio()
          [](auto...) { return 0; });
 }
 
-// Bounded work only. Never VACUUM or rewrite an existing database here.
-bool ProjectFileIO::ReclaimPages(int64_t *released)
-{
-   if (released)
-      *released = 0;
-   int64_t mode{}, count{}, pageSize{};
-   if (!CurrConn() || IsTemporary() || !IsLinkedProjectName(mFileName) ||
-       !sqlite3_get_autocommit(DB()) || !GetValue("PRAGMA main.auto_vacuum", mode, true) ||
-       mode != 2 || !GetValue("PRAGMA main.freelist_count", count, true) ||
-       !GetValue("PRAGMA main.page_size", pageSize, true) || pageSize <= 0)
-      return false;
-   if (!count)
-      return true;
-   const int pages = std::max<int>(1, (16 * 1024 * 1024) / pageSize);
-   if (!Query(wxString::Format("PRAGMA main.incremental_vacuum(%d)", pages).c_str(),
-          [](auto...) { return 0; }, true))
-      return false;
-   int64_t remaining{};
-   if (released && GetValue("PRAGMA main.freelist_count", remaining, true))
-      *released = std::max<int64_t>(0, count - remaining) * pageSize;
-   return true;
-}
-
 bool ProjectFileIO::EnableLinkedAudio()
 {
    int64_t id{};
