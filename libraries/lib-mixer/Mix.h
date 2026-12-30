@@ -45,6 +45,8 @@ class MIXER_API Mixer : private AudioGraph::Source {
 
       std::shared_ptr<const WideSampleSequence> pSequence;
       Stages stages;
+      // Optional, synchronous per-block DSP timing for offline diagnostics.
+      std::function<void(size_t, double)> observeTime;
       // Called with the latency-compensated output of a track effect.
       std::function<void(size_t, const AudioGraph::Buffers &, size_t)> observeStage;
       std::function<void(const AudioGraph::Buffers &, size_t)> observeCompletedChain;

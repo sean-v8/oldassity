@@ -187,6 +187,9 @@ Mixer::Mixer(Inputs inputs,
             factory, settings, outRate, std::nullopt
          ));
          if (pNewDownstream) {
+            if (input.observeTime)
+               pNewDownstream->SetTimeObserver(
+                  [observe = input.observeTime, index](double seconds) { observe(index, seconds); });
             if (input.observeStage)
                pNewDownstream->SetOutputObserver(
                   [observer = input.observeStage, index](const auto &buffers, size_t count) {

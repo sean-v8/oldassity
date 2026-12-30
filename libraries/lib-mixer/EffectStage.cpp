@@ -15,6 +15,7 @@
 #include "AudacityException.h"
 #include "AudioGraphBuffers.h"
 #include <cassert>
+#include <chrono>
 
 namespace {
 std::vector<std::shared_ptr<EffectInstance>> MakeInstances(
@@ -319,8 +320,12 @@ bool EffectStage::Process(EffectInstance &instance,
          advancedOutPositions[i] =
             data.Positions()[std::min<size_t>(channel + i, channels - 1)] + outBufferOffset;
 
+      using Clock = std::chrono::steady_clock;
+      const auto start = mTimeObserver ? Clock::now() : Clock::time_point{};
       processed = instance.ProcessBlock(mSettings,
          inPositions.data(), advancedOutPositions.data(), curBlockSize);
+      if (mTimeObserver)
+         mTimeObserver(std::chrono::duration<double>(Clock::now() - start).count());
    }
    catch (const AudacityException &) {
       // PRL: Bug 437:

@@ -28,6 +28,7 @@ class MIXER_API EffectStage final : public AudioGraph::Source {
    // To force usage of Create() instead
    struct CreateToken {};
 public:
+   void SetTimeObserver(std::function<void(double)> fn) { mTimeObserver = std::move(fn); }
    using OutputObserver = std::function<void(const Buffers &, size_t)>;
    void SetOutputObserver(OutputObserver observer) { mOutputObserver = std::move(observer); }
 
@@ -90,6 +91,7 @@ private:
       Buffers &data, size_t bound, bool doZeros, size_t outBufferOffset = 0);
 
    OutputObserver mOutputObserver;
+   std::function<void(double)> mTimeObserver;
    Source &mUpstream;
    //! @invariant mInBuffers.BlockSize() <= mInBuffers.Remaining()
    Buffers &mInBuffers;

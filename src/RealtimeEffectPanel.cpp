@@ -11,6 +11,8 @@
 #include "RealtimeEffectPanel.h"
 
 #include <wx/app.h>
+#include <wx/log.h>
+#include <chrono>
 #include <wx/button.h>
 #include "TrackWaveformPreview.h"
 #include "ViewInfo.h"
@@ -1956,15 +1958,54 @@ RealtimeEffectPanel::RealtimeEffectPanel(
             if (IsShownOnScreen() && focused != mCurrentTrack.lock().get())
                ShowPanel(focused, false);
          };
-         for (const auto &candidate : batch) {
-            const auto track = candidate.lock();
-            if (!track || *tracks.Find(track.get()) != track.get() ||
-                track->GetEndTime() <= track->GetStartTime() || GetEffectStages(*track).empty())
-               continue;
-            if (!TrackWaveformPreview::Generate(*track, resolution, {}, followFocus))
-               break;
-            EnsurePreviewNormalization(mProject, *track);
+         using Clock = std::chrono::steady_clock;
+         const auto start = Clock::now();
+         wxLogMessage("Preview All: starting scan of %zu tracks", batch.size());
+         size_t position{}, done{}, skipped{}, reused{}, built{}, bytes{};
+         double audio{};
+         const auto summary = [&](const wxString &status) {
+            const auto elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+            wxLogMessage("Preview All: %s in %.2f s, %zu/%zu tracks completed, %zu skipped, "
+               "%zu stages reused, %zu built, %.2f MiB new PCM, %.1f track seconds "
+               "(%.1fx realtime including cache hits)", status, elapsed, done,
+               batch.size(), skipped, reused, built, bytes / 1048576.0, audio,
+               elapsed > 0 ? audio / elapsed : 0.0);
+         };
+         wxString status = "complete";
+         try {
+            for (const auto &candidate : batch) {
+               ++position;
+               const auto track = candidate.lock();
+               if (!track || *tracks.Find(track.get()) != track.get()) {
+                  wxLogMessage("Preview All: %zu/%zu skipped (track removed)", position, batch.size());
+                  ++skipped;
+                  continue;
+               }
+               if (track->GetEndTime() <= track->GetStartTime() || GetEffectStages(*track).empty()) {
+                  wxLogMessage("Preview All: %zu/%zu %s skipped (empty or no enabled stages)",
+                     position, batch.size(), track->GetName());
+                  ++skipped;
+                  continue;
+               }
+               wxLogMessage("Preview All: %zu/%zu %s", position, batch.size(), track->GetName());
+               TrackWaveformPreview::Diagnostics report;
+               if (!TrackWaveformPreview::Generate(*track, resolution, {}, followFocus, &report)) {
+                  status = report.cancelled ? "cancelled" : "failed";
+                  break;
+               }
+               ++done;
+               reused += report.reused;
+               built += report.built;
+               bytes += report.pcmBytes;
+               audio += report.audioSeconds;
+               EnsurePreviewNormalization(mProject, *track);
+            }
          }
+         catch (...) {
+            summary("failed with an exception");
+            throw;
+         }
+         summary(status);
          UpdatePreviewStage();
       }, previewAll->GetId());
       menu.AppendSeparator();

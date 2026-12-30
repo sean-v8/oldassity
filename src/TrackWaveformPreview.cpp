@@ -1335,25 +1335,62 @@ void IncludePreviewSilence(TrackWaveformPreview &output, size_t count)
 }
 
 bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
-   std::optional<size_t> throughRow, const std::function<void()> &onUpdate)
+   std::optional<size_t> throughRow, const std::function<void()> &onUpdate,
+   Diagnostics *report)
 {
+   Diagnostics local;
+   auto &stats = report ? *report : local;
+   stats = {};
+   const auto name = track.GetName();
+   const auto start = std::chrono::steady_clock::now();
+   wxLogMessage("Preview: %s starting (%zu samples per bucket)", name, resolution);
+   bool ok{};
+   try {
+      ok = GenerateMeasured(track, resolution, throughRow, onUpdate, stats);
+   }
+   catch (...) {
+      wxLogMessage("Preview: %s failed with an exception", name);
+      throw;
+   }
+   const double elapsed = std::chrono::duration<double>(
+      std::chrono::steady_clock::now() - start).count();
+   if (ok)
+      wxLogMessage("Preview: %s complete in %.2f s, %zu stages reused, %zu built, "
+         "%.2f MiB new PCM, %.1fx realtime (including cache hits)", name,
+         elapsed, stats.reused, stats.built, stats.pcmBytes / 1048576.0,
+         elapsed > 0 ? stats.audioSeconds / elapsed : 0.0);
+   else
+      wxLogMessage("Preview: %s %s after %.2f s (%s)", name,
+         stats.cancelled ? wxT("cancelled") : wxT("failed"), elapsed, stats.reason);
+   return ok;
+}
+
+bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
+   std::optional<size_t> throughRow, const std::function<void()> &onUpdate,
+   Diagnostics &stats)
+{
+   const auto fail = [&](const wxString &reason) {
+      stats.reason = reason;
+      return false;
+   };
+   stats.audioSeconds = track.GetEndTime() - track.GetStartTime();
    auto [cache, project] = GetCache(track);
    if (!cache || cache->progress || track.GetEndTime() <= track.GetStartTime())
-      return false;
+      return fail("cache unavailable, busy or empty track");
 
    TrackStages stages;
    stages.requestedResolution = resolution;
    auto effects = GetEffectStages(track, &stages.rows);
    if (effects.empty()) {
       Clear(track);
-      return false;
+      return fail("no enabled stages");
    }
 
    size_t limit = effects.size();
    if (throughRow) {
       const auto endStage = std::find(stages.rows.begin(), stages.rows.end(), *throughRow);
       if (endStage == stages.rows.end())
-         return false;
+         return fail("requested stage unavailable");
       limit = static_cast<size_t>(endStage - stages.rows.begin()) + 1;
       stages.rows.resize(limit);
    }
@@ -1375,6 +1412,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       stages.audio.resize(1);
       cache->entries.insert_or_assign(track.GetId(), std::move(stages));
       SelectStage(track, 1);
+      stats.built = 1;
+      wxLogMessage("Preview: %s Invert uses the source waveform", track.GetName());
       return true;
    }
 
@@ -1471,6 +1510,17 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          stages.outputs[firstStage++] = output;
       }
    }
+   stats.reused = firstStage;
+   stats.built = limit - firstStage;
+   wxLogMessage("Preview: %s reusing %zu of %zu stages", track.GetName(), firstStage, limit);
+   std::vector<double> dsp(limit);
+   std::vector<size_t> bytes(limit);
+   std::vector<wxString> names;
+   for (const auto row : stages.rows) {
+      const auto state = previewChain.GetStateAt(row);
+      const auto *effect = state ? state->GetEffect() : nullptr;
+      names.push_back(effect ? effect->GetName().Translation() : wxString{"Unknown"});
+   }
    if (firstStage == limit) {
       SelectStage(track, limit);
       return true;
@@ -1490,7 +1540,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       BasicUI::ProgressShowCancel, true) : nullptr;
    if (!progress) {
       BasicUI::ShowMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
-      return false;
+      return fail("operations toolbar busy");
    }
 
    cache->previewing = track.GetId();
@@ -1573,12 +1623,16 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
       wxLogMessage("Preview: %s skipping %.2f s of timeline per pass",
          track.GetName(), (timelineFrames - workFrames) / result.rate);
    }
+   double nextLog = 15.0;
    size_t pass{};
    for (size_t begin = firstStage; begin < limit; ) {
       auto boundary = begin;
       while (boundary < limit && !virtualStage(boundary))
          ++boundary;
       if (boundary > begin) {
+         wxLogMessage("Preview: %s pass %zu/%zu, stages %zu-%zu (%s to %s)",
+            track.GetName(), pass + 1, static_cast<size_t>(totalPasses),
+            begin + 1, boundary, names[begin], names[boundary - 1]);
          auto &activity = *cache->progress;
          activity.firstRow = stages.rows[begin];
          activity.lastRow = stages.rows[boundary - 1];
@@ -1619,6 +1673,8 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
                   AppendPreviewSilence(*rendered, factory, pending);
                   pending = 0;
                }
+               // Exclude compact silence blocks, summaries and SQLite overhead.
+               bytes[stage] += count * result.channels.size() * sizeof(float);
                for (size_t channel = 0; channel < result.channels.size(); ++channel)
                   rendered->GetChannel(channel)->Append(
                      reinterpret_cast<constSamplePtr>(samplesForChannel(channel)), floatSample, count);
@@ -1656,8 +1712,19 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
             if (elapsed >= 1.0 && activity.fraction > 0.0)
                activity.etaSeconds = static_cast<int>(std::min(86400.0,
                   elapsed * (1.0 - activity.fraction) / activity.fraction));
-            if (progress->Poll(completed, total) != BasicUI::ProgressResult::Success)
-               return false;
+            if (elapsed >= nextLog) {
+               wxLogMessage("Preview: %s %.1f%% after %.1f s (pass %zu/%zu)",
+                  track.GetName(), activity.fraction * 100, elapsed, pass + 1,
+                  static_cast<size_t>(totalPasses));
+               nextLog = elapsed + 15.0;
+            }
+            const auto status = progress->Poll(completed, total);
+            if (status != BasicUI::ProgressResult::Success) {
+               stats.cancelled = status == BasicUI::ProgressResult::Cancelled ||
+                  status == BasicUI::ProgressResult::Stopped;
+               return fail(wxString::Format("pass %zu, %.1f%% complete", pass + 1,
+                  activity.fraction * 100));
+            }
             if (onUpdate)
                onUpdate();
             return true;
@@ -1690,7 +1757,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
                      const auto start = audio->TimeToLongSamples(toTime(frames));
                      for (size_t channel = 0; channel < samples.size(); ++channel)
                         if (!audio->GetChannel(channel)->GetFloats(samples[channel].data(), start, count))
-                           return false;
+                           return fail("cached audio read error");
                      observe(index, [&](size_t channel) { return samples[channel].data(); }, count);
                   }
                   if (!advance(count))
@@ -1701,6 +1768,9 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
             Mixer::Inputs inputs;
             inputs.emplace_back(StretchingSequence::Create(*input, input->GetClipInterfaces()),
                Mixer::Stages(effects.begin() + sourceStage, effects.begin() + boundary));
+            inputs.back().observeTime = [&](size_t stage, double seconds) {
+               dsp[sourceStage + stage] += seconds;
+            };
             inputs.back().observeStage = [&](size_t stage, const AudioGraph::Buffers &buffers,
                                             size_t count) {
                observe(sourceStage + stage, [&](size_t channel) {
@@ -1711,23 +1781,28 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
                skipGaps ? toTime(span.start) : result.start, skipGaps ? toTime(span.end) : result.end,
                static_cast<unsigned>(result.channels.size()), 8192, false,
                result.rate, floatSample, true, nullptr, false};
+            if (!mixer.AllSourceEffectsInitialized())
+               return fail(wxString::Format("effect initialization in pass %zu", pass + 1));
             while (const auto count = mixer.Process())
                if (!advance(count))
                   return false;
             if (skipGaps && frames != span.end)
-               return false;
+               return fail("span length mismatch");
          }
          ++pass;
          if (!frames || frames + 1 < expected)
-            return false;
+            return fail("incomplete render");
          for (auto index = begin; index < boundary; ++index) {
             auto &output = stages.outputs[index];
             if (output.frames != frames)
-               return false;
+               return fail("stage length mismatch");
             auto *rendered = *stages.audio[index]->Any<WaveTrack>().begin();
             if (pendingSilence[index - begin])
                AppendPreviewSilence(*rendered, factory, pendingSilence[index - begin]);
             rendered->Flush();
+            stats.pcmBytes += bytes[index];
+            wxLogMessage("Preview: %s stage %zu/%zu %s: %.3f s DSP, %.2f MiB new PCM",
+               track.GetName(), index + 1, limit, names[index], dsp[index], bytes[index] / 1048576.0);
             output.detail = std::make_shared<Detail>(stages.audio[index]);
             output.row = stages.rows[index];
             // Match Loudness Normalization's default dual-mono convention.
@@ -1736,6 +1811,7 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          }
          sourceStage = boundary;
       }
+      const auto virtualStart = std::chrono::steady_clock::now();
       if (boundary < limit && invertStages[boundary]) {
          stages.outputs[boundary] = InvertedPreview(
             stages.outputs[boundary - 1], stages.rows[boundary]);
@@ -1754,12 +1830,16 @@ bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
          stages.outputs[boundary] = ScaledPreview(input, stages.rows[boundary],
             *PreviewPeakGain::Read(settings));
       }
+      if (boundary < limit)
+         wxLogMessage("Preview: %s stage %zu/%zu %s: %.3f s virtual, shared PCM",
+            track.GetName(), boundary + 1, limit, names[boundary],
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - virtualStart).count());
       begin = boundary + 1;
    }
 
    if (*TrackList::Get(*project).Find(original.get()) != original.get() ||
        originalSignature != Signature(track, throughRow))
-      return false;
+      return fail("track removed or modified");
 
    auto &chain = RealtimeEffectList::Get(track);
    bool changed{};

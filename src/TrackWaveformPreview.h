@@ -49,8 +49,19 @@ struct TrackWaveformPreview
    static bool SaveProjectWithCache(AudacityProject &project,
       const wxString &fileName, const TrackList *lastSaved);
    static bool SaveAudioCacheOnClose(AudacityProject &project, bool keep);
+   struct Diagnostics {
+      size_t reused{}, built{}, pcmBytes{};
+      double audioSeconds{};
+      wxString reason;
+      bool cancelled{};
+   };
    static bool Generate(WaveTrack &track, size_t resolution,
-      std::optional<size_t> throughRow = {}, const std::function<void()> &onUpdate = {});
+      std::optional<size_t> throughRow = {}, const std::function<void()> &onUpdate = {},
+      Diagnostics *report = nullptr);
+private:
+   static bool GenerateMeasured(WaveTrack &, size_t, std::optional<size_t>,
+      const std::function<void()> &, Diagnostics &);
+public:
    static std::vector<size_t> AvailableRows(const WaveTrack &track);
    struct Progress {
       size_t firstRow{}, lastRow{};
