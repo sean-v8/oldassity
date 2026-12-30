@@ -2,6 +2,8 @@
 #define __OLDASSITY_EXPORT_STEMS__
 
 class AudacityProject;
+class wxString;
+void RecordStemClockChange(AudacityProject &project, const wxString &entry);
 
 class wxWindow;
 class wxTextCtrl;

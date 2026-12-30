@@ -63,6 +63,7 @@ WaveClip::WaveClip(
    const WaveClip& orig, const SampleBlockFactoryPtr& factory,
    bool copyCutlines)
     : mClipStretchRatio { orig.mClipStretchRatio }
+    , mRecorderClock { orig.mRecorderClock }
     , mRawAudioTempo { orig.mRawAudioTempo }
     , mProjectTempo { orig.mProjectTempo }
 {
@@ -112,6 +113,7 @@ WaveClip::WaveClip(
    const WaveClip& orig, const SampleBlockFactoryPtr& factory,
    bool copyCutlines, double t0, double t1)
     : mClipStretchRatio { orig.mClipStretchRatio }
+    , mRecorderClock { orig.mRecorderClock }
     , mRawAudioTempo { orig.mRawAudioTempo }
     , mProjectTempo { orig.mProjectTempo }
 {
@@ -328,6 +330,7 @@ void WaveClip::StretchLeftTo(double to)
    mTrimLeft *= ratioChange;
    mTrimRight *= ratioChange;
    mClipStretchRatio *= ratioChange;
+   mRecorderClock = false;
    mEnvelope->SetOffset(mSequenceOffset);
    mEnvelope->RescaleTimesBy(ratioChange);
    StretchCutLines(ratioChange);
@@ -345,6 +348,7 @@ void WaveClip::StretchRightTo(double to)
    mTrimLeft *= ratioChange;
    mTrimRight *= ratioChange;
    mClipStretchRatio *= ratioChange;
+   mRecorderClock = false;
    mEnvelope->SetOffset(mSequenceOffset);
    mEnvelope->RescaleTimesBy(ratioChange);
    StretchCutLines(ratioChange);
@@ -371,13 +375,42 @@ double WaveClip::GetStretchRatio() const
    return mClipStretchRatio * dstSrcRatio;
 }
 
+bool WaveClip::UsesRecorderClock() const
+{
+   const auto ratio = GetStretchRatio();
+   return mRecorderClock && ratio != 1. && ratio >= .998 && ratio <= 1.002;
+}
+
+double WaveClip::RecorderGridOffset() const
+{
+   return (GetPlayStartTime() - mSequenceOffset) * mRate -
+      TimeToSamples(mTrimLeft).as_double() * GetStretchRatio();
+}
+
+void WaveClip::CorrectRecorderClock(double ratio, double start)
+{
+   if (ratio != 1.) {
+      mClipStretchRatio *= ratio;
+      mTrimLeft *= ratio;
+      mTrimRight *= ratio;
+      mRecorderClock = true;
+      mEnvelope->RescaleTimesBy(ratio);
+   }
+   SetPlayStartTime(start);
+   if (ratio != 1.)
+      MarkChanged();
+}
+
 bool WaveClip::HasEqualStretchRatio(const WaveClip& other) const
 {
-   return StretchRatioEquals(other.GetStretchRatio());
+   return UsesRecorderClock() == other.UsesRecorderClock() &&
+      StretchRatioEquals(other.GetStretchRatio());
 }
 
 bool WaveClip::StretchRatioEquals(double value) const
 {
+   if (UsesRecorderClock())
+      return GetStretchRatio() == value;
    return TimeAndPitchInterface::IsPassThroughMode(
       1 + GetStretchRatio() - value);
 }
@@ -708,6 +741,13 @@ bool WaveClip::HandleXMLTag(const std::string_view& tag, const AttributesList &a
             else
                mRawAudioTempo = dblValue;
          }
+         else if (attr == "recorderClock")
+         {
+            long flag{};
+            if (!value.TryGet(flag))
+               return false;
+            mRecorderClock = flag != 0;
+         }
          else if (attr == "clipStretchRatio")
          {
             if (!value.TryGet(dblValue))
@@ -806,7 +846,9 @@ void WaveClip::WriteXML(XMLWriter &xmlFile) const
    }
    xmlFile.WriteAttr(wxT("trimRight"), mTrimRight, 8);
    xmlFile.WriteAttr(wxT("rawAudioTempo"), mRawAudioTempo.value_or(0.), 8);
-   xmlFile.WriteAttr(wxT("clipStretchRatio"), mClipStretchRatio, 8);
+   if (mRecorderClock)
+      xmlFile.WriteAttr("recorderClock", 1L);
+   xmlFile.WriteAttr(wxT("clipStretchRatio"), mClipStretchRatio, mRecorderClock ? 17 : 8);
    xmlFile.WriteAttr(wxT("name"), mName);
    xmlFile.WriteAttr(wxT("colorindex"), mColourIndex );
 
@@ -832,9 +874,11 @@ bool WaveClip::Paste(double t0, const WaveClip& other)
       // Empty clip: we're flexible and adopt the other's stretching.
       mRawAudioTempo = other.mRawAudioTempo;
       mClipStretchRatio = other.mClipStretchRatio;
+      mRecorderClock = other.mRecorderClock;
       mProjectTempo = other.mProjectTempo;
    }
-   else if (GetStretchRatio() != other.GetStretchRatio())
+   else if (GetStretchRatio() != other.GetStretchRatio() ||
+            UsesRecorderClock() != other.UsesRecorderClock())
       return false;
 
    Finally Do{ [this]{ assert(CheckInvariants()); } };

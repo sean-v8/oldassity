@@ -620,6 +620,10 @@ list( APPEND SOURCES
       menus/TimelineMenus.cpp
       menus/ToolbarMenus.cpp
       menus/TrackMenus.cpp
+      sync/RecorderSync.cpp
+      sync/RecorderSync.h
+      sync/RecorderSyncDialog.cpp
+      sync/RecorderSyncDialog.h
       menus/TransportMenus.cpp
       menus/ViewMenus.cpp
 

@@ -14,6 +14,7 @@ set( SOURCES
    AudioSegmentSampleView.h
    ClipInterface.cpp
    ClipInterface.h
+   ClockResampler.h
    ClipSegment.cpp
    ClipSegment.h
    PlaybackDirection.h

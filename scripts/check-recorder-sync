@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+testbin=$(mktemp)
+trap 'rm -f "$testbin"' EXIT
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -pedantic \
+   -Isrc/sync -Ilibraries/lib-stretching-sequence \
+   tests/recorder-sync/check.cpp src/sync/RecorderSync.cpp -o "$testbin"
+"$testbin"

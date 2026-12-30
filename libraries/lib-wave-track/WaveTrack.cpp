@@ -45,10 +45,10 @@ from the project that will own the track.
 #include "float_cast.h"
 
 #include "AudioSegmentSampleView.h"
-#include "ClipTimeAndPitchSource.h"
+#include "ClipSegment.h"
 #include "Envelope.h"
 #include "Sequence.h"
-#include "StaffPadTimeAndPitch.h"
+#include "AudioContainer.h"
 
 #include "Project.h"
 #include "ProjectRate.h"
@@ -305,17 +305,11 @@ WaveTrack::IntervalHolder WaveTrack::Interval::GetStretchRenderedCopy(
    constexpr auto sourceDurationToDiscard = 0.;
    constexpr auto blockSize = 1024;
    const auto numChannels = NChannels();
-   ClipTimeAndPitchSource stretcherSource { wideClip, sourceDurationToDiscard,
-                                            PlaybackDirection::forward };
-   TimeAndPitchInterface::Parameters params;
-   params.timeRatio = stretchRatio;
-   StaffPadTimeAndPitch stretcher { mpClip->GetRate(), numChannels,
-                                    stretcherSource, std::move(params) };
-
-   // Post-rendering sample counts, i.e., stretched units
-   const auto totalNumOutSamples =
-      sampleCount { wideClip.GetVisibleSampleCount().as_double() *
-                    stretchRatio };
+   ClipSegment stretcher{wideClip, sourceDurationToDiscard, PlaybackDirection::forward};
+   const auto totalNumOutSamples = wideClip.UsesRecorderClock()
+      ? sampleCount{std::llround((wideClip.GetPlayEndTime() -
+           wideClip.GetPlayStartTime()) * wideClip.GetRate())}
+      : sampleCount{wideClip.GetVisibleSampleCount().as_double() * stretchRatio};
 
    sampleCount numOutSamples { 0 };
    AudioContainer container(blockSize, numChannels);
@@ -324,7 +318,7 @@ WaveTrack::IntervalHolder WaveTrack::Interval::GetStretchRenderedCopy(
    {
       const auto numSamplesToGet =
          limitSampleBufferSize(blockSize, totalNumOutSamples - numOutSamples);
-      stretcher.GetSamples(container.Get(), numSamplesToGet);
+      stretcher.GetFloats(container.Get(), numSamplesToGet);
       constSamplePtr data[2];
       data[0] = reinterpret_cast<constSamplePtr>(container.Get()[0]);
       if (NChannels() == 2)
@@ -351,6 +345,9 @@ WaveTrack::IntervalHolder WaveTrack::Interval::GetStretchRenderedCopy(
    dstEnvelope.CollapseRegion(0, originalPlayStartTime, samplePeriod);
    dstEnvelope.SetOffset(originalPlayStartTime);
    dst->SetEnvelope(dstEnvelope);
+   if (mpClip->UsesRecorderClock())
+      for (size_t i = 0; i < NChannels(); ++i)
+         dst->GetClip(i)->SetClipGain(GetClip(i)->GetClipGain());
 
    success = true;
 

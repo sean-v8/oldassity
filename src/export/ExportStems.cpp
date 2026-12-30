@@ -70,7 +70,7 @@ constexpr size_t blockSize = 8192;
 
 struct SyncNotes final : ClientData::Base
 {
-   wxString text;
+   wxString text, clockHistory;
 
    static SyncNotes &Get(AudacityProject &project)
    {
@@ -83,6 +83,11 @@ struct SyncNotes final : ClientData::Base
 static ProjectFileIORegistry::AttributeWriterEntry syncNotesWriter{
    [](const AudacityProject &project, XMLWriter &writer) {
       const auto &notes = SyncNotes::Get(const_cast<AudacityProject &>(project)).text;
+      const auto &history = SyncNotes::Get(const_cast<AudacityProject &>(project)).clockHistory;
+      if (!history.empty()) {
+         const auto bytes = history.utf8_str();
+         writer.WriteAttr("oldassity-recorder-sync", wxBase64Encode(bytes.data(), bytes.length()));
+      }
       if (!notes.empty()) {
          const auto utf8 = notes.utf8_str();
          writer.WriteAttr("oldassity-sync-notes", wxBase64Encode(utf8.data(), utf8.length()));
@@ -91,6 +96,11 @@ static ProjectFileIORegistry::AttributeWriterEntry syncNotesWriter{
 
 static ProjectFileIORegistry::AttributeReaderEntries syncNotesReader{
    &SyncNotes::Get, {
+      {"oldassity-recorder-sync", [](SyncNotes &notes, auto value) {
+         const auto utf8 = wxBase64Decode(value.ToWString());
+         notes.clockHistory = utf8.IsEmpty() ? wxString{} : wxString::FromUTF8(
+            static_cast<const char *>(utf8.GetData()), utf8.GetDataLen());
+      }},
       {"oldassity-sync-notes", [](SyncNotes &notes, auto value) {
          const auto utf8 = wxBase64Decode(value.ToWString());
          notes.text = utf8.IsEmpty() ? wxString{} : wxString::FromUTF8(
@@ -100,12 +110,14 @@ static ProjectFileIORegistry::AttributeReaderEntries syncNotesReader{
 
 struct SyncNotesRestorer final : UndoStateExtension
 {
-   explicit SyncNotesRestorer(AudacityProject &project) : text{SyncNotes::Get(project).text} {}
+   explicit SyncNotesRestorer(AudacityProject &project)
+      : text{SyncNotes::Get(project).text}, history{SyncNotes::Get(project).clockHistory} {}
    void RestoreUndoRedoState(AudacityProject &project) override
    {
       SyncNotes::Get(project).text = text;
+      SyncNotes::Get(project).clockHistory = history;
    }
-   wxString text;
+   wxString text, history;
 };
 
 static UndoRedoExtensionRegistry::Entry syncNotesUndo{
@@ -832,6 +844,11 @@ void EditStemSyncNotes(AudacityProject &project)
       panel->Toggle();
 }
 
+void RecordStemClockChange(AudacityProject &project, const wxString &entry)
+{
+   SyncNotes::Get(project).clockHistory += entry;
+}
+
 void ExportStems(AudacityProject &project)
 {
    auto &window = GetProjectFrame(project);
@@ -953,6 +970,9 @@ void ExportStems(AudacityProject &project)
          offset += length;
       }
    }
+   const auto &history = SyncNotes::Get(project).clockHistory;
+   if (!history.empty())
+      syncText += "\nRecorder sync history (original timeline samples):\n" + history;
    const auto &notes = SyncNotes::Get(project).text;
    if (!notes.empty()) {
       if (!syncText.empty())

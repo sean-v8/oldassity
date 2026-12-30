@@ -45,6 +45,8 @@ public:
    sampleCount TimeToSamples(double time) const override;
 
    double GetStretchRatio() const override;
+   bool UsesRecorderClock() const override { return mChannels[0]->UsesRecorderClock(); }
+   double RecorderGridOffset() const override { return mChannels[0]->RecorderGridOffset(); }
 
 private:
    const std::array<std::shared_ptr<ClipInterface>, 2> mChannels;

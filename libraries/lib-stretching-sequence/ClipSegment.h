@@ -23,7 +23,8 @@ class STRETCHING_SEQUENCE_API ClipSegment final : public AudioSegment
 {
 public:
    ClipSegment(
-      const ClipInterface&, double durationToDiscard, PlaybackDirection);
+      const ClipInterface&, double durationToDiscard, PlaybackDirection,
+      const ClipInterface *previous = nullptr, const ClipInterface *next = nullptr);
 
    // AudioSegment
    size_t GetFloats(float *const *buffers, size_t numSamples) override;

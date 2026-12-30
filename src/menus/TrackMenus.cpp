@@ -18,6 +18,7 @@
 #include "SyncLock.h"
 #include "../TrackPanelAx.h"
 #include "../TrackPanel.h"
+#include "../sync/RecorderSyncDialog.h"
 #include "../TrackUtilities.h"
 #include "UndoManager.h"
 #include "WaveClip.h"
@@ -1182,6 +1183,9 @@ BaseItemSharedPtr TracksMenu()
                }, AudioIONotBusyFlag() | WaveTracksSelectedFlag())
          ),
 
+         Command(wxT("SyncRecorders"), XXO("Sync Recorders..."),
+            [](const CommandContext &context) { ShowRecorderSync(context.project); },
+            AudioIONotBusyFlag() | WaveTracksExistFlag()),
          Command( wxT("Resample"), XXO("&Resample..."), OnResample,
             AudioIONotBusyFlag() | WaveTracksSelectedFlag() )
       ),

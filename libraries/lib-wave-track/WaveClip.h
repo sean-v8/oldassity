@@ -168,6 +168,9 @@ public:
    void StretchRightTo(double to);
 
    double GetStretchRatio() const override;
+   bool UsesRecorderClock() const override;
+   double RecorderGridOffset() const override;
+   void CorrectRecorderClock(double ratio, double start);
 
    //! Checks for stretch-ratio equality, accounting for rounding errors.
    //! @{
@@ -636,6 +639,7 @@ private:
    // Used in GetStretchRatio which computes the factor, by which the sample
    // interval is multiplied, to get a realtime duration.
    double mClipStretchRatio = 1.;
+   bool mRecorderClock{};
    std::optional<double> mRawAudioTempo;
    std::optional<double> mProjectTempo;
 

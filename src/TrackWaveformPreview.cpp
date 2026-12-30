@@ -230,7 +230,9 @@ wxString Signature(const WaveTrack &track, std::optional<size_t> lastRow = {},
          writer.StartTag("clip");
          if (!persistent)
             writer.WriteAttr("identity", clip->GetAudioIdentity());
-         const int digits = persistent ? 8 : 17;
+         if (clip->UsesRecorderClock())
+            writer.WriteAttr("recorderClock", 1L);
+         const int digits = persistent && !clip->UsesRecorderClock() ? 8 : 17;
          writer.WriteAttr("offset", clip->GetSequenceStartTime(), digits);
          writer.WriteAttr("trimLeft", clip->GetTrimLeft(), digits);
          writer.WriteAttr("trimRight", clip->GetTrimRight(), digits);

@@ -45,8 +45,9 @@ AudioSegmentFactory::CreateAudioSegmentSequenceForward(double t0) const
          return a->GetPlayStartTime() < b->GetPlayStartTime();
       });
    std::vector<std::shared_ptr<AudioSegment>> segments;
-   for (const auto& clip : sortedClips)
+   for (size_t i = 0; i < sortedClips.size(); ++i)
    {
+      const auto &clip = sortedClips[i];
       if (clip->GetPlayStartTime() > t0)
       {
          const auto numSamples =
@@ -58,7 +59,9 @@ AudioSegmentFactory::CreateAudioSegmentSequenceForward(double t0) const
       else if (clip->GetPlayEndTime() <= t0)
          continue;
       segments.push_back(std::make_shared<ClipSegment>(
-         *clip, t0 - clip->GetPlayStartTime(), PlaybackDirection::forward));
+         *clip, t0 - clip->GetPlayStartTime(), PlaybackDirection::forward,
+         i ? sortedClips[i-1].get() : nullptr,
+         i+1 < sortedClips.size() ? sortedClips[i+1].get() : nullptr));
       t0 = clip->GetPlayEndTime();
    }
    return segments;
@@ -74,8 +77,9 @@ AudioSegmentFactory::CreateAudioSegmentSequenceBackward(double t0) const
          return a->GetPlayEndTime() > b->GetPlayEndTime();
       });
    std::vector<std::shared_ptr<AudioSegment>> segments;
-   for (const auto& clip : sortedClips)
+   for (size_t i = 0; i < sortedClips.size(); ++i)
    {
+      const auto &clip = sortedClips[i];
       if (clip->GetPlayEndTime() < t0)
       {
          const auto numSamples =
@@ -87,7 +91,9 @@ AudioSegmentFactory::CreateAudioSegmentSequenceBackward(double t0) const
       else if (clip->GetPlayStartTime() >= t0)
          continue;
       segments.push_back(std::make_shared<ClipSegment>(
-         *clip, clip->GetPlayEndTime() - t0, PlaybackDirection::backward));
+         *clip, clip->GetPlayEndTime() - t0, PlaybackDirection::backward,
+         i+1 < sortedClips.size() ? sortedClips[i+1].get() : nullptr,
+         i ? sortedClips[i-1].get() : nullptr));
       t0 = clip->GetPlayStartTime();
    }
    return segments;

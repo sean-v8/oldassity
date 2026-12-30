@@ -45,6 +45,10 @@ public:
       bool mayThrow = true) const = 0;
 
    virtual size_t GetWidth() const = 0;
+
+   // Recorder clock correction follows the playback rate, including pitch.
+   virtual bool UsesRecorderClock() const { return false; }
+   virtual double RecorderGridOffset() const { return 0.; }
 };
 
 using ClipHolders = std::vector<std::shared_ptr<ClipInterface>>;
