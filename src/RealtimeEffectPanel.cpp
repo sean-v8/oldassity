@@ -70,6 +70,7 @@
 #include "ListNavigationPanel.h"
 #include "MovableControl.h"
 #include "WaveClip.h"
+#include "Sequence.h"
 #include "tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.h"
 #include "Internat.h"
 #include <limits>
@@ -172,7 +173,14 @@ namespace
    wxString ChainContents(const wxString &xml)
    {
       // Ignore the project/stack switches and the preset ID on the outer tag.
-      return xml.Mid(xml.Find('>') + 1);
+      wxString settings;
+      for (const auto *key : {wxT("previewThrough="), wxT("previewRetention=")}) {
+         const auto header = xml.BeforeFirst('>');
+         const auto pos = header.Find(key);
+         if (pos != wxNOT_FOUND)
+            settings += header.Mid(pos).BeforeFirst(' ');
+      }
+      return settings + xml.Mid(xml.Find('>') + 1);
    }
 
    void SaveChainPreset(wxWindow &parent, AudacityProject &project, bool master,
@@ -549,6 +557,21 @@ namespace
       return state && PreviewPeakGain::ReadNormalization(state->GetSettings()).has_value();
    }
 
+   // Explicit rail clicks can always audition beyond this automatic stop.
+   // A temporarily disabled stop falls back to the previous enabled row.
+   bool PreviewEnd(const WaveTrack &track, std::optional<size_t> &row)
+   {
+      const auto limit = RealtimeEffectList::Get(track).PreviewTarget();
+      if (limit < 0)
+         return true;
+      for (auto index : TrackWaveformPreview::AvailableRows(track)) {
+         if (index >= static_cast<size_t>(limit))
+            break;
+         row = index;
+      }
+      return row.has_value();
+   }
+
    constexpr auto sourceGainStop = std::numeric_limits<size_t>::max();
 
    // A bypass is reversible even for clips normalized before opening the
@@ -618,6 +641,54 @@ namespace
          return true;
       }
    };
+
+   // Import statistics describe one complete interleaved file. Don't
+   // combine separately gated LUFS values or assume split stereo pairs.
+   bool ApplyImportMeasurement(WaveTrack &track, bool loudness, double db)
+   {
+      const auto channels = track.NChannels();
+      if (!channels || channels > 2)
+         return false;
+      std::vector<std::shared_ptr<WaveClip>> clips;
+      for (const auto &interval : track.Intervals()) {
+         if (!clips.empty())
+            return false;
+         for (size_t c = 0; c < channels; ++c) {
+            auto clip = interval->GetClip(c);
+            if (!clip || !clip->GetImportMeasurement() ||
+                clip->GainBeforeClipNormalization() != 1.0)
+               return false;
+            clips.push_back(clip);
+         }
+      }
+      if (clips.empty())
+         return false;
+      const auto &m = *clips.front()->GetImportMeasurement();
+      if ((channels == 2) != (m.right != 0))
+         return false;
+      for (size_t c = 0; c < channels; ++c) {
+         const auto &other = *clips[c]->GetImportMeasurement();
+         if (other.left != m.left || other.right != m.right ||
+             other.peak != m.peak || other.power != m.power ||
+             clips[c]->GetClipGain() != clips.front()->GetClipGain() ||
+             clips[c]->GetSequence(0)->GetBlockArray().front().sb->GetBlockID() !=
+                (c ? m.right : m.left))
+            return false;
+      }
+      // Measure both source modes relative to the original file. Applying
+      // dual-mono weighting after integration matches NormalizeClipGain.
+      const auto weight = channels == 1 && gPrefs->ReadBool(wxT("/ClipGain/DualMono"), true)
+         ? 2.0 : 1.0;
+      if (loudness && m.power <= 0.0)
+         return false;
+      const auto gain = loudness ? std::sqrt(std::pow(10.0, db / 10.0) / (m.power * weight))
+                                 : std::pow(10.0, db / 20.0) / m.peak;
+      if (!(gain > 0) || !std::isfinite(gain))
+         return false;
+      for (auto &clip : clips)
+         clip->SetClipGain(gain, db, loudness, 1.0, false);
+      return true;
+   }
 
    struct SourceGains final : ClientData::Base {
       std::map<std::pair<TrackId, bool>, SavedSourceGain> modes;
@@ -2012,7 +2083,10 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       const auto owner = track ? track->GetOwner() : nullptr;
       if (owner) {
          const auto leader = static_cast<WaveTrack *>(*owner->Find(track.get()));
-         if (TrackWaveformPreview::Generate(*leader, mPreviewResolution))
+         std::optional<size_t> row;
+         if (!PreviewEnd(*leader, row))
+            TrackWaveformPreview::SelectStage(*leader, 0);
+         else if (TrackWaveformPreview::Generate(*leader, mPreviewResolution, row))
             EnsurePreviewNormalization(mProject, *leader);
          UpdatePreviewStage();
       }
@@ -2057,6 +2131,14 @@ RealtimeEffectPanel::RealtimeEffectPanel(
                   ++skipped;
                   continue;
                }
+               std::optional<size_t> row;
+               if (!PreviewEnd(*track, row)) {
+                  TrackWaveformPreview::SelectStage(*track, 0);
+                  wxLogMessage("Preview All: %zu/%zu %s skipped (source only)",
+                     position, batch.size(), track->GetName());
+                  ++skipped;
+                  continue;
+               }
                if (track->GetEndTime() <= track->GetStartTime() || GetEffectStages(*track).empty()) {
                   wxLogMessage("Preview All: %zu/%zu %s skipped (empty or no enabled stages)",
                      position, batch.size(), track->GetName());
@@ -2065,7 +2147,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
                }
                wxLogMessage("Preview All: %zu/%zu %s", position, batch.size(), track->GetName());
                TrackWaveformPreview::Diagnostics report;
-               if (!TrackWaveformPreview::Generate(*track, resolution, {}, followFocus, &report)) {
+               if (!TrackWaveformPreview::Generate(*track, resolution, row, followFocus, &report)) {
                   status = report.cancelled ? "cancelled" : "failed";
                   break;
                }
@@ -2095,6 +2177,56 @@ RealtimeEffectPanel::RealtimeEffectPanel(
       }
       menu.AppendSeparator();
       const auto leader = PreviewTrack();
+      if (leader) {
+         const auto &chain = RealtimeEffectList::Get(*leader);
+         using Retention = RealtimeEffectList::Retention;
+         const auto configure = [this](int target, Retention mode) {
+            auto *track = PreviewTrack();
+            if (!track || TrackWaveformPreview::GetProgress(*track))
+               return;
+            auto &list = RealtimeEffectList::Get(*track);
+            if (list.PreviewTarget() == target && list.PreviewRetention() == mode)
+               return;
+            list.SetPreviewTarget(target);
+            list.SetPreviewRetention(mode);
+            ProjectHistory::Get(mProject).PushState(
+               XO("Changed track preview settings"), XO("Preview settings"));
+            UpdatePreviewStage();
+         };
+         auto *targets = safenew wxMenu;
+         const auto addStop = [&](int target, const wxString &name) {
+            auto *item = targets->AppendRadioItem(wxID_ANY, name);
+            item->Check(chain.PreviewTarget() == target);
+            targets->Bind(wxEVT_MENU, [configure, target, mode = chain.PreviewRetention()](wxCommandEvent &) {
+               configure(target, mode);
+            }, item->GetId());
+         };
+         addStop(-1, _("End of stack"));
+         addStop(0, _("Source only (skip Preview All)"));
+         for (size_t i = 0; i < chain.GetStatesCount(); ++i) {
+            const auto state = chain.GetStateAt(i);
+            const auto *effect = state ? state->GetEffect() : nullptr;
+            if (!effect)
+               continue;
+            auto name = effect->GetName().Translation();
+            if (const auto norm = PreviewPeakGain::ReadNormalization(state->GetSettings()))
+               name = norm->mode == 2 ? wxT("LUFS") : _("Peak");
+            addStop(static_cast<int>(i + 1), wxString::Format("%zu. %s", i + 1, name));
+         }
+         menu.AppendSubMenu(targets, _("Preview through"));
+         auto *storage = safenew wxMenu;
+         for (const auto &[mode, label] : {
+               std::pair{Retention::All, XO("All audio stages")},
+               std::pair{Retention::Last, XO("Last audio stage only")},
+               std::pair{Retention::Waveforms, XO("Waveforms only")} }) {
+            auto *item = storage->AppendRadioItem(wxID_ANY, label.Translation());
+            item->Check(chain.PreviewRetention() == mode);
+            storage->Bind(wxEVT_MENU, [configure, mode = mode, target = chain.PreviewTarget()](wxCommandEvent &) {
+               configure(target, mode);
+            }, item->GetId());
+         }
+         menu.AppendSubMenu(storage, _("Keep after preview"));
+      }
       using Color = TrackWaveformPreview::Color;
       auto *colors = safenew wxMenu;
       for (const auto &[color, label] : {
@@ -2597,8 +2729,9 @@ void RealtimeEffectPanel::ChangeSourceNormalization(bool loudness, bool editTarg
    }
    else if (!editTarget || active) {
       const auto saved = modes.find({track->GetId(), loudness});
-      if (!editTarget && !current.mixedGain &&
-          saved != modes.end() && saved->second.Restore(*track, loudness, target)) {
+      if ((!editTarget && !current.mixedGain &&
+           saved != modes.end() && saved->second.Restore(*track, loudness, target)) ||
+          ApplyImportMeasurement(*track, loudness, target)) {
          ProjectHistory::Get(mProject).PushState(XO("Normalized clip gain"), XO("Clip Gain"));
          TrackPanel::Get(mProject).Refresh(false);
       }

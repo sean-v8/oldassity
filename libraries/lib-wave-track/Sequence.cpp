@@ -141,6 +141,61 @@ EditRuns PlanLinkedEdit(const float *before, constSamplePtr after, size_t length
 }
 }
 
+struct Sequence::PreviewScope::Views {
+   std::array<std::pair<std::weak_ptr<SampleBlock>, BlockSampleView>, 12> recent{};
+   size_t cursor{};
+   void Keep(const SampleBlockPtr &block, const BlockSampleView &view) {
+      if (!view || view->size() > 262144)
+         return;
+      for (const auto &entry : recent)
+         if (entry.second == view && entry.first.lock() == block)
+            return;
+      recent[cursor++ % recent.size()] = {block, view};
+   }
+};
+
+thread_local Sequence::PreviewScope::Views *Sequence::PreviewScope::current{};
+
+Sequence::PreviewScope::PreviewScope()
+   : views{std::make_unique<Views>()}, previous{current}
+{
+   current = views.get();
+}
+
+Sequence::PreviewScope::~PreviewScope() { current = previous; }
+
+std::vector<SampleBlockPtr> Sequence::PreviewScope::Reuse(
+   const SampleBlockPtr &source, const float *data, size_t count,
+   SampleBlockFactory &factory, size_t &bytes)
+{
+   for (const auto &entry : views->recent) {
+      const auto &samples = entry.second;
+      if (!samples || samples->size() != count || entry.first.lock() != source)
+         continue;
+      if (!std::memcmp(data, samples->data(), count * sizeof(float)))
+         return {source};
+      if (source->GetExternalAudioPath().empty())
+         break;
+      const auto raw = reinterpret_cast<constSamplePtr>(data);
+      const auto runs = PlanLinkedEdit(samples->data(), raw, count);
+      std::vector<SampleBlockPtr> result;
+      size_t offset{};
+      for (size_t i = 0; i < runs.size; ++i) {
+         const auto &run = runs.parts[i];
+         const auto n = run.end - offset;
+         if (run.changed) {
+            result.push_back(factory.Create(raw + offset * sizeof(float), n, floatSample));
+            bytes += n * sizeof(float);
+         }
+         else
+            result.push_back(source->SliceLinked(offset, n, samples->data() + offset));
+         offset = run.end;
+      }
+      return result;
+   }
+   return {};
+}
+
 size_t Sequence::sMaxDiskBlockSize = 1048576;
 
 // Sequence methods
@@ -1293,6 +1348,8 @@ AudioSegmentSampleView Sequence::GetFloatSampleView(
       const auto b = FindBlock(cursor);
       const SeqBlock& block = mBlock[b];
       blockViews.push_back(block.sb->GetFloatSampleView(mayThrow));
+      if (PreviewScope::current && mayThrow && mSampleFormats.Stored() == floatSample)
+         PreviewScope::current->Keep(block.sb, blockViews.back());
       cursor = block.start + block.sb->GetSampleCount();
    }
    return { std::move(blockViews), sequenceOffset, length };
@@ -1527,7 +1584,8 @@ SeqBlock::SampleBlockPtr Sequence::AppendNewBlock(
 }
 
 /*! @excsafety{Strong} */
-void Sequence::AppendSharedBlock(const SeqBlock::SampleBlockPtr &pBlock)
+void Sequence::AppendSharedBlock(const SeqBlock::SampleBlockPtr &pBlock,
+   sampleFormat effectiveFormat)
 {
    auto len = pBlock->GetSampleCount();
 
@@ -1541,6 +1599,7 @@ void Sequence::AppendSharedBlock(const SeqBlock::SampleBlockPtr &pBlock)
 
    AppendBlocksIfConsistent(newBlock, false,
                             newNumSamples, wxT("Append"));
+   mSampleFormats.UpdateEffective(effectiveFormat);
 
 // JKC: During generate we use Append again and again.
 // If generating a long sequence this test would give O(n^2)

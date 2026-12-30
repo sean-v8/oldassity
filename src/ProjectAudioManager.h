@@ -35,7 +35,8 @@ enum class PlayMode : int {
    normalPlay,
    oneSecondPlay, // Disables auto-scrolling
    loopedPlay, // Possibly looped play (not always); disables auto-scrolling
-   cutPreviewPlay
+   cutPreviewPlay,
+   checkpointPlay
 };
 
 struct TransportSequences;

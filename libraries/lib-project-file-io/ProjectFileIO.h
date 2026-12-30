@@ -139,6 +139,12 @@ public:
    // they are attached to the active tracks or held by the Undo manager.
    int64_t GetTotalUsage();
 
+   struct Storage {
+      int64_t database{}, freePages{}, summaries{}, source{}, preview{}, history{}, other{};
+   };
+   std::optional<Storage> MeasureStorage(const BlockIDs &source,
+      const BlockIDs &preview, const BlockIDs &history);
+
    // Return the bytes used for the given block using the connection to a
    // specific database. This is the workhorse for the above 3 methods.
    static int64_t GetDiskUsage(DBConnection &conn, SampleBlockID blockid);

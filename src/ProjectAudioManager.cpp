@@ -10,6 +10,9 @@ Paul Licameli split from ProjectManager.cpp
 
 
 #include "ProjectAudioManager.h"
+#include "TrackWaveformPreview.h"
+#include "StretchingSequence.h"
+#include <wx/log.h>
 
 #include <wx/app.h>
 #include <wx/frame.h>
@@ -470,9 +473,31 @@ int ProjectAudioManager::PlayPlayRegion(const SelectedRegion &selectedRegion,
             if (pStartTime && *pStartTime >= t1)
                t1 = latestEnd;
          }
-         token = gAudioIO->StartStream(
-            MakeTransportTracks(tracks, false, nonWaveToo),
-            t0, t1, mixerLimit, options);
+         auto transport = MakeTransportTracks(tracks, false, nonWaveToo);
+         if (mode == PlayMode::checkpointPlay && !options.envelope && !backwards) {
+            // Hold the detached track list through the lifetime of the mixer.
+            struct Pinned {
+               TrackListHolder audio;
+               std::shared_ptr<StretchingSequence> reader;
+            };
+            for (const auto &sequence : transport.playbackSequences) {
+               auto &checkpoint = transport.checkpoints.emplace_back();
+               auto *track = dynamic_cast<const WaveTrack *>(sequence->FindChannelGroup());
+               if (!track)
+                  continue;
+               auto audio = TrackWaveformPreview::PlaybackSource(*track, t1, checkpoint.frozen);
+               if (!audio)
+                  continue;
+               auto pin = std::make_shared<Pinned>();
+               pin->audio = std::move(audio);
+               const auto *rendered = *pin->audio->Any<const WaveTrack>().begin();
+               pin->reader = StretchingSequence::Create(*rendered, rendered->GetClipInterfaces());
+               checkpoint.source = std::shared_ptr<const PlayableSequence>(pin, pin->reader.get());
+               wxLogMessage("Preview audition: %s through row %zu if device rate matches %.0f Hz",
+                  track->GetName(), checkpoint.frozen.size(), track->GetRate());
+            }
+         }
+         token = gAudioIO->StartStream(transport, t0, t1, mixerLimit, options);
       }
       if (token != 0) {
          success = true;

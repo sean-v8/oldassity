@@ -2699,6 +2699,39 @@ int64_t ProjectFileIO::GetCurrentUsage(
    return current;
 }
 
+std::optional<ProjectFileIO::Storage> ProjectFileIO::MeasureStorage(
+   const BlockIDs &source, const BlockIDs &preview, const BlockIDs &history)
+{
+   Storage result;
+   int64_t size{}, pages{}, unused{};
+   if (!CurrConn() || !GetValue("PRAGMA main.page_size", size) ||
+       !GetValue("PRAGMA main.page_count", pages) ||
+       !GetValue("PRAGMA main.freelist_count", unused))
+      return {};
+   result.database = size * pages;
+   result.freePages = size * unused;
+   // length(blob) can use SQLite's record header without loading PCM.
+   // Text in the samples column is a link descriptor, not embedded audio.
+   sqlite3_stmt *stmt{};
+   const auto finish = finally([&] { sqlite3_finalize(stmt); });
+   if (sqlite3_prepare_v2(DB(),
+         "SELECT blockid, coalesce(length(summary256),0)+coalesce(length(summary64k),0),"
+         " CASE WHEN typeof(samples)='blob' THEN length(samples) ELSE 0 END"
+         " FROM main.sampleblocks", -1, &stmt, nullptr) != SQLITE_OK)
+      return {};
+   int rc;
+   while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+      const auto id = sqlite3_column_int64(stmt, 0);
+      result.summaries += sqlite3_column_int64(stmt, 1);
+      auto &bucket = source.count(id) ? result.source :
+         preview.count(id) ? result.preview : history.count(id) ? result.history : result.other;
+      bucket += sqlite3_column_int64(stmt, 2);
+   }
+   if (rc != SQLITE_DONE)
+      return {};
+   return result;
+}
+
 int64_t ProjectFileIO::GetTotalUsage()
 {
    auto pConn = CurrConn().get();

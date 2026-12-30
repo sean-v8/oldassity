@@ -57,6 +57,7 @@ void RealtimeEffectManager::Initialize(
 {
    // (Re)Set processor parameters
    mRates.clear();
+   mFrozen.clear();
    mGroups.clear();
    mMasterRate = sampleRate;
 
@@ -100,6 +101,7 @@ void RealtimeEffectManager::Finalize() noexcept
    VisitAll([](RealtimeEffectState &state, bool){ state.Finalize(); });
 
    // Reset processor parameters
+   mFrozen.clear();
    mGroups.clear();
    mRates.clear();
 
@@ -110,12 +112,23 @@ void RealtimeEffectManager::Finalize() noexcept
 //
 // This will be called in a different thread than the main GUI thread.
 //
+bool RealtimeEffectManager::Frozen(
+   const ChannelGroup *group, const RealtimeEffectState &state) const
+{
+   if (mFrozen.empty() || !group)
+      return false;
+   const auto it = mFrozen.find(group);
+   return it != mFrozen.end() && std::any_of(it->second.begin(), it->second.end(),
+      [&](const auto &ptr) { return ptr.get() == &state; });
+}
+
 size_t RealtimeEffectManager::GetRealtimeLookahead()
 {
    const auto lookahead = [&](const ChannelGroup *group, double rate) {
       size_t frames = 0;
       VisitGroup(group, [&](RealtimeEffectState &state, bool) {
-         frames += state.GetRealtimeLookahead(rate);
+         if (!Frozen(group, state))
+            frames += state.GetRealtimeLookahead(rate);
       });
       return frames;
    };
@@ -182,7 +195,9 @@ size_t RealtimeEffectManager::Process(bool suspended,
    VisitGroup(group,
       [&](RealtimeEffectState &state, bool)
       {
-         if (!remaining)
+         // Still run ProcessStart/End for settings handshakes, so an open
+         // editor cannot deadlock waiting for an acknowledgement.
+         if (!remaining || Frozen(group, state))
             return;
          const auto prefix = std::min(
             state.Process(group, nBuffers, ibuf, obuf, dummy, remaining),

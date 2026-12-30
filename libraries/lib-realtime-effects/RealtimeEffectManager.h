@@ -62,6 +62,11 @@ public:
    static RealtimeEffectManager & Get(AudacityProject &project);
    static const RealtimeEffectManager & Get(const AudacityProject &project);
 
+   // Fixed by the owner before any processing begins, released on stop.
+   using FrozenStates = std::vector<std::shared_ptr<const RealtimeEffectState>>;
+   void FreezeForPlayback(const ChannelGroup *group, const FrozenStates &states)
+      { mFrozen[group] = states; }
+
    // Realtime effect processing
 
    //! To be called only from main thread
@@ -222,6 +227,8 @@ private:
 
    std::unordered_map<const ChannelGroup *, double> mRates;
    double mMasterRate{};
+   std::unordered_map<const ChannelGroup *, FrozenStates> mFrozen;
+   bool Frozen(const ChannelGroup *, const RealtimeEffectState &) const;
 };
 
 namespace RealtimeEffects {

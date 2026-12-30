@@ -191,6 +191,14 @@ public:
       return mClipGainTarget ? mClipNormalizationBase.value_or(1.0) : GetClipGain();
    }
    wxString GetClipGainLabel() const;
+   // Whole-file measurements from the linked WAV import pass.
+   struct ImportMeasurement {
+      long long left{}, right{}, frames{};
+      int rate{};
+      double peak{}, power{};
+   };
+   void SetImportMeasurement(ImportMeasurement value) { mImportMeasurement = value; }
+   const ImportMeasurement *GetImportMeasurement() const;
    // Stable across clip-gain changes only. Preview signatures still use
    // GetAudioIdentity(), which changes on every edit including gain.
    long long GetSourceIdentity() const { return mSourceIdentity; }
@@ -652,6 +660,7 @@ private:
    bool mClipGainLoudness{};
    static long long NextAudioIdentity();
    long long mAudioIdentity{NextAudioIdentity()};
+   ImportMeasurement mImportMeasurement;
    long long mSourceIdentity{mAudioIdentity};
    void NotifyAudioChange(bool gainOnly);
    unsigned mAudioRevision{};

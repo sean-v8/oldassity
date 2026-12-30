@@ -38,6 +38,8 @@ std::unique_ptr<ClientData::Cloneable<>> RealtimeEffectList::Clone() const
    auto result = std::make_unique<RealtimeEffectList>();
    for (auto &pState : mStates)
       result->mStates.push_back(pState);
+   result->mPreviewTarget = mPreviewTarget;
+   result->mRetention = mRetention;
    result->mPresetId = mPresetId;
    result->SetActive(this->IsActive());
    result->SetProjectEffectsEnabled(AreProjectEffectsEnabled());
@@ -155,6 +157,8 @@ void RealtimeEffectList::RemoveState(
    {
       const auto index = std::distance(shallowCopy.begin(), found);
       shallowCopy.erase(found);
+      if (mPreviewTarget > index)
+         --mPreviewTarget;
 
       // Lock for only a short time
       (LockGuard{ mLock }, swap(shallowCopy, mStates));
@@ -170,6 +174,8 @@ void RealtimeEffectList::RemoveState(
 
 void RealtimeEffectList::Clear()
 {
+   mPreviewTarget = -1;
+   mRetention = Retention::All;
    decltype(mStates) temp;
 
    // Swap an empty list in as a whole, not removing one at a time
@@ -187,6 +193,8 @@ void RealtimeEffectList::ReplaceInactiveChain(RealtimeEffectList &source)
       LockGuard guard{mLock};
       mStates.swap(source.mStates);
       mPresetId.swap(source.mPresetId);
+      std::swap(mPreviewTarget, source.mPreviewTarget);
+      std::swap(mRetention, source.mRetention);
    }
    Publish({RealtimeEffectListMessage::Type::Reset, {}, {}, {}});
 }
@@ -229,6 +237,15 @@ void RealtimeEffectList::MoveEffect(size_t fromIndex, size_t toIndex)
    auto shallowCopy = mStates;
    if(fromIndex == toIndex)
       return;
+   if (mPreviewTarget > 0) {
+      const auto pinned = static_cast<size_t>(mPreviewTarget - 1);
+      if (pinned == fromIndex)
+         mPreviewTarget = static_cast<int>(toIndex + 1);
+      else if (fromIndex < pinned && pinned <= toIndex)
+         --mPreviewTarget;
+      else if (toIndex <= pinned && pinned < fromIndex)
+         ++mPreviewTarget;
+   }
    if(fromIndex < toIndex)
    {
       const auto first = shallowCopy.begin() + fromIndex;
@@ -268,6 +285,13 @@ bool RealtimeEffectList::HandleXMLTag(
       for (auto &[attr, value] : attrs) {
          if (attr == activeAttribute)
             SetActive(value.Get<bool>());
+         else if (attr == "previewThrough")
+            mPreviewTarget = std::max(-1, value.Get<int>());
+         else if (attr == "previewRetention") {
+            const auto mode = value.Get<int>();
+            mRetention = mode == 1 ? Retention::Last :
+               mode == 2 ? Retention::Waveforms : Retention::All;
+         }
          else if (attr == "presetid")
             mPresetId = value.ToWString();
          else if (attr == "projecteffects")
@@ -291,6 +315,10 @@ void RealtimeEffectList::WriteXML(XMLWriter &xmlFile) const
 {
    xmlFile.StartTag(XMLTag());
    xmlFile.WriteAttr(activeAttribute, IsActive());
+   if (mPreviewTarget >= 0)
+      xmlFile.WriteAttr("previewThrough", mPreviewTarget);
+   if (mRetention != Retention::All)
+      xmlFile.WriteAttr("previewRetention", static_cast<int>(mRetention));
    if (!mPresetId.empty())
       xmlFile.WriteAttr("presetid", mPresetId);
    if (!AreProjectEffectsEnabled())
@@ -307,6 +335,8 @@ void RealtimeEffectList::RestoreUndoRedoState(AudacityProject &project)
    {
       LockGuard lock{current.mLock};
       current.mStates.swap(restored);
+      current.mPreviewTarget = mPreviewTarget;
+      current.mRetention = mRetention;
       current.mPresetId = mPresetId;
       current.mActive.store(IsActive(), std::memory_order_relaxed);
       current.SetProjectEffectsEnabled(AreProjectEffectsEnabled());

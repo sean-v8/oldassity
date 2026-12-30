@@ -139,6 +139,8 @@ double EBUR128::IntegrativeLoudness()
    {
       AddBlockToHistogram(mBlockRingSize);
       HistogramSums(0, sum_v, sum_c);
+      if (!sum_c)
+         return 0.0;
    }
 
    // Histogram values are simplified log(x^2) immediate values
@@ -147,10 +149,11 @@ double EBUR128::IntegrativeLoudness()
    // The -1 in the line below is the -10 LUFS from the EBU R128
    // specification without the scaling factor of 10.
    double Gamma_R = log10(sum_v/sum_c) - 1;
-   size_t idx_R = round((Gamma_R - GAMMA_A) * double(HIST_BIN_COUNT) / -GAMMA_A - 1);
+   const auto idx_R = round((Gamma_R - GAMMA_A) * double(HIST_BIN_COUNT) / -GAMMA_A - 1);
 
    // Apply Gamma_R threshold and calculate gated loudness (extent).
-   HistogramSums(idx_R+1, sum_v, sum_c);
+   // A relative gate below the absolute gate includes every surviving bin.
+   HistogramSums(idx_R < 0 ? 0 : static_cast<size_t>(idx_R) + 1, sum_v, sum_c);
    if(sum_c == 0)
       // Silence was processed.
       return 0;
@@ -184,7 +187,6 @@ void EBUR128::AddBlockToHistogram(size_t validLen)
    // since this is only used to detect if blocks are complete (>= mBlockSize).
    mBlockRingSize = mBlockSize;
 
-   size_t idx;
    double blockVal = 0;
    for(size_t i = 0; i < validLen; ++i)
       blockVal += mBlockRingBuffer[i];
@@ -193,12 +195,13 @@ void EBUR128::AddBlockToHistogram(size_t validLen)
    // without -0.691 + 10*(...) to safe computing power. This is
    // possible because these constant cancel out anyway during the
    // following processing steps.
+   if (!validLen || !(blockVal > 0.0))
+      return;
    blockVal = log10(blockVal/double(validLen));
    // log(blockVal) is within ]-inf, 1]
-   idx = round((blockVal - GAMMA_A) * double(HIST_BIN_COUNT) / -GAMMA_A - 1);
+   const auto idx = round((blockVal - GAMMA_A) * double(HIST_BIN_COUNT) / -GAMMA_A - 1);
 
-   // idx is within ]-inf, HIST_BIN_COUNT-1], discard indices below 0
-   // as they are below the EBU R128 absolute threshold anyway.
-   if(idx < HIST_BIN_COUNT)
-      ++mLoudnessHist[idx];
+   // Check in floating point before converting a sub-threshold bin to size_t.
+   if (idx >= 0 && idx < HIST_BIN_COUNT)
+      ++mLoudnessHist[static_cast<size_t>(idx)];
 }

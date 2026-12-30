@@ -45,6 +45,8 @@ struct TrackWaveformPreview
    static void Clear(WaveTrack &track);
    static void ClearAudioCache(AudacityProject &project);
    static bool HasAudioCache(AudacityProject &project);
+   static size_t InspectStorage(AudacityProject &project,
+      const std::function<void(long long)> &addBlock);
    static bool HasSavedAudio(AudacityProject &project);
    static bool SaveProjectWithCache(AudacityProject &project,
       const wxString &fileName, const TrackList *lastSaved);
@@ -73,6 +75,8 @@ public:
    static void RefreshNormalizationStage(WaveTrack &track, size_t row);
    static void RemovedStage(WaveTrack &track, size_t row,
       const std::shared_ptr<RealtimeEffectState> &removed);
+   static std::shared_ptr<TrackList> PlaybackSource(const WaveTrack &track,
+      double end, std::vector<std::shared_ptr<const RealtimeEffectState>> &frozen);
    static std::shared_ptr<TrackList> MakeRenderSource(
       const WaveTrack &track, double mixStart, size_t &processedStages);
    static std::shared_ptr<TrackList> RenderSparseExportSource(

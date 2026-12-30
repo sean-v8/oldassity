@@ -501,6 +501,12 @@ SampleBlockPtr SqliteSampleBlock::SliceLinked(size_t offset, size_t count, const
    return mpFactory->CreateLinked(reference, samples.data(), count);
 }
 
+static LinkedMeterFactory linkedMeterFactory{};
+void SetLinkedMeterFactory(LinkedMeterFactory factory)
+{
+   linkedMeterFactory = factory;
+}
+
 TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    std::optional<double> peakTargetDb, const std::function<bool(double)> &progress)
 {
@@ -534,19 +540,23 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    const auto chunkSize = clips.front()->GetSequence(0)->GetMaxBlockSize();
    std::vector<float> interleaved(chunkSize * clips.size());
    std::vector<float> mono(chunkSize);
+   auto meter = linkedMeterFactory && reader.info.samplerate >= 8000
+      ? linkedMeterFactory(reader.info.samplerate, clips.size()) : LinkedMeter{};
    double peak = 0.0;
    for (sf_count_t start = 0; start < reader.info.frames;) {
       const auto frames = std::min<sf_count_t>(chunkSize, reader.info.frames - start);
       if (reader.Read(interleaved.data(), frames) != frames)
          LinkedWavError(reference.path);
 
+      if (meter)
+         meter(interleaved.data(), frames);
       reference.start = start;
       for (unsigned channel = 0; channel < clips.size(); ++channel) {
          for (sf_count_t i = 0; i < frames; ++i)
             mono[i] = interleaved[i * clips.size() + channel];
          reference.channel = channel;
          auto block = blockFactory.CreateLinked(reference, mono.data(), frames);
-         if (peakTargetDb) {
+         {
             const auto extrema = block->GetMinMaxRMS();
             peak = std::max({peak, -double(extrema.min), double(extrema.max)});
          }
@@ -575,6 +585,17 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
          false, 1.0);
       clip->UpdateEnvelopeTrackLen();
       clip->MarkChanged();
+   }
+   if (meter && reader.info.frames > 0) {
+      const auto power = meter(nullptr, 0);
+      if (std::isfinite(power) && power >= 0 && std::isfinite(peak)) {
+         const auto left = clips[0]->GetSequence(0)->GetBlockArray().front().sb->GetBlockID();
+         const auto right = clips.size() == 2
+            ? clips[1]->GetSequence(0)->GetBlockArray().front().sb->GetBlockID() : 0;
+         for (auto *clip : clips)
+            clip->SetImportMeasurement({left, right, reader.info.frames,
+               reader.info.samplerate, peak, power});
+      }
    }
    return tracks;
 }

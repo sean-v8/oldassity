@@ -118,6 +118,14 @@ public:
 
    //! Replace the chain while its realtime engine is inactive.
    void ReplaceInactiveChain(RealtimeEffectList &source);
+   // -1 follows the end of the stack, zero skips automatic previews,
+   // positive values are one-based rows (including bypassed rows).
+   int PreviewTarget() const { return mPreviewTarget; }
+   void SetPreviewTarget(int row) { mPreviewTarget = row; }
+   enum class Retention { All, Last, Waveforms };
+   Retention PreviewRetention() const { return mRetention; }
+   void SetPreviewRetention(Retention value) { mRetention = value; }
+
    const wxString &GetPresetId() const { return mPresetId; }
    void SetPresetId(wxString id) { mPresetId = std::move(id); }
 
@@ -169,6 +177,8 @@ public:
 
 private:
    States mStates;
+   int mPreviewTarget{-1};
+   Retention mRetention{Retention::All};
    wxString mPresetId;
 
    using LockGuard = std::lock_guard<Lock>;

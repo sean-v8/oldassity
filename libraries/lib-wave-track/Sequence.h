@@ -74,6 +74,24 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
       friend class Sequence;
    };
 
+   // Pin a bounded window of views already fetched by the preview mixer.
+   // Never fetch audio just to test equality.
+   class WAVE_TRACK_API PreviewScope final {
+   public:
+      PreviewScope();
+      ~PreviewScope();
+      PreviewScope(const PreviewScope &) = delete;
+      PreviewScope &operator=(const PreviewScope &) = delete;
+      std::vector<SampleBlockPtr> Reuse(const SampleBlockPtr &source,
+         const float *data, size_t count, SampleBlockFactory &factory, size_t &bytes);
+   private:
+      struct Views;
+      std::unique_ptr<Views> views;
+      Views *previous;
+      static thread_local Views *current;
+      friend class Sequence;
+   };
+
    static void SetMaxDiskBlockSize(size_t bytes);
    static size_t GetMaxDiskBlockSize();
 
@@ -166,7 +184,8 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
       constSamplePtr buffer, sampleFormat format, size_t len);
    //! Append a complete block, not coalescing
    /*! @excsafety{Strong} */
-   void AppendSharedBlock(const SeqBlock::SampleBlockPtr &pBlock);
+   void AppendSharedBlock(const SeqBlock::SampleBlockPtr &pBlock,
+      sampleFormat effectiveFormat = narrowestSampleFormat);
    /*! @excsafety{Strong} */
    void Delete(sampleCount start, sampleCount len);
 

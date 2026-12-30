@@ -135,6 +135,7 @@ AudioIO *AudioIO::Get()
 struct AudioIoCallback::TransportState {
    TransportState(std::weak_ptr<AudacityProject> wOwningProject,
       const ConstPlayableSequences &playbackSequences,
+      const std::vector<TransportSequences::Checkpoint> &checkpoints,
       unsigned numPlaybackChannels, double sampleRate)
    {
       if (auto pOwningProject = wOwningProject.lock();
@@ -154,6 +155,9 @@ struct AudioIoCallback::TransportState {
             }
             mpRealtimeInitialization
                ->AddGroup(*pGroup, numPlaybackChannels, sampleRate);
+            if (i < checkpoints.size() && checkpoints[i].Matches(sampleRate))
+               RealtimeEffectManager::Get(*pOwningProject).FreezeForPlayback(
+                  pGroup, checkpoints[i].frozen);
          }
       }
    }
@@ -1037,7 +1041,7 @@ int AudioIO::StartStream(const TransportSequences &sequences,
    }
 
    mpTransportState = std::make_unique<TransportState>(mOwningProject,
-      mPlaybackSequences, mNumPlaybackChannels, mRate);
+      mPlaybackSequences, sequences.checkpoints, mNumPlaybackChannels, mRate);
 
 #ifdef EXPERIMENTAL_AUTOMATED_INPUT_LEVEL_ADJUSTMENT
    AILASetStartTime();
@@ -1361,7 +1365,10 @@ bool AudioIO::AllocateBuffers(
                   endTime = t1;
 
                Mixer::Inputs mixSequences;
-               mixSequences.push_back(Mixer::Input{ pSequence });
+               const bool cached = i < sequences.checkpoints.size() &&
+                  sequences.checkpoints[i].Matches(mRate);
+               mixSequences.push_back(Mixer::Input{
+                  cached ? sequences.checkpoints[i].source : pSequence });
                mPlaybackMixers.emplace_back(std::make_unique<Mixer>(
                   std::move(mixSequences),
                   // Don't throw for read errors, just play silence:

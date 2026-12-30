@@ -181,6 +181,17 @@ void OnPlayOnceOrStop(const CommandContext &context)
    TransportUtilities::DoStartPlaying(context.project);
 }
 
+void OnPlayCheckpoints(const CommandContext &context)
+{
+   auto &project = context.project;
+   if (!MakeReadyToPlay(project))
+      return;
+   auto options = ProjectAudioIO::GetDefaultOptions(project);
+   options.loopEnabled = false;
+   ProjectAudioManager::Get(project).PlayPlayRegion(
+      ViewInfo::Get(project).selectedRegion, options, PlayMode::checkpointPlay);
+}
+
 void OnPlayStopSelect(const CommandContext &context)
 {
    ProjectAudioManager::Get( context.project ).DoPlayStopSelect();
@@ -802,6 +813,8 @@ BaseItemSharedPtr TransportMenu()
                OnPlayStopSelect, CanStopAudioStreamFlag(), wxT("X") ),
             Command( wxT("OncePlayStop"), XXO("Play &Once/Stop"), OnPlayOnceOrStop,
                CanStopAudioStreamFlag(), wxT("Shift+Space") ),
+            Command( wxT("PlayCheckpoints"), XXO("Play Once with Cached Previews"),
+               OnPlayCheckpoints, AudioIONotBusyFlag() | WaveTracksExistFlag() ),
             Command( wxT("Pause"), XXO("&Pause"), OnPause,
                CanStopAudioStreamFlag(), wxT("P") )
          ),

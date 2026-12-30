@@ -78,6 +78,17 @@ struct AUDIO_IO_API TransportSequences final {
    // When present, one flag per physical input. Capture destinations are
    // consumed in input order for true entries only.
    std::vector<bool> captureInputMask;
+
+   struct Checkpoint {
+      std::shared_ptr<const PlayableSequence> source;
+      std::vector<std::shared_ptr<const RealtimeEffectState>> frozen;
+      bool Matches(double rate) const {
+         return source && source->GetRate() == rate && !frozen.empty();
+      }
+   };
+   // Optional one-shot sources, indexed like playbackSequences. The original
+   // sequences continue to own live controls, metering and the effect list.
+   std::vector<Checkpoint> checkpoints;
 };
 
 /** brief The function which is called from PortAudio's callback thread

@@ -26,6 +26,9 @@
 #include "toolbars/OperationsToolBar.h"
 #include "BasicUI.h"
 #include "ProjectFileIO.h"
+#include "TrackWaveformPreview.h"
+#include "SampleBlock.h"
+#include <set>
 #include "ProjectTimeSignature.h"
 #include "AudacityException.h"
 #include "../import/ImportRaw.h"
@@ -259,6 +262,58 @@ void OnClose(const CommandContext &context )
    auto &window = ProjectWindow::Get( project );
    ProjectFileManager::Get( project ).SetMenuClose(true);
    window.Close();
+}
+
+void OnProjectStorage(const CommandContext &context)
+{
+   auto &project = context.project;
+   if (auto *toolbar = OperationsToolBar::Get(project); toolbar && toolbar->IsRunning()) {
+      AudacityMessageBox(XO("Wait for the current operation to finish."), XO("Project Storage"));
+      return;
+   }
+   BlockIDs tracks, preview, history;
+   std::set<wxString> paths;
+   int64_t linked{};
+   InspectBlocks(TrackList::Get(project), [&](const SampleBlock &block) {
+      const auto external = block.GetExternalAudioSource();
+      if (!external.path.empty() && paths.insert(external.path).second)
+         linked += external.bytes;
+   }, &tracks);
+   const auto ram = TrackWaveformPreview::InspectStorage(project,
+      [&](long long id) { preview.insert(id); });
+   UndoManager::Get(project).VisitStates([&](const UndoStackElem &entry) {
+      if (auto list = TrackList::FindUndoTracks(entry))
+         InspectBlocks(*list, [](const SampleBlock &) {}, &history);
+   }, true);
+   const auto info = ProjectFileIO::Get(project).MeasureStorage(tracks, preview, history);
+   if (!info) {
+      AudacityMessageBox(XO("Could not read project storage statistics."), XO("Project Storage"));
+      return;
+   }
+   const auto size = [](int64_t n) {
+      if (n >= 1073741824)
+         return wxString::Format("%.2f GiB", n / 1073741824.0);
+      if (n >= 1048576)
+         return wxString::Format("%.2f MiB", n / 1048576.0);
+      return wxString::Format("%.1f KiB", n / 1024.0);
+   };
+   const auto metadata = info->database - info->freePages - info->source - info->preview -
+      info->history - info->other - info->summaries;
+   const auto line = [&](const TranslatableString &label, int64_t value) {
+      return label.Translation() + wxT("    ") + size(value) + wxT("\n");
+   };
+   const auto message = line(XO("Project database"), info->database) + wxT("\n") +
+      line(XO("Embedded track audio"), info->source) +
+      line(XO("Preview and mix audio (including saved previews)"), info->preview) +
+      line(XO("Additional undo and redo audio"), info->history) +
+      line(XO("Other retained audio"), info->other) +
+      line(XO("Sample block summaries"), info->summaries) +
+      line(XO("Project data and database overhead"), metadata) +
+      line(XO("Free pages available for reuse"), info->freePages) + wxT("\n") +
+      line(XO("Linked files on disk (whole files)"), linked) +
+      line(XO("Preview waveform buffers in memory"), ram) + wxT("\n") +
+      XO("Shared blocks count once. Database size excludes the separate journal.").Translation();
+   AudacityMessageBox(Verbatim(message), XO("Project Storage"));
 }
 
 void OnCompact(const CommandContext &context)
@@ -822,6 +877,8 @@ BaseItemSharedPtr FileMenu()
             Command( wxT("SaveCopy"), XXO("&Backup Project..."), OnSaveCopy,
                AudioIONotBusyFlag() )
          ),
+         Command( wxT("ProjectStorage"), XXO("Project Storage..."), OnProjectStorage,
+            AudioIONotBusyFlag() ),
          Command( wxT("Compact"), XXO("Co&mpact Project..."), OnCompact,
             AudioIONotBusyFlag() )
       ),

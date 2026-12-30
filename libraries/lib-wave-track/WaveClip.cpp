@@ -93,6 +93,7 @@ WaveClip::WaveClip(
    {
       mAudioIdentity = orig.mAudioIdentity;
       mSourceIdentity = orig.mSourceIdentity;
+      mImportMeasurement = orig.mImportMeasurement;
    }
 
    mName = orig.mName;
@@ -455,6 +456,21 @@ wxString WaveClip::GetClipGainLabel() const
    return GetClipGain() == 1.0 ? wxString{} : XO("%+.2fdB").Format(db).Translation();
 }
 
+const WaveClip::ImportMeasurement *WaveClip::GetImportMeasurement() const
+{
+   const auto &m = mImportMeasurement;
+   if (m.left <= 0 || m.right < 0 || m.frames <= 0 || m.rate != GetRate() ||
+       GetTrimLeft() || GetTrimRight() || GetStretchRatio() != 1.0 ||
+       GetVisibleSampleCount().as_long_long() != m.frames ||
+       !std::isfinite(m.peak) || !std::isfinite(m.power) || m.peak <= 0 || m.power < 0)
+      return nullptr;
+   const auto &blocks = GetSequence(0)->GetBlockArray();
+   if (blocks.empty())
+      return nullptr;
+   const auto id = blocks.front().sb->GetBlockID();
+   return id == m.left || (m.right && id == m.right) ? &m : nullptr;
+}
+
 void WaveClip::MarkChanged() // NOFAIL-GUARANTEE
 {
    NotifyAudioChange(false);
@@ -464,8 +480,10 @@ void WaveClip::NotifyAudioChange(bool gainOnly)
 {
    // Independent edits of the same undo snapshot must never collide.
    mAudioIdentity = NextAudioIdentity();
-   if (!gainOnly)
+   if (!gainOnly) {
       mSourceIdentity = mAudioIdentity;
+      mImportMeasurement = {};
+   }
    ++mAudioRevision;
    Caches::ForEach( std::mem_fn( &WaveClipListener::MarkChanged ) );
 }
@@ -625,6 +643,18 @@ bool WaveClip::HandleXMLTag(const std::string_view& tag, const AttributesList &a
                return false;
             SetSequenceStartTime(dblValue);
          }
+         else if (attr == "importLeft")
+            value.TryGet(mImportMeasurement.left);
+         else if (attr == "importRight")
+            value.TryGet(mImportMeasurement.right);
+         else if (attr == "importRate")
+            value.TryGet(mImportMeasurement.rate);
+         else if (attr == "importFrames")
+            value.TryGet(mImportMeasurement.frames);
+         else if (attr == "importPeak")
+            value.TryGet(mImportMeasurement.peak);
+         else if (attr == "importPower")
+            value.TryGet(mImportMeasurement.power);
          else if (attr == "clipGain")
          {
             if (!value.TryGet(dblValue) || !std::isfinite(dblValue) || dblValue <= 0.0)
@@ -755,6 +785,14 @@ void WaveClip::WriteXML(XMLWriter &xmlFile) const
 
    xmlFile.StartTag(wxT("waveclip"));
    xmlFile.WriteAttr(wxT("offset"), mSequenceOffset, 8);
+   if (const auto *m = GetImportMeasurement()) {
+      xmlFile.WriteAttr("importLeft", m->left);
+      xmlFile.WriteAttr("importRight", m->right);
+      xmlFile.WriteAttr("importRate", m->rate);
+      xmlFile.WriteAttr("importFrames", m->frames);
+      xmlFile.WriteAttr("importPeak", m->peak, 17);
+      xmlFile.WriteAttr("importPower", m->power, 17);
+   }
    xmlFile.WriteAttr(wxT("trimLeft"), mTrimLeft, 8);
    if (GetClipGain() != 1.0)
       xmlFile.WriteAttr(wxT("clipGain"), GetClipGain(), 17);

@@ -37,6 +37,7 @@
 #include "ProjectFileIO.h"
 #include "SampleBlock.h"
 #include "Sequence.h"
+#include "LinkedWav.h"
 
 #include <wx/base64.h>
 #include <wx/log.h>
@@ -53,17 +54,34 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <set>
 
 namespace {
 constexpr size_t levelRatio = 16;
+
+LinkedMeter MakeImportMeter(double rate, size_t channels)
+{
+   return [meter = std::make_shared<EBUR128>(rate, channels), channels](
+      const float *data, size_t frames) {
+      if (!data)
+         return meter->IntegrativeLoudness();
+      for (size_t i = 0; i < frames; ++i) {
+         for (size_t c = 0; c < channels; ++c)
+            meter->ProcessSampleFromChannel(*data++, c);
+         meter->NextSample();
+      }
+      return 0.0;
+   };
+}
+const auto installImportMeter = (SetLinkedMeterFactory(MakeImportMeter), true);
 
 struct TrackStages
 {
    std::vector<TrackWaveformPreview> outputs;
    std::vector<size_t> rows;
    std::vector<TrackListHolder> audio;
-   wxString inputWithoutEnvelopes;
-   std::vector<wxString> envelopes;
+   wxString firstPassSignature;
+   std::map<std::pair<size_t, size_t>, wxString> spanInputs;
    size_t requestedResolution{};
    size_t selected{}; // Zero displays the ordinary waveform.
 };
@@ -82,6 +100,7 @@ struct PreviewCache : ClientData::Base, XMLTagHandler
    bool readValid{};
    // Keep the saved document alive independently of mutable rail entries.
    // An irreversible CloseLock on load would leak superseded blocks.
+   bool savedManifest{};
    std::vector<SampleBlockPtr> savedBlocks;
    std::vector<SampleBlockPtr> *writingBlocks{};
    void ProtectSaved() noexcept
@@ -391,6 +410,9 @@ TrackWaveformPreview InvertedPreview(const TrackWaveformPreview &input, size_t r
 
 constexpr auto cacheTag = "oldassity-preview-cache";
 constexpr size_t savedBuckets = 8192;
+// Without backing audio, zoom cannot fetch finer detail after reopening.
+// Share an extra 4 MiB (before base64) per track across those rows.
+constexpr size_t maxSavedBuckets = 65536;
 using PackedPeak = std::array<double, 4>;
 
 template<typename T>
@@ -416,6 +438,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
       restored.clear();
       restoredMix.clear();
       readingMixClip = nullptr;
+      savedManifest = true;
       readValid = Attribute<int>(attrs, "version") == 1 &&
          Attribute<int>(attrs, "byteorder") == wxBYTE_ORDER;
       return true;
@@ -426,6 +449,8 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
       readingTrack = Attribute<unsigned long long>(attrs, "index");
       restored[readingTrack] = {};
       restoredMix.erase(readingTrack);
+      restored[readingTrack].selected =
+         Attribute<unsigned long long>(attrs, "selected", std::numeric_limits<size_t>::max());
       restored[readingTrack].requestedResolution =
          Attribute<unsigned long long>(attrs, "requested");
       return true;
@@ -488,7 +513,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
             return reject(wxT("sample block missing or longer than clip"));
          readingMixSamples -= block->GetSampleCount();
          savedBlocks.push_back(block);
-         readingMixClip->AppendSharedBlock(block);
+         readingMixClip->GetSequence(0)->AppendSharedBlock(block, floatSample);
          return true;
       }
       catch (const AudacityException &) {
@@ -535,7 +560,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
    if (tag == "previewpeaks") {
       const auto text = TextAttribute(attrs, "data");
       const auto expected = (output.frames - 1) / output.resolution + 1;
-      if (expected > savedBuckets || text.length() > 2 * savedBuckets * sizeof(PackedPeak))
+      if (expected > maxSavedBuckets || text.length() > 2 * maxSavedBuckets * sizeof(PackedPeak))
          return false;
       const auto bytes = wxBase64Decode(text);
       if (bytes.GetDataLen() != expected * sizeof(PackedPeak))
@@ -579,7 +604,7 @@ bool PreviewCache::HandleXMLTag(const std::string_view &tag, const AttributesLis
          // The previously saved manifest can still refer to this block
          // until a new project document is committed or Compact prunes it.
          savedBlocks.push_back(block);
-         clip.AppendSharedBlock(block);
+         clip.GetSequence(0)->AppendSharedBlock(block, floatSample);
          return true;
       }
       catch (const AudacityException &) {
@@ -613,6 +638,8 @@ void PreviewCache::HandleXMLEndTag(const std::string_view &tag)
                   readingTrack + 1, readingMixSamples);
             entry.signature.clear();
          }
+         if (readingMixClip)
+            readingMixClip->UpdateEnvelopeTrackLen();
          readingMixClip = nullptr;
       }
       else if (remainingMixClips || entry.signature.empty()) {
@@ -644,11 +671,13 @@ void PreviewCache::HandleXMLEndTag(const std::string_view &tag)
           }))
       output.signature.clear();
    if (audio) {
-      const auto *leader = *audio->Any<const WaveTrack>().begin();
-      for (const auto channel : leader->Channels())
-         if (channel->GetTrack().GetClips().front()->GetVisibleSampleCount().as_long_long()
-               != static_cast<long long>(output.frames))
+      auto *leader = *audio->Any<WaveTrack>().begin();
+      for (const auto channel : leader->Channels()) {
+         auto &clip = *channel->GetTrack().GetClips().front();
+         clip.UpdateEnvelopeTrackLen();
+         if (clip.GetVisibleSampleCount().as_long_long() != static_cast<long long>(output.frames))
             output.signature.clear();
+      }
       if (!output.signature.empty())
          (*audio->Any<WaveTrack>().begin())->Flush();
    }
@@ -736,7 +765,7 @@ void RestorePreviews(PreviewCache &cache)
       stages.outputs.resize(valid);
       stages.rows.resize(valid);
       stages.audio.resize(valid);
-      stages.selected = valid;
+      stages.selected = std::min(stages.selected, valid);
       wxLogMessage("Preview restore: %s restored %zu valid stages", track->GetName(), valid);
       cache.entries.try_emplace(track->GetId(), std::move(stages));
    }
@@ -786,6 +815,7 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
          const auto *stages = found == cache->entries.end() ? nullptr : &found->second;
          writer.StartTag("previewtrack");
          writer.WriteAttr("index", index - 1);
+         writer.WriteAttr("selected", stages ? stages->selected : size_t{});
          writer.WriteAttr("requested", stages ? stages->requestedResolution : size_t{});
          if (!persistent.empty()) {
             const auto &entry = mix->second;
@@ -820,6 +850,13 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
             wxLogMessage("Preview cache: saved mix checkpoint for %s (%zu clips, %zu stages)",
                track->GetName(), clips, entry.stages);
          }
+         size_t unbackedChannels{};
+         if (stages)
+            for (const auto &out : stages->outputs)
+               if (!out.detail)
+                  unbackedChannels += out.channels.size();
+         const size_t summaryBuckets = std::min(maxSavedBuckets, savedBuckets +
+            (4 * 1024 * 1024 / sizeof(PackedPeak)) / std::max<size_t>(1, unbackedChannels));
          for (size_t stage = 0; stages && stage < stages->outputs.size(); ++stage) {
             const auto &output = stages->outputs[stage];
             if (output.sourceInverted || output.IsStale(*track))
@@ -829,7 +866,8 @@ static ProjectFileIORegistry::ObjectWriterEntry previewWriter{
                break;
             const auto audio = stage < stages->audio.size() ? stages->audio[stage] : nullptr;
             const auto &fine = output.channels.front().front();
-            const auto stride = std::max<size_t>(1, (fine.size() + savedBuckets - 1) / savedBuckets);
+            const auto budget = output.detail ? savedBuckets : summaryBuckets;
+            const auto stride = std::max<size_t>(1, (fine.size() + budget - 1) / budget);
             writer.StartTag("previewstage");
             writer.WriteAttr("row", output.row);
             writer.WriteAttr("resolution", output.resolution * stride);
@@ -956,6 +994,7 @@ void TrackWaveformPreview::SelectStage(WaveTrack &track, size_t stage)
    const auto [cache, project] = GetCache(track);
    if (!cache)
       return;
+   RestorePreviews(*cache);
    if (cache->beforeClipNormalization == track.GetId())
       cache->beforeClipNormalization.reset();
    const auto entry = cache->entries.find(track.GetId());
@@ -1016,17 +1055,59 @@ bool TrackWaveformPreview::HasAudioCache(AudacityProject &project)
          if (output.sourceInverted || output.IsStale(*track) ||
              Signature(*track, output.row, true).empty())
             break;
-         if (i < stages.audio.size() && stages.audio[i])
-            return true;
+         if (!output.channels.empty())
+            return true; // Waveform-only manifests contain no block references.
       }
    }
    return false;
 }
 
+size_t TrackWaveformPreview::InspectStorage(AudacityProject &project,
+   const std::function<void(long long)> &addBlock)
+{
+   const auto *cache = project.Find<PreviewCache>(cacheKey);
+   if (!cache)
+      return 0;
+   size_t bytes{};
+   const auto add = [&](const TrackListHolder &audio) {
+      if (audio)
+         InspectBlocks(*audio, [&](const SampleBlock &b) { addBlock(b.GetBlockID()); });
+   };
+   std::set<const Detail *> seen;
+   const auto inspect = [&](const auto &entries) {
+      for (const auto &item : entries) {
+         for (const auto &audio : item.second.audio)
+            add(audio);
+         for (const auto &output : item.second.outputs) {
+            for (const auto &levels : output.channels)
+               for (const auto &level : levels)
+                  bytes += level.capacity() * sizeof(Peak);
+            if (output.detail && seen.insert(output.detail.get()).second)
+               for (const auto &channel : output.detail->cache)
+                  if (channel) {
+                     for (const auto &page : channel->summaries)
+                        bytes += page.data.capacity() * sizeof(float);
+                     for (const auto &page : channel->samples)
+                        bytes += page.data.capacity() * sizeof(float);
+                  }
+         }
+      }
+   };
+   inspect(cache->entries);
+   inspect(cache->restored);
+   for (const auto &item : cache->mixCheckpoints)
+      add(item.second.audio);
+   for (const auto &item : cache->restoredMix)
+      add(item.second.audio);
+   for (const auto &block : cache->savedBlocks)
+      addBlock(block->GetBlockID());
+   return bytes;
+}
+
 bool TrackWaveformPreview::HasSavedAudio(AudacityProject &project)
 {
    const auto *cache = project.Find<PreviewCache>(cacheKey);
-   return cache && !cache->savedBlocks.empty();
+   return cache && (cache->savedManifest || !cache->savedBlocks.empty());
 }
 
 namespace {
@@ -1039,13 +1120,14 @@ bool WriteWithPreviews(PreviewCache &cache, bool keep, Save save)
       ~Reset() { cache.writingBlocks = nullptr; }
    } reset{cache};
    cache.writingBlocks = keep ? &pending : nullptr;
-   if (!save() || (keep && pending.empty())) {
+   if (!save() || (keep && cache.writingBlocks)) {
       // The project document can be written before autosave deletion
       // fails. Protect both sets until the next successful save.
       cache.savedBlocks.insert(cache.savedBlocks.end(), pending.begin(), pending.end());
       return false;
    }
    // Only release the previous generation after its replacement succeeded.
+   cache.savedManifest = keep;
    cache.savedBlocks.swap(pending);
    wxLogMessage("Preview cache: saved %zu block references", cache.savedBlocks.size());
    return true;
@@ -1308,19 +1390,100 @@ std::vector<PreviewSpan> PreviewSpans(const WaveTrack &track, const Mixer::Stage
    return spans;
 }
 
-void AppendPreviewSilence(WaveTrack &rendered, SampleBlockFactory &factory, size_t count)
-{
-   rendered.Flush();
-   for (const auto channel : rendered.Channels()) {
-      auto &clip = *channel->GetTrack().GetClips().front();
-      const auto maxBlock = clip.GetSequence(0)->GetMaxBlockSize();
-      for (auto remaining = count; remaining > 0;) {
-         const auto length = std::min(remaining, maxBlock);
-         clip.AppendSharedBlock(factory.CreateSilent(length, floatSample));
-         remaining -= length;
+// Coalesce mixer chunks into ordinary sample blocks. At most one completed
+// block per channel is kept for comparison with the next stage in this pass.
+struct PreviewWriter {
+   WaveClip *dest{};
+   const BlockArray *source{}, *replayed{};
+   size_t replayStart{}, replayEnd{};
+   PreviewWriter *parent{};
+   size_t capacity{}, written{}, lastStart{};
+   std::vector<float> pending, last;
+   std::vector<SampleBlockPtr> parts;
+   bool nonzero{};
+   size_t firstData{}, lastData{};
+
+   void Flush(SampleBlockFactory &factory, Sequence::PreviewScope &views, size_t &bytes)
+   {
+      const auto n = pending.size();
+      if (!n)
+         return;
+      parts.clear();
+      // A mixer chunk may straddle a block boundary. Its tail
+      // (or just one side of a stereo pair) can still be silence.
+      if (!nonzero || std::all_of(pending.begin(), pending.end(),
+            [](float x) { return x == 0.0f && !std::signbit(x); }))
+         parts.push_back(factory.CreateSilent(n, floatSample));
+      else if (parent && parent->lastStart == written && parent->last.size() == n &&
+               !std::memcmp(parent->last.data(), pending.data(), n * sizeof(float)))
+         parts = parent->parts;
+      // A whole aligned block inside an unchanged independent span
+      // already came from this exact checkpoint. Do not write it again.
+      if (parts.empty() && replayed && written >= replayStart && written + n <= replayEnd) {
+         const auto it = std::lower_bound(replayed->begin(), replayed->end(), written,
+            [](const SeqBlock &b, size_t pos) { return b.start.as_size_t() < pos; });
+         if (it != replayed->end() && it->start.as_size_t() == written &&
+             it->sb->GetSampleCount() == n)
+            parts.push_back(it->sb);
+      }
+      if (parts.empty() && source) {
+         const auto it = std::lower_bound(source->begin(), source->end(), written,
+            [](const SeqBlock &b, size_t pos) { return b.start.as_size_t() < pos; });
+         if (it != source->end() && it->start.as_size_t() == written &&
+             it->sb->GetSampleCount() == n)
+            parts = views.Reuse(it->sb, pending.data(), n, factory, bytes);
+      }
+      if (parts.empty()) {
+         // Keep long leading/trailing gaps virtual even in a partial
+         // block. Fold small fragments into the data to bound metadata.
+         const auto left = firstData >= 4096 ? firstData : 0;
+         const auto right = n - lastData >= 4096 ? lastData : n;
+         if (left)
+            parts.push_back(factory.CreateSilent(left, floatSample));
+         parts.push_back(factory.Create(reinterpret_cast<constSamplePtr>(pending.data() + left),
+            right - left, floatSample));
+         bytes += (right - left) * sizeof(float);
+         if (right != n)
+            parts.push_back(factory.CreateSilent(n - right, floatSample));
+      }
+      for (const auto &part : parts)
+         dest->GetSequence(0)->AppendSharedBlock(part, floatSample);
+      lastStart = written;
+      written += n;
+      last.swap(pending);
+      pending.clear();
+      nonzero = false;
+   }
+
+   void Append(const float *p, size_t count, SampleBlockFactory &factory,
+      Sequence::PreviewScope &views, size_t &bytes)
+   {
+      while (count) {
+         if (!p && pending.empty() && count >= capacity) {
+            dest->GetSequence(0)->AppendSharedBlock(factory.CreateSilent(capacity, floatSample), floatSample);
+            written += capacity;
+            count -= capacity;
+            continue;
+         }
+         if (pending.capacity() < capacity)
+            pending.reserve(capacity);
+         const auto n = std::min(capacity - pending.size(), count);
+         if (p) {
+            if (!nonzero)
+               firstData = pending.size();
+            pending.insert(pending.end(), p, p + n);
+            lastData = pending.size();
+            nonzero = true;
+            p += n;
+         }
+         else
+            pending.insert(pending.end(), n, 0.0f);
+         count -= n;
+         if (pending.size() == capacity)
+            Flush(factory, views, bytes);
       }
    }
-}
+};
 
 void IncludePreviewSilence(TrackWaveformPreview &output, size_t count)
 {
@@ -1616,14 +1779,36 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          PreviewPeakGain::ReadNormalization(effects[index].settings).has_value());
    };
 
-   // Detached float tracks use ordinary project sample blocks. The project
-   // document never references them, so Compact can discard them like undo audio.
+   using Retention = RealtimeEffectList::Retention;
+   const auto retention = previewChain.PreviewRetention();
+   size_t lastPhysical = limit - 1;
+   while (lastPhysical && virtualStage(lastPhysical))
+      --lastPhysical;
+   const auto keepAudio = [&](size_t index) {
+      return retention == Retention::All ||
+         (retention == Retention::Last && index == lastPhysical);
+   };
+   const auto trim = [&](TrackStages &entry) {
+      for (size_t i = 0; i < entry.audio.size(); ++i)
+         if (!keepAudio(i))
+            entry.audio[i].reset();
+      // Other owners (e.g. an ongoing audition) can keep discarded
+      // audio alive. Keep fine detail only for retained checkpoints.
+      for (auto &out : entry.outputs)
+         if (out.detail) {
+            const auto owner = out.detail->audio.lock();
+            if (!owner || std::find(entry.audio.begin(), entry.audio.end(), owner) == entry.audio.end())
+               out.detail.reset();
+         }
+   };
+   // A missing physical checkpoint does not invalidate the waveform. Rewind
+   // only when a later edit needs audio that wasn't retained.
    size_t firstStage{}, sourceStage{}; // sourceStage is one past the cached stage.
    if (const auto *previous = FindStages(track);
        previous && previous->requestedResolution == resolution) {
       while (firstStage < stages.rows.size() && firstStage < previous->outputs.size()) {
          const auto &output = previous->outputs[firstStage];
-         if (output.row != stages.rows[firstStage] ||
+         if (output.sourceInverted || output.row != stages.rows[firstStage] ||
              toSample(output.start) != toSample(result.start) || output.IsStale(track))
             break;
          // Older rail previews could be signed with a gain calculated
@@ -1639,22 +1824,45 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
             }
          }
          if (!virtualStage(firstStage)) {
-            if (firstStage >= previous->audio.size() || !previous->audio[firstStage])
+            if (firstStage < previous->audio.size() && previous->audio[firstStage]) {
+               stages.audio[firstStage] = previous->audio[firstStage];
+               sourceStage = firstStage + 1;
+            }
+            else if (keepAudio(firstStage))
                break;
-            stages.audio[firstStage] = previous->audio[firstStage];
-            sourceStage = firstStage + 1;
          }
          ++firstStage;
       }
+      if (firstStage < limit) {
+         auto reusable = sourceStage;
+         while (reusable < firstStage && virtualStage(reusable))
+            ++reusable;
+         firstStage = reusable;
+      }
       // A full cache hit only selects the rail. Avoid duplicating potentially
       // hundreds of MiB of waveform levels just to throw them away.
-      if (firstStage < limit)
+      if (firstStage && firstStage < limit) {
          std::copy_n(previous->outputs.begin(), firstStage, stages.outputs.begin());
+         // Keep the input map only if the full first pass is still valid.
+         // A rebuilt prefix must never inherit an old clip identity map.
+         size_t physical{};
+         while (physical < limit && !virtualStage(physical))
+            ++physical;
+         if (firstStage >= physical) {
+            stages.firstPassSignature = previous->firstPassSignature;
+            stages.spanInputs = previous->spanInputs;
+         }
+      }
    }
    stats.reused = firstStage;
    stats.built = limit - firstStage;
    wxLogMessage("Preview: %s reusing %zu of %zu stages", track.GetName(), firstStage, limit);
    if (firstStage == limit) {
+      auto &entry = cache->entries.at(track.GetId());
+      entry.rows.resize(limit);
+      entry.outputs.resize(limit);
+      entry.audio.resize(limit);
+      trim(entry);
       SelectStage(track, limit);
       return true;
    }
@@ -1706,52 +1914,68 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
    const bool skipGaps = spans.size() > 1;
    std::vector<bool> reuseSpan(spans.size());
    std::vector<TrackListHolder> reusableAudio;
-   // Each sparse span already starts a fresh mixer. Reuse complete spans
-   // only when input geometry, source audio and effect settings still match.
-   bool hasVirtualStage = false;
-   for (size_t index = 0; index < limit; ++index)
-      hasVirtualStage |= virtualStage(index);
-   if (skipGaps && firstStage == 0 && totalPasses == 1 && !hasVirtualStage) {
-      stages.inputWithoutEnvelopes = Signature(track, throughRow, false, false, false);
+   // Reuse only restart boundaries already chosen by PreviewSpans. Never
+   // cut a continuous song into arbitrary pieces. An edit can also move,
+   // add or remove a clip, so match both ends plus all contributing inputs.
+   if (skipGaps && firstStage == 0) {
+      size_t physical{};
+      while (physical < limit && !virtualStage(physical))
+         ++physical;
+      stages.firstPassSignature = Signature(track, stages.rows[physical - 1], false, true);
       const auto *previous = FindStages(track);
-      const bool compatible = previous && previous->rows == stages.rows &&
-         previous->requestedResolution == resolution &&
-         !previous->outputs.empty() &&
+      const bool compatible = previous && previous->audio.size() >= physical &&
+         previous->outputs.size() >= physical && previous->rows.size() >= physical &&
+         std::equal(stages.rows.begin(), stages.rows.begin() + physical, previous->rows.begin()) &&
+         previous->firstPassSignature == stages.firstPassSignature &&
+         previous->outputs.front().channels.size() == result.channels.size() &&
          toSample(previous->outputs.front().start) == toSample(result.start) &&
-         previous->inputWithoutEnvelopes == stages.inputWithoutEnvelopes &&
-         previous->audio.size() == limit &&
-         std::all_of(previous->audio.begin(), previous->audio.end(),
+         std::all_of(previous->audio.begin(), previous->audio.begin() + physical,
             [](const auto &audio) { return static_cast<bool>(audio); });
-      std::vector<bool> affected(spans.size());
-      const auto origin = std::llround(result.start * result.rate);
+
+      const auto origin = toSample(result.start);
+      size_t c{};
       for (const auto channel : source->Channels()) {
          for (const auto &clip : channel->GetTrack().GetClips()) {
-            XMLStringWriter writer;
-            clip->GetEnvelope()->WriteXML(writer);
-            const auto index = stages.envelopes.size();
-            stages.envelopes.emplace_back(writer);
-            if (!compatible || index >= previous->envelopes.size() ||
-                stages.envelopes.back() == previous->envelopes[index])
+            const auto start = toSample(clip->GetPlayStartTime()) - origin;
+            const auto end = toSample(clip->GetPlayEndTime()) - origin;
+            const auto pos = std::upper_bound(spans.begin(), spans.end(), start,
+               [](long long first, const PreviewSpan &span) {
+                  return first < static_cast<long long>(span.end);
+               });
+            if (pos == spans.end() || end <= static_cast<long long>(pos->start))
                continue;
-            const auto start = std::llround(clip->GetPlayStartTime() * result.rate) - origin;
-            const auto end = std::llround(clip->GetPlayEndTime() * result.rate) - origin;
-            for (size_t span = 0; span < spans.size(); ++span)
-               if (start < static_cast<long long>(spans[span].end) &&
-                   end > static_cast<long long>(spans[span].start))
-                  affected[span] = true;
+            XMLStringWriter writer;
+            writer.StartTag("input");
+            writer.WriteAttr("channel", c);
+            writer.WriteAttr("identity", clip->GetAudioIdentity());
+            writer.WriteAttr("rate", clip->GetRate());
+            writer.WriteAttr("offset", clip->GetSequenceStartTime(), 17);
+            writer.WriteAttr("left", clip->GetTrimLeft(), 17);
+            writer.WriteAttr("right", clip->GetTrimRight(), 17);
+            writer.WriteAttr("stretch", clip->GetStretchRatio(), 17);
+            writer.WriteAttr("gain", clip->GetClipGain(), 17);
+            clip->GetEnvelope()->WriteXML(writer);
+            writer.EndTag("input");
+            for (auto it = pos; it != spans.end() && static_cast<long long>(it->start) < end; ++it)
+               stages.spanInputs[{it->start, it->end}] += static_cast<const wxString &>(writer);
          }
+         ++c;
       }
-      if (compatible && previous->envelopes.size() == stages.envelopes.size() &&
-          std::any_of(affected.begin(), affected.end(), [](bool value) { return value; })) {
+      if (compatible) {
          size_t reused{};
-         for (size_t span = 0; span < spans.size(); ++span) {
-            reuseSpan[span] = !affected[span] && spans[span].start < spans[span].end;
-            if (reuseSpan[span])
+         for (size_t i = 0; i < spans.size(); ++i) {
+            const auto key = std::make_pair(spans[i].start, spans[i].end);
+            const auto old = previous->spanInputs.find(key);
+            const auto now = stages.spanInputs.find(key);
+            if (old != previous->spanInputs.end() && now != stages.spanInputs.end() &&
+                old->second == now->second && key.second <= previous->outputs.front().frames) {
+               reuseSpan[i] = true;
                ++reused;
+            }
          }
          if (reused) {
             reusableAudio = previous->audio;
-            wxLogMessage("Preview: %s reusing %zu unchanged spans after envelope edit",
+            wxLogMessage("Preview: %s reusing %zu independent spans on first pass",
                track.GetName(), reused);
          }
       }
@@ -1783,6 +2007,9 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          std::vector<std::unique_ptr<EBUR128>> meters;
          for (auto index = begin; index < boundary; ++index) {
             meters.push_back(std::make_unique<EBUR128>(result.rate, result.channels.size()));
+            // Only a subsequent pass needs a temporary normalization input.
+            if (!keepAudio(index) && !(index + 1 == boundary && boundary < lastPhysical))
+               continue;
             auto audio = WaveTrackFactory::Get(*project).Create(
                result.channels.size(), floatSample, result.rate);
             auto *leader = *audio->Any<WaveTrack>().begin();
@@ -1793,9 +2020,35 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          const auto *input = sourceStage
             ? *stages.audio[sourceStage - 1]->Any<const WaveTrack>().begin()
             : source;
+         Sequence::PreviewScope views;
+         const auto width = result.channels.size();
+         std::vector<PreviewWriter> writers((boundary - begin) * width);
          std::vector<size_t> pendingSilence(boundary - begin);
          constexpr double meterSettleSeconds = 2.0;
          auto &factory = *WaveTrackFactory::Get(*project).GetSampleBlockFactory();
+         for (size_t i = begin; i < boundary; ++i) {
+            if (!stages.audio[i])
+               continue;
+            auto *dest = *stages.audio[i]->Any<WaveTrack>().begin();
+            for (size_t c = 0; c < width; ++c) {
+               const auto slot = (i - begin) * width + c;
+               auto &writer = writers[slot];
+               writer.dest = dest->GetChannel(c)->GetTrack().GetClips().front().get();
+               writer.parent = i > begin ? &writers[slot - width] : nullptr;
+               writer.capacity = writer.dest->GetSequence(0)->GetMaxBlockSize();
+               const auto &clips = input->GetChannel(c)->GetTrack().GetClips();
+               if (clips.size() == 1 && clips.front()->GetRate() == result.rate &&
+                   clips.front()->GetStretchRatio() == 1.0 &&
+                   toSample(clips.front()->GetSequenceStartTime()) == toSample(result.start) &&
+                   clips.front()->GetSequence(0)->GetSampleFormats().Stored() == floatSample)
+                  writer.source = &clips.front()->GetSequence(0)->GetBlockArray();
+            }
+         }
+         const auto write = [&](size_t i, size_t c, const float *data, size_t count) {
+            auto &writer = writers[(i - begin) * width + c];
+            if (writer.dest)
+               writer.Append(data, count, factory, views, bytes[i]);
+         };
          const auto limitWorkers = static_cast<size_t>(OperationsToolBar::OfflineWorkerLimit());
          const auto helpers = std::min(limitWorkers - 1, boundary - begin);
          std::vector<std::unique_ptr<PreviewAnalysis>> workers;
@@ -1815,7 +2068,6 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          const auto observe = [&](size_t stage, const auto &samplesForChannel, size_t count) {
             if (stage < begin)
                return;
-            auto *rendered = *stages.audio[stage]->Any<WaveTrack>().begin();
             auto &pending = pendingSilence[stage - begin];
             bool silent = true;
             for (size_t channel = 0; channel < result.channels.size() && silent; ++channel) {
@@ -1823,19 +2075,9 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
                silent = std::all_of(samples, samples + count, [](float sample) { return sample == 0; });
             }
             const auto fastMeter = silent && pending >= meterSettleSeconds * result.rate;
-            if (silent)
-               pending += count;
-            else {
-               if (pending) {
-                  AppendPreviewSilence(*rendered, factory, pending);
-                  pending = 0;
-               }
-               // Exclude compact silence blocks, summaries and SQLite overhead.
-               bytes[stage] += count * result.channels.size() * sizeof(float);
-               for (size_t channel = 0; channel < result.channels.size(); ++channel)
-                  rendered->GetChannel(channel)->Append(
-                     reinterpret_cast<constSamplePtr>(samplesForChannel(channel)), floatSample, count);
-            }
+            pending = silent ? pending + count : 0;
+            for (size_t c = 0; c < width; ++c)
+               write(stage, c, silent ? nullptr : samplesForChannel(c), count);
             if (!fastMeter)
                for (size_t c = 0; c < pointers.size(); ++c)
                   pointers[c] = samplesForChannel(c);
@@ -1878,6 +2120,8 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
             if (gap) {
                for (auto index = begin; index < boundary; ++index) {
                   pendingSilence[index - begin] += gap;
+                  for (size_t c = 0; c < width; ++c)
+                     write(index, c, nullptr, gap);
                   measure(index, nullptr, gap);
                }
                frames += gap;
@@ -1886,7 +2130,17 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
                return (std::llround(result.start * result.rate) + static_cast<double>(frame)) /
                   result.rate;
             };
-            if (reuseSpan[spanIndex]) {
+            if (begin == 0 && reuseSpan[spanIndex]) {
+               for (size_t i = begin; i < boundary; ++i) {
+                  const auto *audio = *reusableAudio[i]->Any<const WaveTrack>().begin();
+                  for (size_t c = 0; c < width; ++c) {
+                     auto &writer = writers[i * width + c];
+                     writer.replayed = &audio->GetChannel(c)->GetTrack().GetClips().front()
+                        ->GetSequence(0)->GetBlockArray();
+                     writer.replayStart = span.start;
+                     writer.replayEnd = span.end;
+                  }
+               }
                constexpr size_t block = 8192;
                std::vector<std::vector<float>> samples(result.channels.size(),
                   std::vector<float>(block));
@@ -1939,19 +2193,26 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
             auto &output = stages.outputs[index];
             if (output.frames != frames)
                return fail("stage length mismatch");
-            auto *rendered = *stages.audio[index]->Any<WaveTrack>().begin();
-            if (pendingSilence[index - begin])
-               AppendPreviewSilence(*rendered, factory, pendingSilence[index - begin]);
-            rendered->Flush();
+            if (stages.audio[index]) {
+               for (size_t c = 0; c < width; ++c) {
+                  auto &writer = writers[(index - begin) * width + c];
+                  writer.Flush(factory, views, bytes[index]);
+                  writer.dest->UpdateEnvelopeTrackLen();
+                  if (writer.written != frames)
+                     return fail("checkpoint length mismatch");
+               }
+               output.detail = std::make_shared<Detail>(stages.audio[index]);
+            }
             stats.pcmBytes += bytes[index];
             wxLogMessage("Preview: %s stage %zu/%zu %s: %.3f s DSP, %.2f MiB new PCM",
                track.GetName(), index + 1, limit, names[index], dsp[index], bytes[index] / 1048576.0);
-            output.detail = std::make_shared<Detail>(stages.audio[index]);
             output.row = stages.rows[index];
             // Match Loudness Normalization's default dual-mono convention.
             output.loudness = meters[index - begin]->IntegrativeLoudness() *
                (output.channels.size() == 1 ? 2.0 : 1.0);
          }
+         if (sourceStage && !keepAudio(sourceStage - 1))
+            stages.audio[sourceStage - 1].reset();
          sourceStage = boundary;
       }
       const auto virtualStart = std::chrono::steady_clock::now();
@@ -2036,6 +2297,7 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
       else
          ++entry;
    }
+   trim(stages);
    stages.selected = stages.outputs.size();
    cache->entries.insert_or_assign(track.GetId(), std::move(stages));
    TrackPanel::Get(*project).RefreshTrack(&track);
@@ -2295,6 +2557,40 @@ void TrackWaveformPreview::RememberMixCheckpoint(WaveTrack &track, const wxStrin
    wxLogMessage("Mix and Render: cached %zu stages for %s", processedStages, track.GetName());
 }
 
+// Audition only. Use a physical checkpoint and keep the original track as
+// the control/meter group. Never truncate tails after a short source ends.
+std::shared_ptr<TrackList> TrackWaveformPreview::PlaybackSource(const WaveTrack &track,
+   double end, std::vector<std::shared_ptr<const RealtimeEffectState>> &frozen)
+{
+   frozen.clear();
+   const auto *stages = FindStages(track);
+   if (!stages)
+      return {};
+   const auto &chain = RealtimeEffectList::Get(track);
+   const auto target = chain.PreviewTarget();
+   const auto rows = AvailableRows(track);
+   const auto rate = track.GetRate();
+   const auto frame = [rate](double t) { return std::llround(t * rate); };
+   for (size_t i = stages->audio.size(); i-- > 0;) {
+      const auto &holder = stages->audio[i];
+      const auto &out = stages->outputs[i];
+      if (!holder || out.row >= chain.GetStatesCount() || (target >= 0 && out.row >= static_cast<size_t>(target)) ||
+          !std::binary_search(rows.begin(), rows.end(), out.row) ||
+          out.rate != rate || frame(out.start) > frame(track.GetStartTime()) ||
+          frame(out.end) < frame(end) || out.IsStale(track))
+         continue;
+      const auto *audio = *holder->Any<const WaveTrack>().begin();
+      if (!audio || audio->GetRate() != rate || audio->NChannels() != track.NChannels() ||
+          frame(audio->GetStartTime()) != frame(out.start) ||
+          frame(audio->GetEndTime()) != frame(out.end))
+         continue;
+      for (size_t row = 0; row <= out.row; ++row)
+         frozen.push_back(chain.GetStateAt(row));
+      return holder;
+   }
+   return {};
+}
+
 std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
    const WaveTrack &track, double mixStart, size_t &processedStages)
 {
@@ -2333,36 +2629,27 @@ std::shared_ptr<TrackList> TrackWaveformPreview::MakeRenderSource(
          return {};
       return index;
    };
-   auto count = rows.size();
-   auto index = findStage(rows.back());
-   if (!index) {
-      // Find the last available physical checkpoint even when the edit
-      // added a new effect after a previously complete Preview.
-      for (; count > 0; --count) {
-         index = findStage(rows[count - 1]);
-         if (index && stages->audio[*index])
-            break;
-      }
+   // Prefer the deepest backed stage. Summary-only rows have no PCM.
+   size_t count = rows.size();
+   std::optional<size_t> index;
+   for (; count > 0; --count) {
+      index = findStage(rows[count - 1]);
+      if (index && stages->audio[*index])
+         break;
    }
    if (!count || !index)
       return miss(wxT("no usable cached stage for this effect chain and render start"));
 
    double gain = 1.0;
-   if (!stages->audio[*index]) {
-      // A normalization stop can be a virtual copy of its parent's audio.
-      if (rows.size() < 2 || rows[rows.size() - 2] + 1 != rows.back())
-         return {};
-      const auto state = chain.GetStateAt(rows.back());
-      const auto &settings = state->GetSettings();
-      if (!PreviewPeakGain::ReadNormalization(settings))
-         return {};
-      const auto gainDb = PreviewPeakGain::Read(settings);
-      if (!gainDb)
-         return {};
-      gain = static_cast<float>(std::pow(10.0, *gainDb / 20.0));
-      index = findStage(rows[rows.size() - 2]);
-      if (!index || !stages->audio[*index])
-         return miss(wxT("missing audio for normalization input"));
+   if (count + 1 == rows.size() && rows[count - 1] + 1 == rows.back() &&
+       findStage(rows.back())) {
+      const auto &settings = chain.GetStateAt(rows.back())->GetSettings();
+      if (PreviewPeakGain::ReadNormalization(settings)) {
+         if (const auto db = PreviewPeakGain::Read(settings)) {
+            gain = static_cast<float>(std::pow(10.0, *db / 20.0));
+            ++count;
+         }
+      }
    }
 
    const auto *audio = *stages->audio[*index]->Any<const WaveTrack>().begin();
@@ -2444,8 +2731,8 @@ void TrackWaveformPreview::RemovedStage(WaveTrack &track, size_t row,
          }
          ++i;
       }
-      if (!stages.rows.empty() && stages.rows.back() >= row)
-         rebase(stages.inputWithoutEnvelopes, stages.rows.back() + 1, false, false);
+      stages.firstPassSignature.clear();
+      stages.spanInputs.clear();
       if (stages.rows.empty())
          cache->entries.erase(entry);
       TrackPanel::Get(*project).RefreshTrack(&track);
