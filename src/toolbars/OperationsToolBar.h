@@ -23,6 +23,7 @@ public:
    ~OperationsToolBar() override;
 
    static Identifier ID();
+   static long OfflineWorkerLimit();
    static OperationsToolBar *Get(AudacityProject &project);
 
    void StartMixRender(bool replaceSources = false, bool nullTest = false,

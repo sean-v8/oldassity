@@ -912,12 +912,8 @@ void OperationsToolBar::StartMixRender(bool replaceSources, bool nullTest, bool 
    UpdateDisplay();
 }
 
-void OperationsToolBar::StartNextRender()
+long OperationsToolBar::OfflineWorkerLimit()
 {
-   mRender = std::move(mRenderQueue.front());
-   mRenderQueue.pop_front();
-   auto &render = *mRender;
-   const auto prepStart = Clock::now();
    wxString workerPreference;
    long workerCount = 1;
    if (wxGetEnv(wxT("OLDASSITY_OFFLINE_WORKERS"), &workerPreference)) {
@@ -925,6 +921,16 @@ void OperationsToolBar::StartNextRender()
       if (workerPreference.ToLong(&requested) && requested >= 1 && requested <= 32)
          workerCount = requested;
    }
+   return workerCount;
+}
+
+void OperationsToolBar::StartNextRender()
+{
+   mRender = std::move(mRenderQueue.front());
+   mRenderQueue.pop_front();
+   auto &render = *mRender;
+   const auto prepStart = Clock::now();
+   const auto workerCount = OfflineWorkerLimit();
    const auto *warp = render.timeTrack
       ? static_cast<const TimeTrack &>(**render.timeTrack->begin()).GetEnvelope()
       : nullptr;

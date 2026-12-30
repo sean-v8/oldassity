@@ -46,6 +46,10 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <condition_variable>
+#include <exception>
+#include <mutex>
+#include <thread>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -1332,6 +1336,135 @@ void IncludePreviewSilence(TrackWaveformPreview &output, size_t count)
    output.frames += count;
 }
 
+// Each stage belongs to one lane for the whole pass. Only private waveform
+// summaries and meters move off the owner thread. Mixer buffers are borrowed
+// until the observer returns, so queued jobs must own their samples.
+void MeasurePreview(TrackWaveformPreview &output, EBUR128 &meter,
+   const float *const *samples, size_t count)
+{
+   if (!samples) {
+      IncludePreviewSilence(output, count);
+      meter.SkipSettledSilence(count);
+      return;
+   }
+   const auto channels = output.channels.size();
+   for (size_t start = 0; start < count; ) {
+      const auto offset = (output.frames + start) % output.resolution;
+      const auto end = start + std::min(count - start, output.resolution - offset);
+      for (size_t c = 0; c < channels; ++c) {
+         auto &buckets = output.channels[c].front();
+         if (!offset)
+            buckets.emplace_back();
+         auto &peak = buckets.back();
+         if (!peak.samples)
+            peak.minimum = peak.maximum = samples[c][start];
+         for (auto i = start; i < end; ++i) {
+            const auto x = samples[c][i];
+            peak.minimum = std::min(peak.minimum, x);
+            peak.maximum = std::max(peak.maximum, x);
+            peak.sumSquares += double(x) * x;
+         }
+         peak.samples += end - start;
+         output.fullPeak = std::max({output.fullPeak, std::abs(peak.minimum),
+            std::abs(peak.maximum)});
+      }
+      start = end;
+   }
+   for (size_t i = 0; i < count; ++i) {
+      for (size_t c = 0; c < channels; ++c)
+         meter.ProcessSampleFromChannel(samples[c][i], c);
+      meter.NextSample();
+   }
+   output.frames += count;
+}
+
+class PreviewAnalysis final {
+   struct Block {
+      TrackWaveformPreview *output{};
+      EBUR128 *meter{};
+      size_t count{};
+      std::vector<float> data;
+      std::vector<const float *> channels;
+   };
+   std::array<Block, 4> blocks;
+   std::mutex mutex;
+   std::condition_variable ready;
+   size_t front{}, used{};
+   bool stopping{};
+   std::exception_ptr error;
+   std::thread thread;
+
+   void Run()
+   {
+      std::unique_lock lock{mutex};
+      for (;;) {
+         ready.wait(lock, [&] { return stopping || used; });
+         if (stopping)
+            return;
+         auto &block = blocks[front];
+         lock.unlock();
+         try {
+            MeasurePreview(*block.output, *block.meter,
+               block.channels.empty() ? nullptr : block.channels.data(), block.count);
+         }
+         catch (...) {
+            lock.lock();
+            error = std::current_exception();
+            ready.notify_all();
+            return;
+         }
+         lock.lock();
+         front = (front + 1) % blocks.size();
+         --used;
+         ready.notify_one();
+      }
+   }
+
+public:
+   PreviewAnalysis() : thread{[this] { Run(); }} {}
+   ~PreviewAnalysis()
+   {
+      {
+         std::lock_guard lock{mutex};
+         stopping = true;
+      }
+      ready.notify_one();
+      thread.join();
+   }
+
+   void Submit(TrackWaveformPreview &output, EBUR128 &meter,
+      const float *const *samples, size_t count)
+   {
+      std::unique_lock lock{mutex};
+      ready.wait(lock, [&] { return error || used < blocks.size(); });
+      if (error)
+         std::rethrow_exception(error);
+      auto &block = blocks[(front + used) % blocks.size()];
+      block.output = &output;
+      block.meter = &meter;
+      block.count = count;
+      block.channels.clear();
+      if (samples) {
+         block.data.resize(output.channels.size() * count);
+         for (size_t c = 0; c < output.channels.size(); ++c) {
+            auto *dest = block.data.data() + c * count;
+            std::copy_n(samples[c], count, dest);
+            block.channels.push_back(dest);
+         }
+      }
+      ++used;
+      ready.notify_one();
+   }
+
+   void Finish()
+   {
+      std::unique_lock lock{mutex};
+      ready.wait(lock, [&] { return error || !used; });
+      if (error)
+         std::rethrow_exception(error);
+   }
+};
+
 }
 
 bool TrackWaveformPreview::Generate(WaveTrack &track, size_t resolution,
@@ -1494,7 +1627,7 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          if (firstStage) {
             const auto &settings = effects[firstStage].settings;
             if (const auto target = PreviewPeakGain::ReadNormalization(settings)) {
-               const auto &parent = stages.outputs[firstStage - 1];
+               const auto &parent = previous->outputs[firstStage - 1];
                const auto gain = PreviewPeakGain::RequiredGain(
                   *target, parent.AbsolutePeak(), parent.loudness);
                if (gain && PreviewPeakGain::NeedsRefresh(*PreviewPeakGain::Read(settings), *gain))
@@ -1507,12 +1640,21 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
             stages.audio[firstStage] = previous->audio[firstStage];
             sourceStage = firstStage + 1;
          }
-         stages.outputs[firstStage++] = output;
+         ++firstStage;
       }
+      // A full cache hit only selects the rail. Avoid duplicating potentially
+      // hundreds of MiB of waveform levels just to throw them away.
+      if (firstStage < limit)
+         std::copy_n(previous->outputs.begin(), firstStage, stages.outputs.begin());
    }
    stats.reused = firstStage;
    stats.built = limit - firstStage;
    wxLogMessage("Preview: %s reusing %zu of %zu stages", track.GetName(), firstStage, limit);
+   if (firstStage == limit) {
+      SelectStage(track, limit);
+      return true;
+   }
+
    std::vector<double> dsp(limit);
    std::vector<size_t> bytes(limit);
    std::vector<wxString> names;
@@ -1521,11 +1663,6 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
       const auto *effect = state ? state->GetEffect() : nullptr;
       names.push_back(effect ? effect->GetName().Translation() : wxString{"Unknown"});
    }
-   if (firstStage == limit) {
-      SelectStage(track, limit);
-      return true;
-   }
-
    if (toSample(result.start) < toSample(track.GetStartTime()))
       wxLogMessage("Preview: %s aligned to project audio start %.3f s", track.GetName(), result.start);
 
@@ -1537,7 +1674,7 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
    auto *toolbar = OperationsToolBar::Get(*project);
    auto progress = toolbar ? toolbar->StartEffectProgress(XO("Generating Preview"),
       track.GetName().empty() ? XO("Audio track") : Verbatim(track.GetName()),
-      BasicUI::ProgressShowCancel, true) : nullptr;
+      BasicUI::ProgressShowCancel, true, false, true) : nullptr;
    if (!progress) {
       BasicUI::ShowMessageBox(XO("The Operations toolbar is busy. Try again when the current operation finishes."));
       return fail("operations toolbar busy");
@@ -1655,6 +1792,22 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
          std::vector<size_t> pendingSilence(boundary - begin);
          constexpr double meterSettleSeconds = 2.0;
          auto &factory = *WaveTrackFactory::Get(*project).GetSampleBlockFactory();
+         const auto limitWorkers = static_cast<size_t>(OperationsToolBar::OfflineWorkerLimit());
+         const auto helpers = std::min(limitWorkers - 1, boundary - begin);
+         std::vector<std::unique_ptr<PreviewAnalysis>> workers;
+         for (size_t i = 0; i < helpers; ++i)
+            workers.emplace_back(std::make_unique<PreviewAnalysis>());
+         wxLogMessage("Preview: %s processing on owner thread with %zu analysis workers (limit %zu)",
+            track.GetName(), helpers, limitWorkers);
+         const auto measure = [&](size_t index, const float *const *data, size_t n) {
+            auto &out = stages.outputs[index];
+            auto &meter = *meters[index - begin];
+            if (workers.empty())
+               MeasurePreview(out, meter, data, n);
+            else
+               workers[(index - begin) % workers.size()]->Submit(out, meter, data, n);
+         };
+         std::vector<const float *> pointers(result.channels.size());
          const auto observe = [&](size_t stage, const auto &samplesForChannel, size_t count) {
             if (stage < begin)
                return;
@@ -1679,26 +1832,10 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
                   rendered->GetChannel(channel)->Append(
                      reinterpret_cast<constSamplePtr>(samplesForChannel(channel)), floatSample, count);
             }
-            auto &output = stages.outputs[stage];
-            auto &meter = *meters[stage - begin];
-            if (fastMeter) {
-               IncludePreviewSilence(output, count);
-               meter.SkipSettledSilence(count);
-               return;
-            }
-            for (size_t frame = 0; frame < count; ++frame) {
-               for (size_t channel = 0; channel < output.channels.size(); ++channel) {
-                  auto &buckets = output.channels[channel].front();
-                  if ((output.frames + frame) % output.resolution == 0)
-                     buckets.emplace_back();
-                  const auto value = samplesForChannel(channel)[frame];
-                  Include(buckets.back(), {value, value, double(value) * value, 1});
-                  output.fullPeak = std::max(output.fullPeak, std::abs(value));
-                  meter.ProcessSampleFromChannel(value, channel);
-               }
-               meter.NextSample();
-            }
-            output.frames += count;
+            if (!fastMeter)
+               for (size_t c = 0; c < pointers.size(); ++c)
+                  pointers[c] = samplesForChannel(c);
+            measure(stage, fastMeter ? nullptr : pointers.data(), count);
          };
          size_t frames{}, worked{};
          const auto advance = [&](size_t count) {
@@ -1737,8 +1874,7 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
             if (gap) {
                for (auto index = begin; index < boundary; ++index) {
                   pendingSilence[index - begin] += gap;
-                  IncludePreviewSilence(stages.outputs[index], gap);
-                  meters[index - begin]->SkipSettledSilence(gap);
+                  measure(index, nullptr, gap);
                }
                frames += gap;
             }
@@ -1789,6 +1925,9 @@ bool TrackWaveformPreview::GenerateMeasured(WaveTrack &track, size_t resolution,
             if (skipGaps && frames != span.end)
                return fail("span length mismatch");
          }
+         for (auto &worker : workers)
+            worker->Finish();
+         workers.clear();
          ++pass;
          if (!frames || frames + 1 < expected)
             return fail("incomplete render");
