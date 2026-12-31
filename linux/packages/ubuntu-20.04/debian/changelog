@@ -1,4 +1,4 @@
-audacity (TMPL_AUDACITY_VERSION) UNRELEASED; urgency=medium
+oldassity (TMPL_OLDASSITY_VERSION) UNRELEASED; urgency=medium
 
   * Initial release. (Closes: #XXXXXX)
 

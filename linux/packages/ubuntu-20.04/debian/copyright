@@ -1,7 +1,8 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: audacity
-Upstream-Contact: https://audacityteam.org/contact/
-Source: https://github.com/audacity/audacity
+Upstream-Name: Oldassity
+Upstream-Contact: https://github.com/sean-v8/oldassity/issues
+Source: https://github.com/sean-v8/oldassity
+Comment: Based on https://github.com/audacity/audacity at Audacity-3.4.2
 License: GPL-3
 Copyright: 1999-2022 The Audacity Team
 

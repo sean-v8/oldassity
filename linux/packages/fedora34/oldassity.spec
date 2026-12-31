@@ -3,17 +3,17 @@
 %global __provides_exclude ^(%{_privatelibs})$
 %global __requires_exclude ^(%{_privatelibs})$
 
-Name: audacity
+Name: oldassity
 
-Version: TMPL_AUDACITY_VERSION
+Version: TMPL_OLDASSITY_VERSION
 Release: 0%{?dist}
 Summary: Multitrack audio editor
-License: GPLv2
-URL:     https://www.audacityteam.org/
+License: GPLv3
+URL:     https://github.com/sean-v8/oldassity
 
-Source0: TMPL_AUDACITY_SOURCES
+Source0: TMPL_OLDASSITY_SOURCES
 
-%define tartopdir TMPL_AUDACITY_TAR_DIRNAME
+%define tartopdir TMPL_OLDASSITY_TAR_DIRNAME
 
 BuildRequires: cmake
 BuildRequires: gettext-devel
@@ -69,7 +69,7 @@ Requires:      portaudio%{?_isa} >= 19-16
 ExcludeArch: s390x
 
 %description
-Audacity is a cross-platform multitrack audio editor. It allows you to
+Oldassity is a cross-platform multitrack audio editor. It allows you to
 record sounds directly or to import files in various formats. It features
 a few simple effects, all of the editing features you should need, and
 unlimited undo. The GUI was built with wxWidgets and the audio I/O
@@ -83,11 +83,11 @@ supports PulseAudio, OSS and ALSA under Linux.
 
 %cmake \
     -D CMAKE_BUILD_TYPE=Release \
-    -D audacity_conan_enabled=Off \
-    -D audacity_use_pch=no \
-    -D audacity_use_portsmf=local \
-    -D audacity_use_sbsms=local \
-    -D audacity_has_vst3=Off \
+    -D oldassity_conan_enabled=Off \
+    -D oldassity_use_pch=no \
+    -D oldassity_use_portsmf=local \
+    -D oldassity_use_sbsms=local \
+    -D oldassity_has_vst3=Off \
 
 %cmake_build
 
@@ -98,13 +98,13 @@ supports PulseAudio, OSS and ALSA under Linux.
 
 rm -Rf $RPM_BUILD_ROOT%{_datadir}/%{name}/include
 
-# Remove a helper script, that runs audacity in GitHub CI builds
+# Remove a helper script, that runs oldassity in GitHub CI builds
 rm -f $RPM_BUILD_ROOT/usr/%{name}
 
 %{find_lang} %{name}
 
 desktop-file-install --dir $RPM_BUILD_ROOT%{_datadir}/applications \
-        $RPM_BUILD_ROOT%{_datadir}/applications/audacity.desktop
+        $RPM_BUILD_ROOT%{_datadir}/applications/oldassity.desktop
 
 mkdir %{buildroot}%{_datadir}/doc/%{name}/nyquist
 cp -pr lib-src/libnyquist/nyquist/license.txt %{buildroot}%{_datadir}/doc/%{name}/nyquist
@@ -113,6 +113,7 @@ rm %{buildroot}%{_datadir}/doc/%{name}/LICENSE.txt
 
 %files -f %{name}.lang
 %{_bindir}/%{name}
+%{_bindir}/sync-oldassity-preferences
 %{_libdir}/%{name}
 %dir %{_datadir}/%{name}
 %{_datadir}/%{name}/EffectsMenuDefaults.xml
@@ -121,7 +122,7 @@ rm %{buildroot}%{_datadir}/doc/%{name}/LICENSE.txt
 %exclude %{_datadir}/%{name}/help
 %{_mandir}/man*/*
 %{_datadir}/applications/*
-%{_datadir}/metainfo/%{name}.appdata.xml
+%{_datadir}/metainfo/%{name}.metainfo.xml
 %{_datadir}/pixmaps/*
 %{_datadir}/icons/hicolor/*/%{name}.png
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg

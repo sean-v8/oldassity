@@ -6,10 +6,10 @@ cp -v /work_dir/*.tar.gz ./
 
 ls -la .
 
-sources=$(ls audacity-sources-*)
-version=$(echo ${sources} | sed -e 's/audacity-sources-//g' -e 's/.tar.gz//g' -e 's/-/./g' -e 's/\.[0-9]\++/.r/g')
+sources=$(ls oldassity-sources-*)
+version=$(echo ${sources} | sed -e 's/oldassity-sources-//g' -e 's/.tar.gz//g' -e 's/-/./g' -e 's/\.[0-9]\++/.r/g')
 
-echo "Audacity version: ${version}"
+echo "Oldassity version: ${version}"
 
 buildLevel=2
 
@@ -19,10 +19,10 @@ elif [[ "${sources}" == *beta* ]]; then
     buildLevel=1
 fi
 
-echo "Audacity build level: ${buildLevel}"
+echo "Oldassity build level: ${buildLevel}"
 
-sed -i -e "s|TMPL_AUDACITY_VERSION|${version}|g" PKGBUILD
-sed -i -e "s|TMPL_AUDACITY_SOURCES|${sources}|g" PKGBUILD
+sed -i -e "s|TMPL_OLDASSITY_VERSION|${version}|g" PKGBUILD
+sed -i -e "s|TMPL_OLDASSITY_SOURCES|${sources}|g" PKGBUILD
 
 cat PKGBUILD
 

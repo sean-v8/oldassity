@@ -1,9 +1,9 @@
-pkgname=audacity
-pkgver=TMPL_AUDACITY_VERSION
+pkgname=oldassity
+pkgver=TMPL_OLDASSITY_VERSION
 pkgrel=1
-pkgdesc="Audacity is an easy-to-use, multi-track audio editor and recorder"
+pkgdesc="Oldassity multitrack audio editor and recorder"
 groups=(audio)
-url="https://audacityteam.org"
+url="https://github.com/sean-v8/oldassity"
 license=(GPL)
 
 arch=(x86_64)
@@ -51,11 +51,8 @@ makedepends=(
 
 optdepends=('ffmpeg: additional import/export capabilities')
 
-provides=(audacity audacity-test)
-conflicts=(audacity audacity-test)
-
 source=(
-  "TMPL_AUDACITY_SOURCES"
+  "TMPL_OLDASSITY_SOURCES"
 )
 
 md5sums=(
@@ -66,14 +63,14 @@ build() {
     cmake_args=(
         -D CMAKE_BUILD_TYPE=Release
         -D CMAKE_INSTALL_PREFIX=/usr
-        -D audacity_conan_enabled=Off
-        -D audacity_use_pch=no
-        -D audacity_use_sbsms=local # sbsms is only available in AUR
-        -D audacity_has_vst3=no
-        #-D audacity_use_vst3sdk=system
+        -D oldassity_conan_enabled=Off
+        -D oldassity_use_pch=no
+        -D oldassity_use_sbsms=local # sbsms is only available in AUR
+        -D oldassity_has_vst3=no
+        #-D oldassity_use_vst3sdk=system
     )
 
-    sourceDir=$(echo audacity-sources-*/)
+    sourceDir=$(echo oldassity-sources-*/)
 
     cmake -S "${sourceDir}" -B build "${cmake_args[@]}"
     cmake --build build -- -j`nproc`

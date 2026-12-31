@@ -1,6 +1,7 @@
 FROM ubuntu:focal
 
-LABEL maintainer="d.vedenko@audacityteam.org"
+# Original container recipe by d.vedenko@audacityteam.org
+LABEL org.opencontainers.image.source="https://github.com/sean-v8/oldassity"
 LABEL description="A build environment to check the builds for the package maintainers"
 LABEL version="3.0"
 

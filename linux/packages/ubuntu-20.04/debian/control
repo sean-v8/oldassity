@@ -1,4 +1,4 @@
-Source: audacity
+Source: oldassity
 Section: sound
 Priority: optional
 Maintainer:
@@ -49,12 +49,12 @@ Build-Depends: cmake,
                libegl1-mesa-dev,
                libmpg123-dev,
                libwavpack-dev
-Homepage: https://www.audacityteam.org/
+Homepage: https://github.com/sean-v8/oldassity
 Rules-Requires-Root: no
 
-Package: audacity
+Package: oldassity
 Architecture: amd64
 Depends: ${misc:Depends},
          ${shlibs:Depends}
-Description: Audacity is a multi-track audio editor for Linux/Unix, MacOS and
- Windows.
+Description: Oldassity multitrack audio editor
+ Record and mix live shows, then export aligned stems or a full mix.

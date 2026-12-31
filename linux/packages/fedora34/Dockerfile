@@ -1,6 +1,7 @@
 FROM fedora:34
 
-LABEL maintainer="d.vedenko@audacityteam.org"
+# Original container recipe by d.vedenko@audacityteam.org
+LABEL org.opencontainers.image.source="https://github.com/sean-v8/oldassity"
 LABEL description="A build environment to check the builds for Fedora package maintainers"
 LABEL version="3.0"
 
@@ -14,6 +15,6 @@ RUN useradd -m user
 USER user
 WORKDIR /home/user
 
-COPY ["audacity.spec", "/home/user/audacity.spec"]
+COPY ["oldassity.spec", "/home/user/oldassity.spec"]
 
 ENTRYPOINT ["bash", "-ex", "/entrypoint.sh"]
