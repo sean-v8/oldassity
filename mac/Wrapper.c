@@ -29,20 +29,20 @@ executable.
 #include <string.h>
 #include <unistd.h>
 
-static const char audacity[] = "Oldassity";
+static const char executableName[] = "Oldassity";
 extern char **environ;
 
 int main(int argc, char *argv[])
 {
    size_t len = strlen(argv[0]);
-   char *path = alloca(len + sizeof(audacity)); // not precise, but we don't need it to be
+   char *path = alloca(len + sizeof(executableName)); // not precise, but we don't need it to be
 
    strcpy(path, argv[0]);
 
    char *slash = strrchr(path, '/');
    if (slash)
    {
-      strcpy(++slash, audacity);
+      strcpy(++slash, executableName);
    }
    // change argv[0] so that `ps` will show the actually running binary
    argv[0] = path;

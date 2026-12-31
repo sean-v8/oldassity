@@ -9,7 +9,7 @@
 ******************************************************************//**
 
 \class OldassityApp
-\brief OldassityApp is the 'main' class for Audacity
+\brief OldassityApp is the main application class
 
 It handles initialization and termination by subclassing wxApp.
 
@@ -2015,7 +2015,7 @@ bool OldassityApp::InitTempDir()
       // Failed
       if( !TempDirectory::IsTempDirectoryNameOK( tempFromPrefs ) ) {
          AudacityMessageBox(XO(
-"Oldassity could not find a safe place to store temporary files.\nAudacity needs a place where automatic cleanup programs won't delete the temporary files.\nPlease enter an appropriate directory in the preferences dialog."));
+"Oldassity could not find a safe place to store temporary files.\nOldassity needs a place where automatic cleanup programs won't delete the temporary files.\nPlease enter an appropriate directory in the preferences dialog."));
       } else {
          AudacityMessageBox(XO(
 "Oldassity could not find a place to store temporary files.\nPlease enter an appropriate directory in the preferences dialog."));
@@ -2539,13 +2539,13 @@ std::unique_ptr<wxCmdLineParser> OldassityApp::ParseCommandLine()
       return nullptr;
    }
 
-   /*i18n-hint: This controls the number of bytes that Audacity will
+   /*i18n-hint: This controls the number of bytes that Oldassity will
     *           use when writing files to the disk */
    parser->AddOption(wxT("b"), wxT("blocksize"), _("set max disk block size in bytes"),
                      wxCMD_LINE_VAL_NUMBER);
 
    const auto journalOptionDescription =
-   /*i18n-hint: brief help message for Audacity's command-line options
+   /*i18n-hint: brief help message for Oldassity's command-line options
      A journal contains a sequence of user interface interactions to be repeated
      "log," "trail," "trace" have somewhat similar meanings */
       _("replay a journal file");
@@ -2556,24 +2556,24 @@ std::unique_ptr<wxCmdLineParser> OldassityApp::ParseCommandLine()
    parser->AddSwitch(wxT("h"), wxT("help"), _("this help message"),
                      wxCMD_LINE_OPTION_HELP);
 
-   /*i18n-hint: This runs a set of automatic tests on Audacity itself */
+   /*i18n-hint: This runs a set of automatic tests on Oldassity itself */
    parser->AddSwitch(wxT("t"), wxT("test"), _("run self diagnostics"));
 
-   /*i18n-hint: This displays the Audacity version */
+   /*i18n-hint: This displays the Oldassity version */
    parser->AddSwitch(wxT("v"), wxT("version"), _("display Oldassity version"));
 #ifdef __WXGTK__
    parser->AddSwitch({}, wxT("desktop-open"), _("open a desktop file selection"));
    parser->AddOption({}, wxT("recording-project"), _("create or open a recording project in a folder"));
 #endif
 
-   /*i18n-hint: This is a list of one or more files that Audacity
+   /*i18n-hint: This is a list of one or more files that Oldassity
     *           should open upon startup */
    parser->AddParam(_("audio or project file name"),
                     wxCMD_LINE_VAL_STRING,
                     wxCMD_LINE_PARAM_MULTIPLE | wxCMD_LINE_PARAM_OPTIONAL);
 
 #ifdef HAS_CUSTOM_URL_HANDLING
-   /* i18n-hint: This option is used to handle custom URLs in Audacity */
+   /* i18n-hint: This option is used to handle custom URLs in Oldassity */
    parser->AddOption(wxT("u"), wxT("url"), _("Handle 'audacity://' url"));
 #endif
 

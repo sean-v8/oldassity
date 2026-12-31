@@ -9,8 +9,8 @@
 ********************************************************************//**
 
 \class SplashDialog
-\brief The SplashDialog shows help information for Audacity when
-Audacity starts up.
+\brief The SplashDialog shows help information for Oldassity when
+Oldassity starts up.
 
 It was written for the benefit of NEW users who do not want to
 read the manual.  The text of the dialog is kept short to increase the

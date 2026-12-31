@@ -252,7 +252,7 @@ namespace
         auto dialog = new wxDialog(
             nullptr, 
             wxID_ANY, 
-            _("Problem Report for Audacity"),
+            _("Problem Report for Oldassity"),
             wxDefaultPosition, 
             wxDefaultSize, 
             wxDEFAULT_FRAME_STYLE & ~(wxRESIZE_BORDER | wxMAXIMIZE_BOX)//disable frame resize
@@ -408,7 +408,7 @@ bool CrashReportApp::OnInit()
         sLocale->AddCatalogLookupPathPrefix(wxT("./locale"));
         sLocale->AddCatalogLookupPathPrefix(wxString::Format(wxT("%s/share/locale"), wxT(INSTALL_PREFIX)));
 #endif
-        sLocale->AddCatalog("audacity");
+        sLocale->AddCatalog("oldassity");
         sLocale->AddCatalog("wxstd");
         
         google_breakpad::Minidump minidump(mMinidumpPath.ToStdString(), false);
