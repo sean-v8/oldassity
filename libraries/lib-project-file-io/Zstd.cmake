@@ -13,6 +13,8 @@ if(APPLE OR WIN32)
    set(ZSTD_BUILD_STATIC ON)
    add_subdirectory("${oldassity_zstd_src_SOURCE_DIR}/build/cmake"
                     "${oldassity_zstd_src_BINARY_DIR}" EXCLUDE_FROM_ALL)
+   # Drop the legacy link interface inherited from Oldassity before Zstd exports its targets.
+   set_property(TARGET libzstd_static PROPERTY LINK_INTERFACE_LIBRARIES)
    set_target_properties(libzstd_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
    target_link_libraries(oldassity_zstd INTERFACE libzstd_static)
    if(APPLE)
