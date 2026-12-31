@@ -1392,6 +1392,11 @@ if (${_OPT}has_vst3)
    list( APPEND OLDASSITY_LIBRARIES
       lib-vst3-interface
    )
+   if (wxIS_GTK)
+      # RunLoop.cpp calls Xlib directly even when the SDK omits it.
+      find_package(X11 REQUIRED)
+      list(APPEND OLDASSITY_LIBRARIES X11::X11)
+   endif()
 endif()
 
 if (USE_AUDIO_UNITS AND wxIS_MAC)
