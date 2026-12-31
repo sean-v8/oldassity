@@ -14,6 +14,7 @@
 #include "SnapUtils.h"
 
 #include "Project.h"
+#include "ProjectRate.h"
 #include "ProjectTimeSignature.h"
 
 #include "MockedAudio.h"
@@ -81,7 +82,9 @@ TEST_CASE("Snapping", "")
    MockedPrefs mockedPrefs;
    MockedAudio mockedAudio;
 
+   const double rate = GENERATE(44100.0, 48000.0);
    auto project = AudacityProject::Create();
+   ProjectRate::Get(*project).SetRate(rate);
          
    REQUIRE(!SnapFunctionsRegistry::Snap("foo", *project, 1.0, true).snapped);
    
@@ -130,12 +133,12 @@ TEST_CASE("Snapping", "")
 
    TimeCase(*project, "samples", 1.0, 1.0, true);
    TimeCase(*project, "samples", 1.0, 1.0, false);
-   TimeCase(*project, "samples", 1.0 / 44100, 1.0 / 44100, true);
-   TimeCase(*project, "samples", 1.0 / 44100, 1.0 / 44100, false);
-   TimeCase(*project, "samples", 1.1 / 44100, 1.0 / 44100, true);
-   TimeCase(*project, "samples", 1.1 / 44100, 1.0 / 44100, false);
-   TimeCase(*project, "samples", 1.6 / 44100, 2.0 / 44100, true);
-   TimeCase(*project, "samples", 1.6 / 44100, 1.0 / 44100, false);
+   TimeCase(*project, "samples", 1.0 / rate, 1.0 / rate, true);
+   TimeCase(*project, "samples", 1.0 / rate, 1.0 / rate, false);
+   TimeCase(*project, "samples", 1.1 / rate, 1.0 / rate, true);
+   TimeCase(*project, "samples", 1.1 / rate, 1.0 / rate, false);
+   TimeCase(*project, "samples", 1.6 / rate, 2.0 / rate, true);
+   TimeCase(*project, "samples", 1.6 / rate, 1.0 / rate, false);
 
    TimeStepCase(*project, "seconds", 1.0, 2.0, true, true);
    TimeStepCase(*project, "seconds", 1.0, 0.0, false, true);
@@ -143,8 +146,8 @@ TEST_CASE("Snapping", "")
    TimeStepCase(*project, "seconds", 0.4, 1.0, true, true);
    TimeStepCase(*project, "deciseconds", 1.0, 1.1, true, true);
    TimeStepCase(*project, "deciseconds", 1.0, 0.9, false, true);
-   TimeStepCase(*project, "samples", 1.0, 1.0 + 1.0 / 44100, true, true);
-   TimeStepCase(*project, "samples", 1.0, 1.0 - 1.0 / 44100, false, true);
+   TimeStepCase(*project, "samples", 1.0, 1.0 + 1.0 / rate, true, true);
+   TimeStepCase(*project, "samples", 1.0, 1.0 - 1.0 / rate, false, true);
 
    BeatsCase(*project, "bar", 1.0, 0.0, true, 3, 4);
    BeatsCase(*project, "bar", 1.0, 0.0, false, 3, 4);
