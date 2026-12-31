@@ -5,6 +5,8 @@ and SampleBlockFactory subclasses so that lib-wave-track is usable.
 All usage of Sqlite is encapsulated in this library.
 ]]
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/Zstd.cmake")
+
 addlib( sqlite             sqlite      SQLITE      YES   YES   "sqlite3 >= 3.31.1" )
 
 set( SOURCES
@@ -37,7 +39,7 @@ list( APPEND LIBRARIES
 list( APPEND LIBRARIES
    PRIVATE
       sqlite
-      zstd
+      oldassity_zstd
       lib-file-formats-interface
 )
 

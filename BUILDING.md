@@ -9,7 +9,7 @@ Install the system build dependencies:
 ```sh
 sudo apt install build-essential cmake git pkg-config \
     libgtk2.0-dev libasound2-dev libjack-jackd2-dev \
-    uuid-dev libmpg123-dev libportmidi-dev libx11-dev
+    uuid-dev libmpg123-dev libportmidi-dev libx11-dev libzstd-dev
 ```
 
 Additional dependencies are managed by Conan 2. With `uv` installed,
