@@ -28,7 +28,7 @@ lib-src/soundtouch/include/soundtouch_config.h
 lib-src/twolame/doc/html/Doxyfile
 lib-src/twolame/libtwolame/config.h
 locale/POTFILES
-src/audacity.desktop
+src/oldassity.desktop
 src/RevisionIdent.h
 src/configunix.h
 src/configwin.h
@@ -50,8 +50,8 @@ lib-src/lv2/srcdir.mk
 .lock-waf_linux2_build
 
 # Mac build outputs
-mac/Audacity.xcodeproj/project.xcworkspace/contents.xcworkspacedata
-mac/Audacity.xcodeproj/project.xcworkspace/xcshareddata/Audacity.xccheckout
+mac/Oldassity.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+mac/Oldassity.xcodeproj/project.xcworkspace/xcshareddata/Oldassity.xccheckout
 mac/Makefile
 mac/confdefs.h
 mac/config.status
@@ -114,8 +114,8 @@ dox/
 *.app
 
 # Executable without extension
-/audacity
-src/audacity
+/oldassity
+src/oldassity
 
 lib-src/libsoxr/examples/1a-lsr
 lib-src/libsoxr/examples/3-options-input-fn

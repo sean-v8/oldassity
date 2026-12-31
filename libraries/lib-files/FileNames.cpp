@@ -269,8 +269,8 @@ FilePath GetXDGTargetDir(DirTarget target)
    if (!wxGetEnv(dirEnvVar, &newDir) || newDir.empty())
       newDir = wxFileName::GetHomeDir() + dirDefault;
 
-#ifdef AUDACITY_NAME
-   newDir = newDir + wxT("/" AUDACITY_NAME);
+#ifdef OLDASSITY_NAME
+   newDir = newDir + wxT("/" OLDASSITY_NAME);
 #else
    newDir = newDir + wxT("/audacity");
 #endif

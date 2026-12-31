@@ -14,7 +14,7 @@
 				<string>aup</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>AudacityProject.icns</string>
+			<string>OldassityProject.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
 				<string>application/x-oldassity-project</string>
@@ -39,7 +39,7 @@
 				<string>wave</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>AudacityWAV.icns</string>
+			<string>OldassityWAV.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
 				<string>audio/wav</string>
@@ -65,7 +65,7 @@
 				<string>aifc</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>AudacityAIFF.icns</string>
+			<string>OldassityAIFF.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
 				<string>audio/aiff</string>
@@ -87,7 +87,7 @@
 				<string>au</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>AudacityAU.icns</string>
+			<string>OldassityAU.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
 				<string>audio/au</string>
@@ -109,7 +109,7 @@
 				<string>mp3</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>AudacityMP3.icns</string>
+			<string>OldassityMP3.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
 				<string>audio/mpeg</string>
@@ -141,7 +141,7 @@
 				<string>ogg</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>AudacityOGG.icns</string>
+			<string>OldassityOGG.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
 				<string>audio/ogg</string>
@@ -171,7 +171,7 @@
 				<string>flac</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>AudacityFLAC.icns</string>
+			<string>Oldassity.icns</string>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
 				<string>audio/flac</string>
@@ -211,7 +211,7 @@
 	<key>CFBundleGetInfoString</key>
 	<string>Oldassity version ${OLDASSITY_INFO_VERSION}</string>
 	<key>CFBundleIconFile</key>
-	<string>Audacity.icns</string>
+	<string>Oldassity.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.sean-v8.oldassity</string>
 	<key>CFBundleInfoDictionaryVersion</key>

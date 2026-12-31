@@ -1879,7 +1879,7 @@ bool OldassityApp::InitPart2()
 
 #ifdef HAS_CUSTOM_URL_HANDLING
    // Schemes are case insensitive as per RFC: https://www.rfc-editor.org/rfc/rfc3986#section-3.1
-   URLSchemesRegistry::Get().RegisterScheme(AUDACITY_NAME);
+   URLSchemesRegistry::Get().RegisterScheme(OLDASSITY_NAME);
 
    wxString url;
    if (parser->Found("u", &url))

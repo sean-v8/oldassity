@@ -26,7 +26,7 @@ elseif( CMAKE_SYSTEM_NAME MATCHES "Darwin")
 
    install( CODE "set( APP_IDENTIFIER \"io.github.sean-v8.oldassity\" )" )
    install( CODE "get_filename_component( APP_LOCATION \${CMAKE_INSTALL_PREFIX}/Oldassity.app ABSOLUTE )" )
-   install( CODE "set( APPLE_CODESIGN_ENTITLEMENTS ${CMAKE_SOURCE_DIR}/mac/Audacity.entitlements )")
+   install( CODE "set( APPLE_CODESIGN_ENTITLEMENTS ${CMAKE_SOURCE_DIR}/mac/Oldassity.entitlements )")
 
    install( SCRIPT "scripts/build/macOS/SignMacos.cmake" )
 

@@ -48,7 +48,7 @@ void FileNames::InitializePathList()
    const auto portablePrefix = wxPathOnly(wxPathOnly(programPath));
 
    // Make sure install prefix is set so wxStandardPath resolves paths properly
-   if (wxDirExists(portablePrefix + L"/share/" wxT(AUDACITY_NAME))) {
+   if (wxDirExists(portablePrefix + L"/share/" wxT(OLDASSITY_NAME))) {
       // use prefix relative to executable location to make Audacity portable
       standardPaths.SetInstallPrefix(portablePrefix);
    } else {
@@ -91,7 +91,7 @@ void FileNames::InitializePathList()
 
    FileNames::AddUniquePathToPathList(progPath, audacityPathList);
    // Add the path to modules:
-   FileNames::AddUniquePathToPathList(progPath + L"/lib/" wxT(AUDACITY_NAME), audacityPathList);
+   FileNames::AddUniquePathToPathList(progPath + L"/lib/" wxT(OLDASSITY_NAME), audacityPathList);
 
 #if !defined(__WXMSW__)
    // On Unix systems, the common directory structure is
@@ -101,7 +101,7 @@ void FileNames::InitializePathList()
 
    if (!progParentPath.IsEmpty())
    {
-      FileNames::AddUniquePathToPathList(progParentPath + L"/lib/" wxT(AUDACITY_NAME), audacityPathList);
+      FileNames::AddUniquePathToPathList(progParentPath + L"/lib/" wxT(OLDASSITY_NAME), audacityPathList);
       FileNames::AddUniquePathToPathList(progParentPath + L"/lib", audacityPathList);
    }
 
@@ -114,17 +114,17 @@ void FileNames::InitializePathList()
 
    FileNames::AddUniquePathToPathList(FileNames::DataDir(), audacityPathList);
 
-#ifdef AUDACITY_NAME
+#ifdef OLDASSITY_NAME
    FileNames::AddUniquePathToPathList(wxString::Format(wxT("%s/.%s-files"),
-      home, wxT(AUDACITY_NAME)),
+      home, wxT(OLDASSITY_NAME)),
       audacityPathList);
    FileNames::AddUniquePathToPathList(FileNames::ModulesDir(),
       audacityPathList);
-   FileNames::AddUniquePathToPathList(wxString::Format(installPrefix + L"/share/%s", wxT(AUDACITY_NAME)),
+   FileNames::AddUniquePathToPathList(wxString::Format(installPrefix + L"/share/%s", wxT(OLDASSITY_NAME)),
       audacityPathList);
-   FileNames::AddUniquePathToPathList(wxString::Format(installPrefix + L"/share/doc/%s", wxT(AUDACITY_NAME)),
+   FileNames::AddUniquePathToPathList(wxString::Format(installPrefix + L"/share/doc/%s", wxT(OLDASSITY_NAME)),
       audacityPathList);
-#else //AUDACITY_NAME
+#else //OLDASSITY_NAME
    FileNames::AddUniquePathToPathList(wxString::Format(wxT("%s/.audacity-files"),
       home),
       audacityPathList);
@@ -134,7 +134,7 @@ void FileNames::InitializePathList()
       audacityPathList);
    FileNames::AddUniquePathToPathList(installPrefix + L"/share/doc/audacity",
       audacityPathList);
-#endif //AUDACITY_NAME
+#endif //OLDASSITY_NAME
 
    FileNames::AddUniquePathToPathList(installPrefix + L"/share/locale",
       audacityPathList);

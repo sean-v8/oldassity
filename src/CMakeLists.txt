@@ -1119,7 +1119,7 @@ endif()
 if( CMAKE_SYSTEM_NAME MATCHES "Windows" )
    # Define the Windows specific resources
    list( APPEND WIN_RESOURCES
-      ../win/audacity.rc
+      ../win/oldassity.rc
    )
 
    set_target_properties(
@@ -1168,13 +1168,13 @@ elseif( CMAKE_SYSTEM_NAME MATCHES "Darwin" )
 
    # Define Mac specific resources
    list( APPEND MAC_RESOURCES
-      ../mac/Resources/Audacity.icns
-      ../mac/Resources/AudacityAIFF.icns
-      ../mac/Resources/AudacityAU.icns
-      ../mac/Resources/AudacityMP3.icns
-      ../mac/Resources/AudacityOGG.icns
-      ../mac/Resources/AudacityProject.icns
-      ../mac/Resources/AudacityWAV.icns
+      ../mac/Resources/Oldassity.icns
+      ../mac/Resources/OldassityAIFF.icns
+      ../mac/Resources/OldassityAU.icns
+      ../mac/Resources/OldassityMP3.icns
+      ../mac/Resources/OldassityOGG.icns
+      ../mac/Resources/OldassityProject.icns
+      ../mac/Resources/OldassityWAV.icns
    )
 
    set_target_properties(
@@ -1305,7 +1305,7 @@ else()
    endif()
 
    # Create the desktop file
-   configure_file( audacity.desktop.in ${_INTDIR}/audacity.desktop )
+   configure_file( oldassity.desktop.in ${_INTDIR}/oldassity.desktop )
 
    add_executable(findlib ../linux/findlib.c)
    target_link_libraries(findlib ${CMAKE_DL_LIBS})
@@ -1321,7 +1321,7 @@ if(SHOW_WHATS_NEW_SECTION)
    list(APPEND DEFINES PRIVATE HAS_WHATS_NEW )
 endif()
 
-set_target_property_all( ${TARGET} RUNTIME_OUTPUT_NAME ${AUDACITY_NAME} )
+set_target_property_all( ${TARGET} RUNTIME_OUTPUT_NAME ${OLDASSITY_NAME} )
 
 organize_source( "${TARGET_ROOT}/.." "include" "${HEADERS}" )
 organize_source( "${TARGET_ROOT}/../resources" "resources" "${RESOURCES}" )
@@ -1491,22 +1491,16 @@ else()
                   FILES_MATCHING PATTERN "*.so*" )
       endif()
 
-      install( FILES "${_INTDIR}/audacity.desktop"
-               DESTINATION "${_DATADIR}/applications"
-               RENAME oldassity.desktop )
+      install( FILES "${_INTDIR}/oldassity.desktop"
+               DESTINATION "${_DATADIR}/applications" )
       install( FILES "${topdir}/LICENSE.txt" "${topdir}/README.md"
-               DESTINATION "${_DATADIR}/doc/${AUDACITY_NAME}" )
+               DESTINATION "${_DATADIR}/doc/${OLDASSITY_NAME}" )
       if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
          install( PROGRAMS "${topdir}/scripts/sync-oldassity-preferences"
                   DESTINATION "${CMAKE_INSTALL_BINDIR}" )
       endif()
-      if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
-         install( FILES "${_SRCDIR}/oldassity.xml"
-                  DESTINATION "${_DATADIR}/mime/packages" )
-      else()
-         install( FILES "${_SRCDIR}/audacity.xml"
-                  DESTINATION "${_DATADIR}/mime/packages" )
-      endif()
+      install( FILES "${_SRCDIR}/oldassity.xml"
+               DESTINATION "${_DATADIR}/mime/packages" )
 
       if( ${_OPT}has_crashreports )
          if( ${_OPT}crashreport_backend STREQUAL "crashpad" )

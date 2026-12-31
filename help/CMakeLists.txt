@@ -60,14 +60,7 @@ if( NOT CMAKE_SYSTEM_NAME MATCHES "Darwin" )
    if( NOT "${CMAKE_GENERATOR}" MATCHES "Visual Studio*")
       install( DIRECTORY "${dst}" OPTIONAL
                DESTINATION "${_PKGDATA}help" )
-      if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
-         install( FILES "${_SRCDIR}/oldassity.1" DESTINATION "${_MANDIR}/man1" )
-         install( FILES "${_SRCDIR}/oldassity.metainfo.xml" DESTINATION "${_DATADIR}/metainfo" )
-      else()
-         install( FILES "${_SRCDIR}/audacity.1"
-                  DESTINATION "${_MANDIR}/man1" )
-         install( FILES "${_SRCDIR}/audacity.appdata.xml"
-                  DESTINATION "${_DATADIR}/metainfo" )
-      endif()
+      install( FILES "${_SRCDIR}/oldassity.1" DESTINATION "${_MANDIR}/man1" )
+      install( FILES "${_SRCDIR}/oldassity.metainfo.xml" DESTINATION "${_DATADIR}/metainfo" )
    endif()
 endif()

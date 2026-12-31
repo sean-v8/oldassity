@@ -1,11 +1,11 @@
 #ifdef EXPERIMENTAL_DA
 AudacityLogo ICON "darkaudacity.ico"
 #else
-AudacityLogo ICON "audacity.ico"
+AudacityLogo ICON "oldassity.ico"
 #endif
 
 #include <winuser.h>
-CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "Audacity.exe.manifest"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "Oldassity.exe.manifest"
 
 #include "wx/msw/wx.rc"
 /////////////////////////////////////////////////////////////////////////////

@@ -27,7 +27,7 @@ export UBUNTU_MENUPROXY=0
 
 function help()
 {
-    # Normal audacity help
+    # Normal Oldassity help
     "${APPDIR}/bin/oldassity" --help
     # Special options handled by this script
     cat >&2 <<EOF
@@ -59,7 +59,7 @@ case "$1" in
     exec bash "${APPDIR}/bin/check_dependencies"
     ;;
 * )
-    # Other arguments go to Audacity
+    # Other arguments go to Oldassity
     exec "${APPDIR}/bin/oldassity" "$@"
     ;;
 esac

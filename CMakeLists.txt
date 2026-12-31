@@ -583,9 +583,9 @@ endif()
 
 # Define Oldassity's name
 if( CMAKE_SYSTEM_NAME MATCHES "Darwin|Windows" )
-   set( AUDACITY_NAME "Oldassity" )
+   set( OLDASSITY_NAME "Oldassity" )
 else()
-   set( AUDACITY_NAME "oldassity" )
+   set( OLDASSITY_NAME "oldassity" )
 endif()
 
 # Create short and full version strings
