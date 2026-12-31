@@ -370,7 +370,7 @@ void AboutDialog::PopulateAudacityPage( ShuttleGui & S )
       << wxString(OLDASSITY_VERSION_STRING)
       << wxT("</center></h3>")
       /* i18n-hint: The program's name substitutes for %s */
-      << XO("An independent audio editor based on Audacity 3.4.2.")
+      << XO("An audio editor based on Audacity 3.4.2.")
 
       << wxT("<h3>")
       << XO("Credits")

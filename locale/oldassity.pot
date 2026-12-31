@@ -5084,7 +5084,7 @@ msgstr ""
 
 #. i18n-hint: The program's name substitutes for %s
 #: src/AboutDialog.cpp
-msgid "An independent audio editor based on Audacity 3.4.2."
+msgid "An audio editor based on Audacity 3.4.2."
 msgstr ""
 
 #: src/AboutDialog.cpp
