@@ -2046,7 +2046,7 @@ void Sequence::ConsistencyCheck
       wxString str;
       DebugPrintf(mBlock, mNumSamples, &str);
       wxLogError(wxT("%s"), str);
-      wxLogError(wxT("*** Please report this error to https://forum.audacityteam.org/. ***\n\n")
+      wxLogError(wxT("*** Please report this error to https://github.com/sean-v8/oldassity/issues. ***\n\n")
                  wxT("Recommended course of action:\n")
                  wxT("Undo the failed operation(s), then export or save your work and quit."));
 

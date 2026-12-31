@@ -44,7 +44,7 @@ hold information about one contributor to Audacity.
 
 #include "AllThemeResources.h"
 #include "Theme.h"
-#include "../images/AudacityLogoWithName.xpm"
+#include "../images/OldassityLogoWithName.xpm"
 
 
 // Notice this is a "system include".  This is on purpose and only until
@@ -369,7 +369,7 @@ void AboutDialog::PopulateAudacityPage( ShuttleGui & S )
       << wxString(AUDACITY_VERSION_STRING)
       << wxT("</center></h3>")
       /* i18n-hint: The program's name substitutes for %s */
-      << XO("A fork of Audacity 3.4.2 for recording and editing audio.")
+      << XO("An independent audio editor based on Audacity 3.4.2.")
 
       << wxT("<h3>")
       << XO("Credits")
@@ -448,7 +448,7 @@ void AboutDialog::PopulateAudacityPage( ShuttleGui & S )
    S.StartNotebookPage( Verbatim("Oldassity") );
    S.StartVerticalLay(1);
    icon = safenew wxStaticBitmap(S.GetParent(), wxID_ANY,
-      wxBitmap(AudacityLogoWithName_xpm));
+      wxBitmap(OldassityLogoWithName_xpm));
    S.Prop(0).AddWindow( icon );
 
    HtmlWindow *html = safenew LinkingHtmlWindow(S.GetParent(), -1,

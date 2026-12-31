@@ -64,8 +64,8 @@ static bool ConfirmSave()
 
    using namespace BasicUI;
    const auto message = Verbatim(
-"\"Blend system and Audacity theme\" in Interface Preferences was on.\n"
-"This may cause images to to be re-saved with slight changes of color."
+"\"Blend system and Oldassity theme\" in Interface Preferences was on.\n"
+"This may cause images to be re-saved with slight changes of color."
    );
 
    return MessageBoxResult::Cancel != ShowMessageBox(message,
@@ -125,13 +125,13 @@ void ThemePrefs::PopulateOrExchange(ShuttleGui & S)
    {
       S.AddFixedText(
          XO(
-"Themability is an experimental feature.\n\nTo try it out, click \"Save Theme Cache\" then find and modify the images and colors in\nImageCacheVxx.png using an image editor such as the Gimp.\n\nClick \"Load Theme Cache\" to load the changed images and colors back into Audacity.")
+"Themability is an experimental feature.\n\nTo try it out, click \"Save Theme Cache\" then find and modify the images and colors in\nImageCacheVxx.png using an image editor such as the Gimp.\n\nClick \"Load Theme Cache\" to load the changed images and colors back into Oldassity.")
          );
 
 #ifdef _DEBUG
       S.AddFixedText(
          Verbatim(
-"This is a debug version of Audacity, with an extra button, 'Output Sourcery'. This will save\nC versions of the image caches that can be compiled in as defaults.")
+"This is a debug version of Oldassity, with an extra button, 'Output Sourcery'. This will save\nC versions of the image caches that can be compiled in as defaults.")
          );
 #endif
 
@@ -152,7 +152,7 @@ void ThemePrefs::PopulateOrExchange(ShuttleGui & S)
          S.Id(idLoadThemeCache).AddButton(XXO("Load Theme Cache"));
 
          // This next button is only provided in Debug mode.
-         // It is for developers who are compiling Audacity themselves
+         // It is for developers who are compiling Oldassity themselves
          // and who wish to generate NEW *ThemeAsCeeCode.h and compile them in.
 #ifdef _DEBUG
          S.Id(idSaveThemeAsCode).AddButton(Verbatim("Output Sourcery"));

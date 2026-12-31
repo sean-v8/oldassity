@@ -489,7 +489,7 @@ void KeyConfigPrefs::OnShow(wxShowEvent & event)
 
 void KeyConfigPrefs::OnImport(wxCommandEvent & WXUNUSED(event))
 {
-   wxString file = wxT("Audacity-keys.xml");
+   wxString file = wxT("Oldassity-keys.xml");
 
    file = SelectFile(FileNames::Operation::Open,
       XO("Select an XML file containing keyboard shortcuts..."),
@@ -568,7 +568,7 @@ void KeyConfigPrefs::OnImport(wxCommandEvent & WXUNUSED(event))
 
 void KeyConfigPrefs::OnExport(wxCommandEvent & WXUNUSED(event))
 {
-   wxString file = wxT("Audacity-keys.xml");
+   wxString file = wxT("Oldassity-keys.xml");
 
    file = SelectFile(FileNames::Operation::Export,
       XO("Export Keyboard Shortcuts As:"),

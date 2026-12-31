@@ -47,7 +47,7 @@ most commonly asked questions about Audacity.
 #include "Prefs.h"
 #include "HelpText.h"
 
-#include "../images/AudacityLogoWithName.xpm"
+#include "../images/OldassityLogoWithName.xpm"
 
 namespace
 {
@@ -116,8 +116,8 @@ void SplashDialog::Populate( ShuttleGui & S )
    gPrefs->Read(wxT("/GUI/ShowSplashScreen"), &bShow, true );
    S.StartVerticalLay(1);
 
-   //v For now, change to AudacityLogoWithName via old-fashioned ways, not Theme.
-   m_pLogo = std::make_unique<wxBitmap>((const char **) AudacityLogoWithName_xpm); //v
+   // Load the Oldassity wordmark separately from the theme.
+   m_pLogo = std::make_unique<wxBitmap>((const char **) OldassityLogoWithName_xpm); //v
 
 
    //Setup to scale the logo larger and smaller as necessary

@@ -168,7 +168,7 @@ It handles initialization and termination by subclassing wxApp.
 #endif
 
 
-#include "../images/AudacityLogoWithName.xpm"
+#include "../images/OldassityLogoWithName.xpm"
 
 #include <thread>
 
@@ -1430,13 +1430,13 @@ void OldassityApp::OnInit0()
    g_object_unref(provider);
    g_object_unref(combo);
 #elif defined(__WXGTK__) && defined(HAVE_GTK)
-   gtk_rc_parse_string("style \"audacity\" {\n"
+   gtk_rc_parse_string("style \"oldassity\" {\n"
                        " GtkButton::inner_border = { 0, 0, 0, 0 }\n"
                        " GtkEntry::inner_border = { 0, 0, 0, 0 }\n"
                        " xthickness = 4\n"
                        " ythickness = 0\n"
                        "}\n"
-                       "widget_class \"*GtkCombo*\" style \"audacity\"");
+                       "widget_class \"*GtkCombo*\" style \"oldassity\"");
 #endif
 
    wxTheApp->SetAppName(AppName);
@@ -1617,7 +1617,7 @@ bool OldassityApp::InitPart2()
       Journal::SetInputFileName( journalFileName );
 
    // BG: Create a temporary window to set as the top window
-   wxImage logoimage((const char **)AudacityLogoWithName_xpm);
+   wxImage logoimage((const char **)OldassityLogoWithName_xpm);
    logoimage.Scale(logoimage.GetWidth() * (2.0/3.0), logoimage.GetHeight() * (2.0/3.0), wxIMAGE_QUALITY_HIGH);
    if( GetLayoutDirection() == wxLayout_RightToLeft)
       logoimage = logoimage.Mirror();
