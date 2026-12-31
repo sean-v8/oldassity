@@ -1,18 +1,24 @@
 #include <catch2/catch.hpp>
 #include "SettingsTestsCommon.h"
 #include <wx/fileconf.h>
+#include <wx/filename.h>
+#include <wx/scopeguard.h>
 #include "SettingsWX.h"
 
 TEST_CASE("SettingsWX implementations test", "")
 {
-   std::shared_ptr<wxConfigBase> config
-      = std::make_unique<wxFileConfig>(wxEmptyString,
-         wxEmptyString,
-         "wx-settings-test.cfg",
-         wxEmptyString,
-         wxCONFIG_USE_LOCAL_FILE | wxCONFIG_USE_RELATIVE_PATH);
+   const auto path = wxFileName::CreateTempFileName("oldassity-settings-");
+   REQUIRE(!path.empty());
+   wxScopeGuard cleanup = wxMakeGuard([&path] {
+      if (wxFileExists(path))
+         wxRemoveFile(path);
+   });
 
-   wxConfigBase::Set(config.get());
+   auto config = std::make_shared<wxFileConfig>(
+      "OldassityTest", wxEmptyString, path, wxEmptyString,
+      wxCONFIG_USE_LOCAL_FILE | wxCONFIG_USE_RELATIVE_PATH);
+   auto *previous = wxConfigBase::Set(config.get());
+   wxON_BLOCK_EXIT1(wxConfigBase::Set, previous);
 
    audacity::ApplicationSettings::Scope testScope {
       [&] { return std::make_unique<SettingsWX>(config); }
