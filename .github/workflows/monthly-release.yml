@@ -82,8 +82,10 @@ jobs:
       - name: Build and package Oldassity
         env:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            "-DOLDASSITY_RELEASE_TAG=$RELEASE_TAG" \
             -Doldassity_has_updates_check=OFF -Doldassity_use_libmpg123=system
           cmake --build build --parallel 2
           cpack --config build/CPackConfig.cmake
@@ -135,10 +137,12 @@ jobs:
       - name: Build and package Oldassity
         env:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
           ASSET: ${{ matrix.asset }}
           EXTENSION: ${{ matrix.extension }}
         run: |
-          options=(-Doldassity_has_updates_check=OFF -Doldassity_perform_codesign=OFF)
+          options=("-DOLDASSITY_RELEASE_TAG=$RELEASE_TAG"
+                   -Doldassity_has_updates_check=OFF -Doldassity_perform_codesign=OFF)
           if [[ "$RUNNER_OS" == Windows ]]; then
             options+=(-G "Visual Studio 17 2022" -A x64)
           else

@@ -1,0 +1,3 @@
+// Public build identity. Keep file and module compatibility independent.
+#define OLDASSITY_VERSION_STRING L"@OLDASSITY_DISPLAY_VERSION@"
+#define OLDASSITY_FILE_VERSION @OLDASSITY_YEAR@,@OLDASSITY_MONTH_NUMBER@,0,0

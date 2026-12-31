@@ -17,6 +17,7 @@ It handles initialization and termination by subclassing wxApp.
 
 
 #include "OldassityApp.h"
+#include "OldassityVersion.h"
 
 
 
@@ -452,7 +453,7 @@ void InitCrashreports()
    if(databasePath.DirExists())
    {
       const auto sentryRelease = wxString::Format(
-         "oldassity@%d.%d.%d", AUDACITY_VERSION, AUDACITY_RELEASE, AUDACITY_REVISION);
+         "oldassity@%s", OLDASSITY_VERSION_STRING);
 #if defined(USE_BREAKPAD)
       BreakpadConfigurer configurer;
       configurer.SetDatabasePathUTF8(databasePath.GetPath().ToUTF8().data())
@@ -461,7 +462,7 @@ void InitCrashreports()
          .SetReportURL(CRASH_REPORT_URL)
     #endif
          .SetParameters({
-            { "version", wxString(AUDACITY_VERSION_STRING).ToUTF8().data() },
+            { "version", wxString(OLDASSITY_VERSION_STRING).ToUTF8().data() },
             { "sentry[release]",  sentryRelease.ToUTF8().data() }
          })
          .Start();
@@ -480,7 +481,7 @@ void InitCrashreports()
                CRASH_REPORT_URL).ToUTF8().data(),
             wxString::Format(
                "--crashreporter-argument=-a=version=\"%s\",sentry[release]=\"%s\"",
-               AUDACITY_VERSION_STRING,
+               OLDASSITY_VERSION_STRING,
                sentryRelease).ToUTF8().data()
 #endif
          };
@@ -1597,7 +1598,7 @@ bool OldassityApp::InitPart2()
 
    if (parser->Found(wxT("v")))
    {
-      wxPrintf("Oldassity v%s\n", AUDACITY_VERSION_STRING);
+      wxPrintf("Oldassity v%s\n", OLDASSITY_VERSION_STRING);
       exit(0);
    }
 
@@ -2085,7 +2086,7 @@ bool OldassityApp::CreateSingleInstanceChecker(const wxString &dir)
 
       if (parser->Found(wxT("v")))
       {
-         wxPrintf("Oldassity v%s\n", AUDACITY_VERSION_STRING);
+         wxPrintf("Oldassity v%s\n", OLDASSITY_VERSION_STRING);
          return false;
       }
 
@@ -2403,7 +2404,7 @@ bool OldassityApp::CreateSingleInstanceChecker(const wxString &dir)
    // Display Audacity's version if requested
    if (parser->Found(wxT("v")))
    {
-      wxPrintf("Oldassity v%s\n", AUDACITY_VERSION_STRING);
+      wxPrintf("Oldassity v%s\n", OLDASSITY_VERSION_STRING);
 
       return false;
    }

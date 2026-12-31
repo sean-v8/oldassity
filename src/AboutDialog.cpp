@@ -27,6 +27,7 @@ hold information about one contributor to Audacity.
 
 
 #include "AboutDialog.h"
+#include "OldassityVersion.h"
 
 #include <wx/html/htmlwin.h>
 #include <wx/hyperlink.h>
@@ -366,7 +367,7 @@ void AboutDialog::PopulateAudacityPage( ShuttleGui & S )
       << XO("<h3>")
       << Verbatim("Oldassity")
       << wxT(" ")
-      << wxString(AUDACITY_VERSION_STRING)
+      << wxString(OLDASSITY_VERSION_STRING)
       << wxT("</center></h3>")
       /* i18n-hint: The program's name substitutes for %s */
       << XO("An independent audio editor based on Audacity 3.4.2.")

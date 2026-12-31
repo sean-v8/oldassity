@@ -5,6 +5,7 @@ AudacityLogo ICON "oldassity.ico"
 #endif
 
 #include <winuser.h>
+#include "OldassityVersion.h"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "Oldassity.exe.manifest"
 
 #include "wx/msw/wx.rc"
@@ -13,8 +14,8 @@ CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "Oldassity.exe.manifest"
 // Version
 //
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION AUDACITY_VERSION,AUDACITY_RELEASE,AUDACITY_REVISION,0
- PRODUCTVERSION AUDACITY_VERSION,AUDACITY_RELEASE,AUDACITY_REVISION,0
+ FILEVERSION OLDASSITY_FILE_VERSION
+ PRODUCTVERSION OLDASSITY_FILE_VERSION
  FILEFLAGSMASK 0x17L
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -32,23 +33,23 @@ BEGIN
 #ifdef EXPERIMENTAL_DA        
             VALUE "CompanyName", "Extended Audacity Team"
             VALUE "FileDescription", "A customised Audacity® Cross-Platform Sound Editor"
-            VALUE "FileVersion", AUDACITY_FILE_VERSION
+            VALUE "FileVersion", OLDASSITY_VERSION_STRING
             VALUE "InternalName", "DarkAudacity"
             VALUE "LegalCopyright", "Copyright © 2018. All rights reserved."
             VALUE "LegalTrademarks", "Audacity® is a registered trademark of Dominic Mazzoni."
             VALUE "OriginalFilename", "DarkAudacity.exe"
             VALUE "ProductName", "DarkAudacity"
-            VALUE "ProductVersion", AUDACITY_FILE_VERSION
+            VALUE "ProductVersion", OLDASSITY_VERSION_STRING
 #else
             VALUE "CompanyName", "Oldassity contributors"
             VALUE "FileDescription", "Oldassity Audio Editor"
-            VALUE "FileVersion", AUDACITY_FILE_VERSION
+            VALUE "FileVersion", OLDASSITY_VERSION_STRING
             VALUE "InternalName", "Oldassity"
             VALUE "LegalCopyright", "Copyright © 2018. All rights reserved."
             VALUE "LegalTrademarks", "Audacity® is a registered trademark of Dominic Mazzoni."
             VALUE "OriginalFilename", "Oldassity.exe"
             VALUE "ProductName", "Oldassity"
-            VALUE "ProductVersion", AUDACITY_FILE_VERSION
+            VALUE "ProductVersion", OLDASSITY_VERSION_STRING
 #endif            
         END
     END

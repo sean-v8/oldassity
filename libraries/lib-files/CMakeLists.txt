@@ -32,3 +32,4 @@ set( LIBRARIES
 oldassity_library( lib-files "${SOURCES}" "${LIBRARIES}"
    "" ""
 )
+target_include_directories( lib-files PRIVATE "${CMAKE_BINARY_DIR}/src/private" )

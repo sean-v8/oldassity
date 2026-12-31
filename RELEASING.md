@@ -3,6 +3,10 @@
 The version is the build run’s creation month in America/New_York, formatted
 as `YY.MM`. The scheduled run starts at midnight on the first of each month
 Eastern time, subject to GitHub scheduling delays. It publishes a prerelease.
+Both packaging jobs pass the preflight tag to CMake as `OLDASSITY_RELEASE_TAG`.
+Build-only artifacts keep this version if published later. Local builds show
+`YY.MM-dev-YYYYMMDD` using the CMake configuration date. Reconfigure with
+`-UOLDASSITY_RELEASE_TAG` to return a release build directory to development.
 The project and module compatibility version is separate from the monthly tag.
 
 1. Review changes since the last published tag. Run `git log --reverse --oneline

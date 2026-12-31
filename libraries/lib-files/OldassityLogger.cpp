@@ -15,6 +15,7 @@ Provides thread-safe logging based on the wxWidgets log facility.
 
 
 #include "OldassityLogger.h"
+#include "OldassityVersion.h"
 
 #include "Internat.h"
 #include "MemoryX.h"
@@ -81,7 +82,7 @@ void AudacityLogger::DoLogText(const wxString & str)
 
       TimeStamp(&stamp);
 
-      mBuffer << stamp << _TS("Oldassity ") << AUDACITY_VERSION_STRING << wxT("\n");
+      mBuffer << stamp << _TS("Oldassity ") << OLDASSITY_VERSION_STRING << wxT("\n");
    }
 
    mBuffer << str << wxT("\n");

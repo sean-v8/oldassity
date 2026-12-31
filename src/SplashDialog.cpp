@@ -22,6 +22,7 @@ most commonly asked questions about Audacity.
 
 
 #include "SplashDialog.h"
+#include "OldassityVersion.h"
 
 
 
@@ -62,7 +63,7 @@ wxString WelcomeText()
         << wxT("><font color=")
         << theTheme.Colour(clrTrackPanelText).GetAsString(wxC2S_HTML_SYNTAX)
         << wxT("><center><h3>")
-        << XO("Oldassity %s").Format(AUDACITY_VERSION_STRING)
+        << XO("Oldassity %s").Format(OLDASSITY_VERSION_STRING)
         << wxT("</h3></center><ul><li>")
         << XO("[[https://github.com/sean-v8/oldassity|Oldassity project and source code]]")
         << wxT("</li><li>")

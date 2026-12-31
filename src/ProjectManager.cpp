@@ -9,6 +9,7 @@ Paul Licameli split from AudacityProject.cpp
 **********************************************************************/
 
 #include "ProjectManager.h"
+#include "OldassityVersion.h"
 
 
 
@@ -333,7 +334,7 @@ void InitProjectWindow( ProjectWindow &window )
    wxLogMessage("New project: ruler, scrollbars and window icon took %ld ms", layoutStage.Time());
    window.UpdateStatusWidths();
    auto msg = XO("Welcome to Oldassity version %s")
-      .Format( AUDACITY_VERSION_STRING );
+      .Format( OLDASSITY_VERSION_STRING );
    ProjectManager::Get( project ).SetStatusText( msg, mainStatusBarField );
 
 #ifdef EXPERIMENTAL_DA2

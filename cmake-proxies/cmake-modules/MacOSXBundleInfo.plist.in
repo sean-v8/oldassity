@@ -209,7 +209,7 @@
 	<key>CFBundleExecutable</key>
 	<string>Wrapper</string>
 	<key>CFBundleGetInfoString</key>
-	<string>Oldassity version ${OLDASSITY_INFO_VERSION}</string>
+	<string>Oldassity version ${OLDASSITY_DISPLAY_VERSION}</string>
 	<key>CFBundleIconFile</key>
 	<string>Oldassity.icns</string>
 	<key>CFBundleIdentifier</key>
@@ -217,7 +217,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleLongVersionString</key>
-	<string>Version ${OLDASSITY_INFO_VERSION}</string>
+	<string>Version ${OLDASSITY_DISPLAY_VERSION}</string>
 	<key>CFBundleName</key>
 	<string>Oldassity</string>
 	<key>CFBundlePackageType</key>
@@ -235,7 +235,7 @@
    <key>NSRequiresAquaSystemAppearance</key>
    <true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Oldassity version ${OLDASSITY_INFO_VERSION}</string>
+	<string>Oldassity version ${OLDASSITY_DISPLAY_VERSION}</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Oldassity requires access to the microphone only if you intend to record from it.</string>
 	<key>NSPrincipalClass</key>

@@ -27,9 +27,8 @@ if( NOT DEFINED AUDACITY_BUILD_LEVEL )
    set( AUDACITY_BUILD_LEVEL 0 CACHE STRING "0 for alpha, 1 for beta, 2 for release builds" )
 endif()
 
-# Audacity compatibility version
-# Increment as appropriate after release of a new version, and set back
-# AUDACITY_BUILD_LEVEL to 0
+# Legacy project, preferences, plug-in and module compatibility.
+# Do not bump these for Oldassity releases.
 set( AUDACITY_VERSION 3 )
 set( AUDACITY_RELEASE 4 )
 set( AUDACITY_REVISION 2 )
@@ -588,9 +587,8 @@ else()
    set( OLDASSITY_NAME "oldassity" )
 endif()
 
-# Create short and full version strings
-set( OLDASSITY_DIST_VERSION ${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION} )
-set( OLDASSITY_INFO_VERSION ${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION}.${AUDACITY_MODLEVEL} )
+include( OldassityVersion )
+configure_file( src/OldassityVersion.h.in src/private/OldassityVersion.h @ONLY )
 
 include( OldassityDependencies )
 include( OldassityTesting )

@@ -243,7 +243,7 @@ function( oldassity_append_common_compiler_options var use_pch )
          -DAUDACITY_REVISION=${AUDACITY_REVISION}
          -DAUDACITY_MODLEVEL=${AUDACITY_MODLEVEL}
 
-         # Version string for visual display
+         # Legacy metadata and the exact host/module compatibility check
          -DAUDACITY_VERSION_STRING=L"${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION}${AUDACITY_SUFFIX}"
 
          # This value is used in the resource compiler for Windows
