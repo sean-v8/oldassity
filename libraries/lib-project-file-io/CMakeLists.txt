@@ -41,7 +41,7 @@ list( APPEND LIBRARIES
       lib-file-formats-interface
 )
 
-audacity_library( lib-project-file-io "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-project-file-io "${SOURCES}" "${LIBRARIES}"
    ""
    ""
 )

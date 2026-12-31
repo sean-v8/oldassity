@@ -51,7 +51,7 @@ if(NOT OLDASSITY_FLAC_VERBATIM_SUPPORTED)
    message(WARNING "Uncompressed FLAC export is unavailable: encoder capability test failed")
 endif()
 
-audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
 if(OLDASSITY_FLAC_VERBATIM_SUPPORTED)
    target_compile_definitions(${TARGET} PRIVATE OLDASSITY_FLAC_VERBATIM_SUPPORTED)
 endif()

@@ -2,7 +2,7 @@ set(find_package_file "${CMAKE_BINARY_DIR}/find_package_include.cmake")
 file(WRITE ${find_package_file} "# Generated dependecies list\n")
 
 #[[
-   `audacity_find_package` emulates the behavior of `find_package` but
+   `oldassity_find_package` emulates the behavior of `find_package` but
    add some Audaicity-specific logic to it.
 
    Directly supported find_package options:
@@ -20,11 +20,11 @@ file(WRITE ${find_package_file} "# Generated dependecies list\n")
    * OPTION_NAME - name of the option to enable/disable the package. If not specified,
      the name of the option is assumed to be the lowercase of the CMake package name.
 
-   Call to `audacity_find_package` will create the `option` with the name
-   audacity_use_<OPTION_NAME>. If REQUIRED is not specified, the option will allow
+   Call to `oldassity_find_package` will create the `option` with the name
+   oldassity_use_<OPTION_NAME>. If REQUIRED is not specified, the option will allow
    to disable the package. If Conan is enabled, the option will allow `local` state.
    In all the cases the option allows `system` state. By default, the option is set
-   to audacity_lib_preference value.
+   to oldassity_lib_preference value.
 
    If the option is set to `local`, the package will be enabled when running Conan.
 
@@ -32,7 +32,7 @@ file(WRITE ${find_package_file} "# Generated dependecies list\n")
 
    Usage:
 
-   audacity_find_package(
+   oldassity_find_package(
       <package_name>
       [REQUIRED]
       [QUIET]
@@ -41,23 +41,23 @@ file(WRITE ${find_package_file} "# Generated dependecies list\n")
       [OPTION_NAME <option_name>]
    )
 ]]
-function(audacity_find_package package_name)
+function(oldassity_find_package package_name)
    set(options REQUIRED QUIET)
    set(one_value_args VERSION CONAN_PACKAGE_NAME OPTION_NAME)
    set(multi_value_args FIND_PACKAGE_OPTIONS)
-   cmake_parse_arguments(audacity_find_package "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
+   cmake_parse_arguments(oldassity_find_package "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
 
-   #message(FATAL_ERROR "${package_name} R ${audicity_find_package_REQUIRED} Q ${audicity_find_package_QUIET} V ${audicity_find_package_VERSION} C ${audicity_find_package_CONAN_PACKAGE_NAME} O ${audicity_find_package_OPTION} F ${audicity_find_package_FIND_PACKAGE_OPTIONS}")
+   #message(FATAL_ERROR "${package_name} R ${oldassity_find_package_REQUIRED} Q ${oldassity_find_package_QUIET} V ${oldassity_find_package_VERSION} C ${oldassity_find_package_CONAN_PACKAGE_NAME} O ${oldassity_find_package_OPTION} F ${oldassity_find_package_FIND_PACKAGE_OPTIONS}")
 
-   if(NOT audacity_find_package_OPTION_NAME)
-      string(TOLOWER "${package_name}" audacity_find_package_OPTION_NAME)
+   if(NOT oldassity_find_package_OPTION_NAME)
+      string(TOLOWER "${package_name}" oldassity_find_package_OPTION_NAME)
    endif()
 
-   if(NOT audacity_find_package_CONAN_PACKAGE_NAME)
-      string(TOLOWER "${package_name}" audacity_find_package_CONAN_PACKAGE_NAME)
+   if(NOT oldassity_find_package_CONAN_PACKAGE_NAME)
+      string(TOLOWER "${package_name}" oldassity_find_package_CONAN_PACKAGE_NAME)
    endif()
 
-   set( option_name ${_OPT}use_${audacity_find_package_OPTION_NAME} )
+   set( option_name ${_OPT}use_${oldassity_find_package_OPTION_NAME} )
 
    set( option_desc "local" )
 
@@ -74,7 +74,7 @@ function(audacity_find_package package_name)
         set( localopt "local" )
     endif()
 
-    if( NOT audacity_find_package_REQUIRED )
+    if( NOT oldassity_find_package_REQUIRED )
         set( reqopt "off" )
         string( APPEND option_desc ", off" )
     endif()
@@ -85,35 +85,35 @@ function(audacity_find_package package_name)
       STRINGS ${sysopt} ${localopt} ${reqopt}
    )
 
-   string( TOUPPER "${audacity_find_package_OPTION_NAME}" symbol)
+   string( TOUPPER "${oldassity_find_package_OPTION_NAME}" symbol)
 
    if( ${option_name} STREQUAL "off" )
       message( STATUS "========== ${package_name} is disabled ==========" )
       set( USE_${symbol} OFF CACHE INTERNAL "" FORCE )
-      list(APPEND conan_package_options "-o" "use_${audacity_find_package_CONAN_PACKAGE_NAME}=False")
+      list(APPEND conan_package_options "-o" "use_${oldassity_find_package_CONAN_PACKAGE_NAME}=False")
       return()
    endif()
 
    set( USE_${symbol} ON CACHE INTERNAL "" FORCE )
 
-   if( audacity_find_package_REQUIRED )
-      set(audacity_find_package_REQUIRED "REQUIRED")
+   if( oldassity_find_package_REQUIRED )
+      set(oldassity_find_package_REQUIRED "REQUIRED")
    else()
-      set(audacity_find_package_REQUIRED "")
+      set(oldassity_find_package_REQUIRED "")
    endif()
 
-   if( audacity_find_package_QUIET )
-      set(audacity_find_package_QUIET "QUIET")
+   if( oldassity_find_package_QUIET )
+      set(oldassity_find_package_QUIET "QUIET")
    else()
-      set(audacity_find_package_QUIET "")
+      set(oldassity_find_package_QUIET "")
    endif()
 
    string(
       JOIN " " find_package_string "find_package(" ${package_name}
-         ${audacity_find_package_VERSION}
-         ${audacity_find_package_REQUIRED}
-         ${audacity_find_package_QUIET}
-         ${audacity_find_package_FIND_PACKAGE_OPTIONS}
+         ${oldassity_find_package_VERSION}
+         ${oldassity_find_package_REQUIRED}
+         ${oldassity_find_package_QUIET}
+         ${oldassity_find_package_FIND_PACKAGE_OPTIONS}
       ")\n"
    )
 
@@ -121,7 +121,7 @@ function(audacity_find_package package_name)
 
    if( ${option_name} STREQUAL "local" )
       message( STATUS "========== Using Conan version of ${package_name} ==========" )
-      list(APPEND conan_package_options "use_${audacity_find_package_CONAN_PACKAGE_NAME}=True")
+      list(APPEND conan_package_options "use_${oldassity_find_package_CONAN_PACKAGE_NAME}=True")
    else()
       message( STATUS "========== Using system version of ${package_name} ==========" )
    endif()
@@ -129,8 +129,8 @@ function(audacity_find_package package_name)
    if(conan_package_options)
       set(conan_package_options ${conan_package_options} PARENT_SCOPE)
       mark_as_advanced(${package_name}_DIR)
-      mark_as_advanced(${audacity_find_package_OPTION_NAME}_DIR)
-      mark_as_advanced(${audacity_find_package_CONAN_PACKAGE_NAME}_DIR)
+      mark_as_advanced(${oldassity_find_package_OPTION_NAME}_DIR)
+      mark_as_advanced(${oldassity_find_package_CONAN_PACKAGE_NAME}_DIR)
    endif()
 endfunction()
 
@@ -224,7 +224,7 @@ endif()
 include(${find_package_file})
 
 # Monkey-patch some targets to make the names consistent
-file(GLOB dependency_helpers "${AUDACITY_MODULE_PATH}/dependencies/*.cmake")
+file(GLOB dependency_helpers "${OLDASSITY_MODULE_PATH}/dependencies/*.cmake")
 
 foreach(f ${dependency_helpers})
     include(${f})

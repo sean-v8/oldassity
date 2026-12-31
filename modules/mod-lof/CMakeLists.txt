@@ -7,7 +7,7 @@ set( SOURCES
 
 set( LIBRARIES
    PRIVATE
-      Audacity
+      Oldassity
 )
 
-audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

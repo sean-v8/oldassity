@@ -30,6 +30,6 @@ set( LIBRARIES
    lib-mixer
    lib-exceptions-interface
 )
-audacity_library( lib-stretching-sequence "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-stretching-sequence "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

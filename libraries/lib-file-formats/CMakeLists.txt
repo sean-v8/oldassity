@@ -11,6 +11,6 @@ set( LIBRARIES
       SndFile::sndfile
       lib-math-interface
 )
-audacity_library( lib-file-formats "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-file-formats "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

@@ -17,6 +17,6 @@ set( LIBRARIES
    lib-time-frequency-selection-interface
    lib-track-interface
 )
-audacity_library( lib-track-selection "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-track-selection "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

@@ -9,5 +9,5 @@ set( SOURCES
 set( LIBRARIES
    lib-project-history-interface
 )
-audacity_library( lib-tags "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-tags "${SOURCES}" "${LIBRARIES}"
    "" "" )

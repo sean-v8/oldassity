@@ -12,6 +12,6 @@ set( LIBRARIES
    lib-project-rate-interface
    lib-track-interface
 )
-audacity_library( lib-time-track "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-time-track "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

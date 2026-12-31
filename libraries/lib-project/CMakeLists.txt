@@ -23,6 +23,6 @@ set( LIBRARIES
    lib-registries-interface
    lib-xml-interface
 )
-audacity_library( lib-project "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-project "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

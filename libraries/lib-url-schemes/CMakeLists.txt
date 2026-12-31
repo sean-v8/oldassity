@@ -19,6 +19,6 @@ set( LIBRARIES
 
 set ( DEFINES INTERFACE -DHAS_CUSTOM_URL_HANDLING )
 
-audacity_library( lib-url-schemes "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-url-schemes "${SOURCES}" "${LIBRARIES}"
    "${DEFINES}" ""
 )

@@ -14,4 +14,4 @@ set( LIBRARIES
       Ogg::ogg
 )
 
-audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

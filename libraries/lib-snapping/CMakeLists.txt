@@ -27,4 +27,4 @@ set( LIBRARIES
    lib-numeric-formats
 )
 
-audacity_library( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_library( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

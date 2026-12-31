@@ -37,6 +37,6 @@ set( LIBRARIES
    lib-theme-interface
    lib-wx-wrappers-interface
 )
-audacity_library( lib-shuttlegui "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-shuttlegui "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

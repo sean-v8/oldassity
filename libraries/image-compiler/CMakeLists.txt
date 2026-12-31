@@ -7,7 +7,7 @@ source code tree but not deployed with the program.
 if( NOT IMAGE_COMPILER_EXECUTABLE )
    add_executable( image-compiler imageCompilerMain.cpp )
    set( OPTIONS )
-   audacity_append_common_compiler_options( OPTIONS yes )
+   oldassity_append_common_compiler_options( OPTIONS yes )
    target_compile_options( image-compiler PRIVATE "${OPTIONS}" )
    target_link_libraries( image-compiler PRIVATE lib-theme wxwidgets::wxwidgets )
    if(NOT CMAKE_SYSTEM_NAME MATCHES "Darwin")

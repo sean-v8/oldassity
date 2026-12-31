@@ -209,7 +209,7 @@
 	<key>CFBundleExecutable</key>
 	<string>Wrapper</string>
 	<key>CFBundleGetInfoString</key>
-	<string>Oldassity version ${AUDACITY_INFO_VERSION}</string>
+	<string>Oldassity version ${OLDASSITY_INFO_VERSION}</string>
 	<key>CFBundleIconFile</key>
 	<string>Audacity.icns</string>
 	<key>CFBundleIdentifier</key>
@@ -217,17 +217,17 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleLongVersionString</key>
-	<string>Version ${AUDACITY_INFO_VERSION}</string>
+	<string>Version ${OLDASSITY_INFO_VERSION}</string>
 	<key>CFBundleName</key>
 	<string>Oldassity</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>${AUDACITY_INFO_VERSION}</string>
+	<string>${OLDASSITY_INFO_VERSION}</string>
 	<key>CFBundleSignature</key>
 	<string>auDy</string>
 	<key>CFBundleVersion</key>
-	<string>${AUDACITY_INFO_VERSION}</string>
+	<string>${OLDASSITY_INFO_VERSION}</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.music</string>
 	<key>NSHighResolutionCapable</key>
@@ -235,7 +235,7 @@
    <key>NSRequiresAquaSystemAppearance</key>
    <true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Oldassity version ${AUDACITY_INFO_VERSION}</string>
+	<string>Oldassity version ${OLDASSITY_INFO_VERSION}</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Oldassity requires access to the microphone only if you intend to record from it.</string>
 	<key>NSPrincipalClass</key>

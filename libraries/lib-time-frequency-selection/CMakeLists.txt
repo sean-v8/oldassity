@@ -13,6 +13,6 @@ set( LIBRARIES
    lib-project-history-interface
    lib-screen-geometry-interface
 )
-audacity_library( lib-time-frequency-selection "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-time-frequency-selection "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

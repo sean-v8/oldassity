@@ -18,11 +18,11 @@ set( SOURCES
 set( LIBRARIES
    PRIVATE
       lib-ffmpeg-support
-      Audacity
+      Oldassity
 )
 
 if( "${${_OPT}use_ffmpeg}" STREQUAL "linked" )
       set( DISABLE_DYNAMIC_LOADING_FFMPEG YES )
 endif()
 
-audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

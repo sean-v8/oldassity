@@ -194,6 +194,6 @@ set( SOURCES
 set( LIBRARIES
    lib-theme-interface
  )
-audacity_library( lib-theme-resources "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-theme-resources "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

@@ -38,6 +38,6 @@ set( LIBRARIES
    lib-stretching-sequence-interface
    lib-track-selection-interface
 )
-audacity_library( lib-wave-track "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-wave-track "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

@@ -10,6 +10,6 @@ set( LIBRARIES
    PRIVATE
       lib-utility-interface
 )
-audacity_library( lib-graphics "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-graphics "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

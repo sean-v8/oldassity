@@ -30,6 +30,6 @@ set( SOURCES
 )
 set( LIBRARIES
 )
-audacity_library( lib-time-and-pitch "${SOURCES}" ""
+oldassity_library( lib-time-and-pitch "${SOURCES}" ""
    "" ""
 )

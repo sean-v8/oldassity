@@ -15,4 +15,4 @@ set( LIBRARIES
       Vorbis::vorbisenc
 )
 
-audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

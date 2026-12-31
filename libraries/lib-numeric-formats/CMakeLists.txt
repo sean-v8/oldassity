@@ -36,7 +36,7 @@ set( LIBRARIES
    lib-math-interface
    lib-project-rate-interface
 )
-audacity_library( lib-numeric-formats "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-numeric-formats "${SOURCES}" "${LIBRARIES}"
    "" ""
 )
 

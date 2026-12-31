@@ -84,7 +84,7 @@ jobs:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -Daudacity_has_updates_check=OFF -Daudacity_use_libmpg123=system
+            -Doldassity_has_updates_check=OFF -Doldassity_use_libmpg123=system
           cmake --build build --parallel 2
           cpack --config build/CPackConfig.cmake
           shopt -s nullglob
@@ -138,7 +138,7 @@ jobs:
           ASSET: ${{ matrix.asset }}
           EXTENSION: ${{ matrix.extension }}
         run: |
-          options=(-Daudacity_has_updates_check=OFF -Daudacity_perform_codesign=OFF)
+          options=(-Doldassity_has_updates_check=OFF -Doldassity_perform_codesign=OFF)
           if [[ "$RUNNER_OS" == Windows ]]; then
             options+=(-G "Visual Studio 17 2022" -A x64)
           else

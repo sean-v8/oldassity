@@ -19,6 +19,6 @@ set( LIBRARIES
    lib-files-interface
    wxwidgets::wxwidgets
  )
-audacity_library( lib-theme "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-theme "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

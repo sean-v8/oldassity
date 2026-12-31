@@ -12,4 +12,4 @@ set( LIBRARIES
       wavpack::wavpack
 )
 
-audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

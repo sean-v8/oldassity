@@ -35,6 +35,6 @@ if( APPLE AND MIN_MACOS_VERSION VERSION_LESS "10.12")
    )
 endif()
 
-audacity_library( lib-exceptions "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-exceptions "${SOURCES}" "${LIBRARIES}"
    "${DEFINITIONS}" ""
 )

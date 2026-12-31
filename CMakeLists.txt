@@ -8,7 +8,7 @@ cmake_minimum_required( VERSION 3.15 )
 # If building with GNU compiler, then must be 4.9 or later.
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
     CMAKE_CXX_COMPILER_VERSION VERSION_LESS "4.9")
-   message(FATAL_ERROR "Audacity requires at least GCC 4.9")
+   message(FATAL_ERROR "Oldassity requires at least GCC 4.9")
 endif ()
 
 if( EXISTS "${CMAKE_SOURCE_DIR}/cmake-proxies/cmake-modules/Variables.cmake" )
@@ -27,7 +27,7 @@ if( NOT DEFINED AUDACITY_BUILD_LEVEL )
    set( AUDACITY_BUILD_LEVEL 0 CACHE STRING "0 for alpha, 1 for beta, 2 for release builds" )
 endif()
 
-# The Audacity version
+# Audacity compatibility version
 # Increment as appropriate after release of a new version, and set back
 # AUDACITY_BUILD_LEVEL to 0
 set( AUDACITY_VERSION 3 )
@@ -120,9 +120,9 @@ endif()
 
 # Add our module path
 # CMAKE_BINARY_DIR is required for Conan to work
-set( AUDACITY_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake-proxies/cmake-modules")
+set( OLDASSITY_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake-proxies/cmake-modules")
 set( CMAKE_MODULE_PATH
-   ${AUDACITY_MODULE_PATH}
+   ${OLDASSITY_MODULE_PATH}
    ${CMAKE_MODULE_PATH}
 )
 
@@ -149,10 +149,26 @@ if( CCACHE_PROGRAM )
 endif()
 
 # Define option() prefix
-set( _OPT "audacity_" )
+set( _OPT "oldassity_" )
+
+# Import legacy command-line/cache settings on first configure. Explicit
+# Oldassity settings win. Never remove an existing user's cache entries.
+get_cmake_property( _cached_options CACHE_VARIABLES )
+foreach( _legacy IN LISTS _cached_options )
+   if( _legacy MATCHES "^audacity_([a-zA-Z0-9_]+)$" )
+      set( _current "${_OPT}${CMAKE_MATCH_1}" )
+      if( NOT DEFINED ${_current} )
+         get_property( _kind CACHE "${_legacy}" PROPERTY TYPE )
+         set( ${_current} "${${_legacy}}" CACHE ${_kind} "Imported from ${_legacy}" )
+      endif()
+   endif()
+endforeach()
+unset( _cached_options )
+unset( _current )
+unset( _kind )
 
 # Our very own project
-project( Audacity )
+project( Oldassity )
 
 # XCode 14 no longer allows building unsigned binaries.
 # So for the XCode 14 `-` is passed as the code sign identity, which stands for
@@ -169,7 +185,7 @@ if( APPLE )
 endif()
 
 # Load our functions/macros
-include( AudacityFunctions )
+include( OldassityFunctions )
 
 set_from_env(AUDACITY_ARCH_LABEL) # e.g. x86_64
 
@@ -221,11 +237,11 @@ cmd_option( ${_OPT}obey_system_dependencies
 )
 
 cmd_option( ${_OPT}has_networking
-   "Build networking features into Audacity"
+   "Build networking features into Oldassity"
    Off)
 
 cmd_option( ${_OPT}has_url_schemes_support
-   "Build custom URL schemes support into Audacity"
+   "Build custom URL schemes support into Oldassity"
    Off)
 
 include( CMakeDependentOption )
@@ -240,7 +256,7 @@ cmake_dependent_option(
 
 cmake_dependent_option(
    ${_OPT}has_audiocom_upload
-   "Enables uploading of Audacity recordings to Audio.com"
+   "Enables uploading of Oldassity recordings to Audio.com"
    Off
    "${_OPT}has_networking"
    Off
@@ -255,7 +271,7 @@ cmake_dependent_option(
 )
 
 option(${_OPT}has_vst3
-    "Enable support for VST3 plug-ins in Audacity"
+    "Enable support for VST3 plug-ins in Oldassity"
     On
 )
 
@@ -289,7 +305,7 @@ set_from_env(CRASH_REPORT_URL)
 
 cmake_dependent_option(
    ${_OPT}has_crashreports
-   "Enables crash reporting for Audacity"
+   "Enables crash reporting for Oldassity"
    On
    "${_OPT}has_networking;DEFINED CRASH_REPORT_URL"
    Off
@@ -382,7 +398,7 @@ message( STATUS )
 set_property( GLOBAL PROPERTY USE_FOLDERS ON )
 
 if( CMAKE_GENERATOR MATCHES "Visual Studio" )
-   # Make sure Audacity is the startup project
+   # Make sure Oldassity is the startup project
    set_directory_properties(
       PROPERTIES
          VS_STARTUP_PROJECT "${CMAKE_PROJECT_NAME}"
@@ -417,11 +433,7 @@ set( _DEST "${_DESTDIR}" )
 set( INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}" )
 set( _LIBDIR "${CMAKE_INSTALL_LIBDIR}" )
 set( _DATADIR "${CMAKE_INSTALL_DATADIR}" )
-if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
-   set( _PKGLIB "${_LIBDIR}/oldassity" )
-else()
-   set( _PKGLIB "${_LIBDIR}/audacity" )
-endif()
+set( _PKGLIB "${_LIBDIR}/oldassity" )
 set( _PKGDATA "${_DATADIR}/oldassity/" )
 set( _MANDIR "${CMAKE_INSTALL_MANDIR}" )
 set( _MODDIR "${_PKGLIB}/modules" )
@@ -569,7 +581,7 @@ if( NOT CMAKE_INSTALL_LIBDIR STREQUAL "lib" AND NOT EXISTS "${CMAKE_BINARY_DIR}/
    file( CREATE_LINK "${CMAKE_BINARY_DIR}/lib" "${CMAKE_BINARY_DIR}/lib64" SYMBOLIC )
 endif()
 
-# Define Audacity's name
+# Define Oldassity's name
 if( CMAKE_SYSTEM_NAME MATCHES "Darwin|Windows" )
    set( AUDACITY_NAME "Oldassity" )
 else()
@@ -577,11 +589,11 @@ else()
 endif()
 
 # Create short and full version strings
-set( AUDACITY_DIST_VERSION ${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION} )
-set( AUDACITY_INFO_VERSION ${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION}.${AUDACITY_MODLEVEL} )
+set( OLDASSITY_DIST_VERSION ${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION} )
+set( OLDASSITY_INFO_VERSION ${AUDACITY_VERSION}.${AUDACITY_RELEASE}.${AUDACITY_REVISION}.${AUDACITY_MODLEVEL} )
 
-include( AudacityDependencies )
-include( AudacityTesting )
+include( OldassityDependencies )
+include( OldassityTesting )
 # define EXPERIMENTAL flags
 # Do this before consistency checks for added third-party libraries
 include( "src/Experimental.cmake" )
@@ -601,14 +613,14 @@ add_subdirectory( "cmake-proxies" )
 
 # This libraries have 3d party dependencies.
 # Moreover, portmixer is only available as a part of
-# Audacity source tree now.
-cmd_option( ${_OPT}use_portmixer "Build PortMixer support into Audacity" On)
+# Oldassity source tree now.
+cmd_option( ${_OPT}use_portmixer "Build PortMixer support into Oldassity" On)
 if( ${_OPT}use_portmixer )
    set(USE_PORTMIXER Yes)
    add_subdirectory( "lib-src/portmixer" )
 endif()
 
-cmd_option( ${_OPT}use_nyquist "Build Nyquist support into Audacity" On)
+cmd_option( ${_OPT}use_nyquist "Build Nyquist support into Oldassity" On)
 if( ${_OPT}use_nyquist )
    set(USE_NYQUIST Yes)
    add_subdirectory( "lib-src/libnyquist" )
@@ -700,7 +712,7 @@ cmake_dependent_option(
 )
 
 if( ${_OPT}perform_codesign )
-   include( AudacityCodeSigning )
+   include( OldassityCodeSigning )
 endif()
 
 #
@@ -715,7 +727,7 @@ cmd_option( ${_OPT}package_manual
 # Variables, that are common for all package targets
 
 if( CMAKE_SYSTEM_NAME MATCHES "Windows" )
-   include( AudacityInnoSetup )
+   include( OldassityInnoSetup )
 endif()
 
 # Uncomment what follows for symbol values.

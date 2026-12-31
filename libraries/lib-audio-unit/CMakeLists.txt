@@ -20,7 +20,7 @@ set( LIBRARIES
    lib-effects-interface
     "-framework AudioUnit"
 )
-audacity_library( lib-audio-unit "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-audio-unit "${SOURCES}" "${LIBRARIES}"
    "" ""
 )
 

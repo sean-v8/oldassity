@@ -17,6 +17,6 @@ set( SOURCES
 set( LIBRARIES
    lib-math-interface
 )
-audacity_library( lib-audio-graph "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-audio-graph "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

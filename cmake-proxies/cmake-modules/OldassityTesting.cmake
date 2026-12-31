@@ -60,7 +60,7 @@ if( ${_OPT}has_tests )
       endif()
 
       set( OPTIONS )
-      audacity_append_common_compiler_options( OPTIONS NO )
+      oldassity_append_common_compiler_options( OPTIONS NO )
       target_compile_options( ${test_executable_name} ${OPTIONS} )
 
       set_target_properties(
@@ -119,7 +119,7 @@ if( ${_OPT}has_tests )
    #[[
       add_journal_test(journal_file)
 
-      Adds a test, that runs Audacity with the journal ${journal_file}.
+      Adds a test, that runs Oldassity with the journal ${journal_file}.
 
       Test name is based on the name component of the ${journal_file}
    ]]
@@ -129,26 +129,26 @@ if( ${_OPT}has_tests )
       if( APPLE )
          # On macOS CMake will generate a placeholder that CTest fails to handle correctly,
          # so we have to setup the path manually
-         set( audacity_target "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/Oldassity.app/Contents/MacOS/Oldassity" )
+         set( oldassity_target "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/Oldassity.app/Contents/MacOS/Oldassity" )
       elseif (WIN32)
-         set( audacity_target
+         set( oldassity_target
             powershell
                -ExecutionPolicy Bypass
                -File "${CMAKE_SOURCE_DIR}/tests/journals/test_runner.ps1"
-               "$<TARGET_FILE:Audacity>"
+               "$<TARGET_FILE:Oldassity>"
                --timeout ${JOURNAL_TEST_TIMEOUT_SECONDS}
          )
       else()
-         set( audacity_target "$<TARGET_FILE:Audacity>" )
+         set( oldassity_target "$<TARGET_FILE:Oldassity>" )
       endif()
 
-      # Adds a test that invokes Audacity with the given journal file
+      # Adds a test that invokes Oldassity with the given journal file
 
       add_test(
          NAME
             ${test_name}
          COMMAND
-            ${audacity_target} --journal ${journal_file}
+            ${oldassity_target} --journal ${journal_file}
       )
 
       set_tests_properties(

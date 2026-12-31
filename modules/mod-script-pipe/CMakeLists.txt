@@ -13,5 +13,5 @@ set( DEFINES
       # debug versions of wxWidgets...even if the build is for Release.
       wxDEBUG_LEVEL=0
 )
-audacity_module( mod-script-pipe "${SOURCES}" "Audacity"
+oldassity_module( mod-script-pipe "${SOURCES}" "Oldassity"
    "${DEFINES}" "" )

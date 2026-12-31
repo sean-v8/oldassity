@@ -24,6 +24,6 @@ set( LIBRARIES
    lib-basic-ui-interface
    lib-components-interface
 )
-audacity_library( lib-preferences "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-preferences "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

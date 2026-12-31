@@ -38,7 +38,7 @@ set( LIBRARIES
    vst3sdk::sdk_common
    lib-effects-interface
 )
-audacity_library( lib-vst3 "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-vst3 "${SOURCES}" "${LIBRARIES}"
    "" ""
 )
 

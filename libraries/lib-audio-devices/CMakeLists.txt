@@ -25,6 +25,6 @@ set( LIBRARIES
    $<$<BOOL:${USE_PORTMIXER}>:portmixer>
    lib-preferences-interface
 )
-audacity_library( lib-audio-devices "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-audio-devices "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

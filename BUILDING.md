@@ -30,7 +30,7 @@ export CMAKE_POLICY_VERSION_MINIMUM=3.5
 
 cmake -S . -B build -G "Unix Makefiles" \
     -DCMAKE_BUILD_TYPE=Release \
-    -Daudacity_use_libmpg123=system
+    -Doldassity_use_libmpg123=system
 
 cmake --build build --parallel
 ```
@@ -46,6 +46,11 @@ Launch with:
 ```sh
 oldassity
 ```
+
+CMake options use the `oldassity_` prefix. An initial configure also
+accepts legacy `audacity_` cache values. When both names are set, the
+Oldassity value wins. Use a fresh build directory when switching from
+the old target names. The application target is `Oldassity`.
 
 ## Rebuild
 

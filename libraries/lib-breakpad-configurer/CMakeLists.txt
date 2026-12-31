@@ -29,4 +29,4 @@ elseif(UNIX)
             internal/unix/CrashReportContext.cpp)
 endif()
 
-audacity_library( lib-breakpad-configurer "${SOURCES}" "${LIBRARIES}" "${DEFINES}" "" )
+oldassity_library( lib-breakpad-configurer "${SOURCES}" "${LIBRARIES}" "${DEFINES}" "" )

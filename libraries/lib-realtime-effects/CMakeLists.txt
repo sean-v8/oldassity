@@ -17,6 +17,6 @@ set( LIBRARIES
    lib-module-manager-interface
    lib-project-history-interface
 )
-audacity_library( lib-realtime-effects "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-realtime-effects "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

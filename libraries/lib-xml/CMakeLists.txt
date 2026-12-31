@@ -24,6 +24,6 @@ set( LIBRARIES
    PRIVATE
    expat::expat
 )
-audacity_library( lib-xml "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-xml "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

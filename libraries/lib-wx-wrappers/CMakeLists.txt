@@ -36,7 +36,7 @@ set( LIBRARIES
    wxwidgets::wxwidgets
 )
 
-audacity_library( lib-wx-wrappers "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-wx-wrappers "${SOURCES}" "${LIBRARIES}"
    ""
    "$<$<PLATFORM_ID:Linux,FreeBSD,OpenBSD,NetBSD,CYGWIN>:PkgConfig::GTK>"
 )

@@ -1,12 +1,12 @@
 
-set( TARGET Audacity )
+set( TARGET Oldassity )
 set( TARGET_ROOT ${topdir}/src )
 
 include (CheckFunctionExists)
 
 message( STATUS "========== Configuring ${TARGET} ==========" )
 
-# Allow modules to link against the Audacity executable
+# Allow modules to link against the Oldassity executable
 set( CMAKE_ENABLE_EXPORTS ON )
 
 add_executable( ${TARGET} )
@@ -29,7 +29,7 @@ elseif( GIT_FOUND )
       COMMAND
          ${CMAKE_COMMAND} -D GIT="${GIT_EXECUTABLE}"
                           -D "_PRVDIR=${_PRVDIR}"
-                          -P "${AUDACITY_MODULE_PATH}/Version.cmake"
+                          -P "${OLDASSITY_MODULE_PATH}/Version.cmake"
       WORKING_DIRECTORY
          ${topdir}
    )
@@ -1053,7 +1053,7 @@ if( CMAKE_VERSION VERSION_GREATER_EQUAL "3.16" AND NOT CCACHE_PROGRAM )
    )
 endif()
 
-audacity_append_common_compiler_options( OPTIONS "${${_OPT}use_pch}" )
+oldassity_append_common_compiler_options( OPTIONS "${${_OPT}use_pch}" )
 
 list( APPEND LDFLAGS
    PRIVATE
@@ -1338,8 +1338,8 @@ source_group(
     PREFIX
         "CMake"
     FILES
-        ${_INTDIR}/CMakeFiles/Audacity.dir/cmake_pch.cxx
-        ${_INTDIR}/CMakeFiles/Audacity.dir/cmake_pch.hxx
+        ${_INTDIR}/CMakeFiles/Oldassity.dir/cmake_pch.cxx
+        ${_INTDIR}/CMakeFiles/Oldassity.dir/cmake_pch.hxx
 )
 
 # Define AUDACITY_DLL_API
@@ -1353,7 +1353,7 @@ if(HAVE_CLOCK_GETTIME)
    list( APPEND DEFINES HAVE_CLOCK_GETTIME )
 endif()
 
-set( AUDACITY_LIBRARIES
+set( OLDASSITY_LIBRARIES
 # A sub-sequence of what is in libraries/CMakeLists.txt :
    lib-theme-resources-interface
    lib-graphics-interface
@@ -1371,47 +1371,47 @@ set( AUDACITY_LIBRARIES
 )
 
 if (USE_VST)
-   list( APPEND AUDACITY_LIBRARIES
+   list( APPEND OLDASSITY_LIBRARIES
       lib-vst-interface
    )
 endif()
 
 if (USE_LV2)
-   list( APPEND AUDACITY_LIBRARIES
+   list( APPEND OLDASSITY_LIBRARIES
       lib-lv2-interface
    )
 endif()
 
 if (${_OPT}use_ladspa)
-   list( APPEND AUDACITY_LIBRARIES
+   list( APPEND OLDASSITY_LIBRARIES
       lib-ladspa-interface
    )
 endif()
 
 if (${_OPT}has_vst3)
-   list( APPEND AUDACITY_LIBRARIES
+   list( APPEND OLDASSITY_LIBRARIES
       lib-vst3-interface
    )
 endif()
 
 if (USE_AUDIO_UNITS AND wxIS_MAC)
-   list(APPEND AUDACITY_LIBRARIES lib-audio-unit-interface)
+   list(APPEND OLDASSITY_LIBRARIES lib-audio-unit-interface)
 endif()
 
 if ( ${_OPT}has_networking )
-   list( APPEND AUDACITY_LIBRARIES
+   list( APPEND OLDASSITY_LIBRARIES
       lib-network-manager-interface
    )
 endif()
 
 if( ${_OPT}has_url_schemes_support )
-   list( APPEND AUDACITY_LIBRARIES
+   list( APPEND OLDASSITY_LIBRARIES
       lib-url-schemes-interface
    )
 endif()
 
 if( ${_OPT}has_audiocom_upload )
-   list( APPEND AUDACITY_LIBRARIES
+   list( APPEND OLDASSITY_LIBRARIES
       lib-cloud-audiocom-interface
    )
 endif()
@@ -1423,24 +1423,24 @@ if( ${_OPT}has_crashreports )
             CRASHREPORTER_NAME="$<TARGET_FILE_NAME:crashreporter>"
             CRASHPAD_HANDLER_NAME="crashpad_handler${CMAKE_EXECUTABLE_SUFFIX}"
       )
-      list( APPEND AUDACITY_LIBRARIES
+      list( APPEND OLDASSITY_LIBRARIES
          lib-crashpad-configurer-interface
       )
    elseif( ${_OPT}crashreport_backend STREQUAL "breakpad" )
-      list( APPEND AUDACITY_LIBRARIES
+      list( APPEND OLDASSITY_LIBRARIES
          lib-breakpad-configurer-interface
       )
    endif()
 endif()
 
-propagate_interesting_dependencies( ${TARGET} "${AUDACITY_LIBRARIES}" )
+propagate_interesting_dependencies( ${TARGET} "${OLDASSITY_LIBRARIES}" )
 
 target_sources( ${TARGET} PRIVATE ${HEADERS} ${SOURCES} ${RESOURCES} ${MAC_RESOURCES} ${WIN_RESOURCES} )
 target_compile_definitions( ${TARGET} PRIVATE ${DEFINES} )
 target_compile_options( ${TARGET} PRIVATE ${OPTIONS} )
 target_include_directories( ${TARGET} PRIVATE ${INCLUDES} )
 target_link_options( ${TARGET} PRIVATE ${LDFLAGS} )
-target_link_libraries( ${TARGET} PUBLIC ${AUDACITY_LIBRARIES} )
+target_link_libraries( ${TARGET} PUBLIC ${OLDASSITY_LIBRARIES} )
 target_link_libraries( ${TARGET} ${LIBRARIES} )
 
 if( CMAKE_VERSION VERSION_GREATER_EQUAL "3.16" AND NOT CCACHE_PROGRAM )
@@ -1518,10 +1518,10 @@ else()
 endif()
 
 # collect dependency information for third party libraries
-set( AUDACITY_NODE_ATTRIBUTES "shape=house" )
-append_node_attributes( AUDACITY_NODE_ATTRIBUTES ${TARGET} )
-list( APPEND GRAPH_EDGES "Audacity [${AUDACITY_NODE_ATTRIBUTES}]" )
-foreach( LIBRARY ${LIBRARIES} ${AUDACITY_LIBRARIES} )
+set( OLDASSITY_NODE_ATTRIBUTES "shape=house" )
+append_node_attributes( OLDASSITY_NODE_ATTRIBUTES ${TARGET} )
+list( APPEND GRAPH_EDGES "Oldassity [${OLDASSITY_NODE_ATTRIBUTES}]" )
+foreach( LIBRARY ${LIBRARIES} ${OLDASSITY_LIBRARIES} )
    if (NOT LIBRARY MATCHES "PUBLIC|PRIVATE|INTERFACE")
       canonicalize_node_name(LIBRARY "${LIBRARY}")
       list( APPEND GRAPH_EDGES "\"${TARGET}\" -> \"${LIBRARY}\"" )

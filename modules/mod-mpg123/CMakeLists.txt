@@ -15,4 +15,4 @@ if ( USE_LIBID3TAG )
       list ( APPEND LIBRARIES PRIVATE libid3tag::libid3tag)
 endif()
 
-audacity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_module( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

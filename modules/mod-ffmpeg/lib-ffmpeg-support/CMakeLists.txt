@@ -127,7 +127,7 @@ if (${_OPT}use_ffmpeg)
       list(APPEND DEFINITIONS PRIVATE _DARWIN_C_SOURCE )
    endif()
 
-   audacity_library( lib-ffmpeg-support "${SOURCES}" "${LIBRARIES}"
+   oldassity_library( lib-ffmpeg-support "${SOURCES}" "${LIBRARIES}"
       "${DEFINITIONS}" ""
    )
 

@@ -29,6 +29,6 @@ set( LIBRARIES
    lib-xml-interface
    lib-ipc-interface
 )
-audacity_library( lib-module-manager "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-module-manager "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

@@ -44,6 +44,6 @@ set( LIBRARIES
    PRIVATE
       lib-effects-interface      
 )
-audacity_library( lib-import-export "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-import-export "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

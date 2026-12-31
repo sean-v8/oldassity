@@ -151,28 +151,28 @@ endfunction()
 # To get NuGet to work, you have to add the VS_PACKAGE_REFERENCES
 # property to a target. This target must NOT be a UTILITY target,
 # which is what we use to compile the message catalogs and assemble
-# the manual. We could add that property to the Audacity target and
+# the manual. We could add that property to the Oldassity target and
 # CMake would add the required nodes to the VS project. And when the
-# Audacity target is built, the NuGet packages would get automatically
+# Oldassity target is built, the NuGet packages would get automatically
 # downloaded. This also means that the locale and manual targets
-# must be dependent on the Audacity target so the packages would get
+# must be dependent on the Oldassity target so the packages would get
 # downloaded before they execute. This would be handled by the CMake
 # provided ALL_BUILD target which is, by default, set as the startup
 # project in Visual Studio. Sweet right? Well, not quite...
 #
-# We want the Audacity target to be the startup project to provide
+# We want the Oldassity target to be the startup project to provide
 # easier debugging. But, if we do that, the ALL_BUILD target is no
-# longer "in control" and any dependents of the Audacity target would
+# longer "in control" and any dependents of the Oldassity target would
 # not get built. So, targets like "nyquist" and "plug-ins" would have
 # to be manually built. This is not what we want since Nyquist would
-# not be available during Audacity debugging because the Nyquist runtime
-# would not be copied into the destination folder alonside the Audacity
+# not be available during Oldassity debugging because the Nyquist runtime
+# would not be copied into the destination folder alonside the Oldassity
 # executable.
 #
 # To remedy this conundrum, we simply download the NuGet packages
-# ourselves and make the Audacity target dependent on the targets
+# ourselves and make the Oldassity target dependent on the targets
 # mentioned above. This ensures that the dest folder is populated
-# and laid out like Audacity expects.
+# and laid out like Oldassity expects.
 #
 function( nuget_package dir name version )
    # Generate the full package directory name
@@ -221,7 +221,7 @@ macro( check_for_platform_version )
 endmacro()
 
 # To be used to compile all C++ in the application and modules
-function( audacity_append_common_compiler_options var use_pch )
+function( oldassity_append_common_compiler_options var use_pch )
    if( NOT use_pch )
       list( APPEND ${var}
          PRIVATE
@@ -339,15 +339,15 @@ function( canonicalize_node_name var node )
    set( "${var}" "${node}" PARENT_SCOPE )
 endfunction()
 
-define_property(TARGET PROPERTY AUDACITY_GRAPH_DEPENDENCIES
+define_property(TARGET PROPERTY OLDASSITY_GRAPH_DEPENDENCIES
    BRIEF_DOCS
       "Propagates information used in generating a target dependency diagram"
    FULL_DOCS
-      "Audacity uses this at configuration time only, not generation time."
+      "Oldassity uses this at configuration time only, not generation time."
 )
 
 function( append_node_attributes var target )
-   get_target_property( dependencies ${target} AUDACITY_GRAPH_DEPENDENCIES )
+   get_target_property( dependencies ${target} OLDASSITY_GRAPH_DEPENDENCIES )
    set( color "lightpink" )
    if( NOT "wxwidgets::wxwidgets" IN_LIST dependencies )
       # Toolkit neutral targets
@@ -380,7 +380,7 @@ function (propagate_interesting_dependencies target direct_dependencies )
          continue()
       endif ()
       get_target_property( more_dependencies
-         ${direct_dependency} AUDACITY_GRAPH_DEPENDENCIES )
+         ${direct_dependency} OLDASSITY_GRAPH_DEPENDENCIES )
       if ( more_dependencies )
          list( APPEND interesting_dependencies ${more_dependencies} )
       endif ()
@@ -394,7 +394,7 @@ function (propagate_interesting_dependencies target direct_dependencies )
    endforeach()
    list( REMOVE_DUPLICATES interesting_dependencies )
    set_target_properties( ${target} PROPERTIES
-      AUDACITY_GRAPH_DEPENDENCIES "${interesting_dependencies}" )
+      OLDASSITY_GRAPH_DEPENDENCIES "${interesting_dependencies}" )
 endfunction()
 
 function(collect_edges TARGET IMPORT_TARGETS LIBTYPE)
@@ -433,7 +433,7 @@ function ( make_interface_alias TARGET REAL_LIBTYTPE )
          INTERFACE_INCLUDE_DIRECTORIES
          INTERFACE_COMPILE_DEFINITIONS
          INTERFACE_LINK_LIBRARIES
-	 AUDACITY_GRAPH_DEPENDENCIES
+	 OLDASSITY_GRAPH_DEPENDENCIES
       )
          get_target_property( PROPS "${TARGET}" "${PROP}" )
          if (PROPS)
@@ -445,7 +445,7 @@ function ( make_interface_alias TARGET REAL_LIBTYTPE )
    endif()
 endfunction()
 
-function( audacity_module_fn NAME SOURCES IMPORT_TARGETS
+function( oldassity_module_fn NAME SOURCES IMPORT_TARGETS
    ADDITIONAL_DEFINES ADDITIONAL_LIBRARIES LIBTYPE )
 
    set( TARGET ${NAME} )
@@ -537,7 +537,7 @@ function( audacity_module_fn NAME SOURCES IMPORT_TARGETS
    # Compute compilation options.
    # Perhaps a another function argument in future to customize this too.
    set( OPTIONS )
-   audacity_append_common_compiler_options( OPTIONS NO )
+   oldassity_append_common_compiler_options( OPTIONS NO )
 
    organize_source( "${TARGET_ROOT}" "" "${SOURCES}" )
    target_sources( ${TARGET} PRIVATE ${SOURCES} )
@@ -583,14 +583,14 @@ endfunction()
 # other targets, and link to them.
 # More defines, and more target libraries (maybe generator expressions)
 # may be given too.
-macro( audacity_module NAME SOURCES IMPORT_TARGETS
+macro( oldassity_module NAME SOURCES IMPORT_TARGETS
    ADDITIONAL_DEFINES ADDITIONAL_LIBRARIES )
    # The extra indirection of a function call from this macro, and
    # re-assignment of GRAPH_EDGES, is so that a module definition may
    # call this macro, and it will (correctly) collect edges for the
    # CMakeLists.txt in the directory above it; but otherwise we take
    # advantage of function scoping of variables.
-   audacity_module_fn(
+   oldassity_module_fn(
       "${NAME}"
       "${SOURCES}"
       "${IMPORT_TARGETS}"
@@ -608,10 +608,10 @@ endmacro()
 # other targets, and link to them.
 # More defines, and more target libraries (maybe generator expressions)
 # may be given too.
-macro( audacity_library NAME SOURCES IMPORT_TARGETS
+macro( oldassity_library NAME SOURCES IMPORT_TARGETS
    ADDITIONAL_DEFINES ADDITIONAL_LIBRARIES )
    # ditto comment in the previous macro
-   audacity_module_fn(
+   oldassity_module_fn(
       "${NAME}"
       "${SOURCES}"
       "${IMPORT_TARGETS}"
@@ -624,7 +624,7 @@ endmacro()
 
 # A special macro for header only libraries
 
-macro( audacity_header_only_library NAME SOURCES IMPORT_TARGETS
+macro( oldassity_header_only_library NAME SOURCES IMPORT_TARGETS
    ADDITIONAL_DEFINES )
    # ditto comment in the previous macro
    add_library( ${NAME} INTERFACE )
@@ -652,7 +652,7 @@ endmacro()
 #
 #     name     suffix for the cmake user options
 #
-#     symbol   suffix for the "USE_<symbol>" variable that the Audacity
+#     symbol   suffix for the "USE_<symbol>" variable that the Oldassity
 #              target uses to include/exclude functionality.
 #
 #     required Determines if the library is required or not.  If it is,
@@ -715,7 +715,7 @@ function( addlib dir name symbol required check )
       return()
    endif()
 
-   # Let the Audacity target know that this library will be used
+   # Let the Oldassity target know that this library will be used
    set( USE_${symbol} ON CACHE INTERNAL "" FORCE )
 
    if ( TARGET "${TARGET}" )

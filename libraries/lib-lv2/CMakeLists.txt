@@ -31,6 +31,6 @@ set( LIBRARIES
    lib-effects-interface
    lv2
 )
-audacity_library( lib-lv2 "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-lv2 "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

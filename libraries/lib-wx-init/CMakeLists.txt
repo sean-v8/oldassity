@@ -55,6 +55,6 @@ set( LIBRARIES
    lib-sentry-reporting-interface
 )
 
-audacity_library( lib-wx-init "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-wx-init "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

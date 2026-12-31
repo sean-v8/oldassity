@@ -29,4 +29,4 @@ set( LIBRARIES
    wxBase
 )
 
-audacity_library( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )
+oldassity_library( ${TARGET} "${SOURCES}" "${LIBRARIES}" "" "" )

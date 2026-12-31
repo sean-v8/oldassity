@@ -44,4 +44,4 @@ PRIVATE
 set ( DEFINES INTERFACE "HAS_NETWORKING" )
 
 
-audacity_library( ${TARGET} "${SOURCES}" "${LIBRARIES}" "${DEFINES}" "" )
+oldassity_library( ${TARGET} "${SOURCES}" "${LIBRARIES}" "${DEFINES}" "" )

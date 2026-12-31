@@ -31,6 +31,6 @@ set( LIBRARIES
    PRIVATE
    libsoxr
 )
-audacity_library( lib-math "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-math "${SOURCES}" "${LIBRARIES}"
    "" ""
 )

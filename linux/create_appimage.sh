@@ -4,7 +4,7 @@
 
 set -euxo pipefail
 
-readonly appdir="$1" # input path (Audacity install directory)
+readonly appdir="$1" # input path (Oldassity install directory)
 readonly appimage="$2" # output path to use for created AppImage
 
 #============================================================================
@@ -191,9 +191,9 @@ appimagetool_args=(
     # none
 )
 
-if [[ "${AUDACITY_UPDATE_INFO-}" ]]; then
+if [[ "${OLDASSITY_UPDATE_INFO-}" ]]; then
     # Enable updates. See https://github.com/AppImage/AppImageSpec/blob/master/draft.md#update-information
-    appimagetool_args+=( --updateinformation="${AUDACITY_UPDATE_INFO}" )
+    appimagetool_args+=( --updateinformation="${OLDASSITY_UPDATE_INFO}" )
 else
     echo >&2 "$0: Automatic updates disabled"
 fi

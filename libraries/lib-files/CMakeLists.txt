@@ -29,6 +29,6 @@ set( LIBRARIES
    lib-exceptions-interface
    lib-preferences-interface
 )
-audacity_library( lib-files "${SOURCES}" "${LIBRARIES}"
+oldassity_library( lib-files "${SOURCES}" "${LIBRARIES}"
    "" ""
 )
