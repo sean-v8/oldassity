@@ -70,7 +70,7 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
       struct History;
       std::unique_ptr<History> history;
       History *previous;
-      static thread_local History *current;
+      static History *&Current() noexcept;
       friend class Sequence;
    };
 
@@ -88,7 +88,7 @@ class WAVE_TRACK_API Sequence final : public XMLTagHandler{
       struct Views;
       std::unique_ptr<Views> views;
       Views *previous;
-      static thread_local Views *current;
+      static Views *&Current() noexcept;
       friend class Sequence;
    };
 

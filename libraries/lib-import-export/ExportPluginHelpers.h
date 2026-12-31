@@ -50,7 +50,7 @@ public:
 
    private:
       friend class ExportPluginHelpers;
-      static thread_local const PreparedInputScope *sCurrent;
+      static const PreparedInputScope *&Current() noexcept;
       const TrackList &mTracks;
       const PreparedInput &mInput;
       const double mStart, mEnd, mRate;

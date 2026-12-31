@@ -93,17 +93,21 @@ struct Sequence::EditScope::History {
    }
 };
 
-thread_local Sequence::EditScope::History *Sequence::EditScope::current{};
+Sequence::EditScope::History *&Sequence::EditScope::Current() noexcept
+{
+   static thread_local History *slot{};
+   return slot;
+}
 
 Sequence::EditScope::EditScope(bool enabled)
-   : history{enabled ? std::make_unique<History>() : nullptr}, previous{current}
+   : history{enabled ? std::make_unique<History>() : nullptr}, previous{Current()}
 {
-   current = history.get();
+   Current() = history.get();
 }
 
 Sequence::EditScope::~EditScope()
 {
-   current = previous;
+   Current() = previous;
 }
 
 namespace {
@@ -154,15 +158,19 @@ struct Sequence::PreviewScope::Views {
    }
 };
 
-thread_local Sequence::PreviewScope::Views *Sequence::PreviewScope::current{};
-
-Sequence::PreviewScope::PreviewScope()
-   : views{std::make_unique<Views>()}, previous{current}
+Sequence::PreviewScope::Views *&Sequence::PreviewScope::Current() noexcept
 {
-   current = views.get();
+   static thread_local Views *slot{};
+   return slot;
 }
 
-Sequence::PreviewScope::~PreviewScope() { current = previous; }
+Sequence::PreviewScope::PreviewScope()
+   : views{std::make_unique<Views>()}, previous{Current()}
+{
+   Current() = views.get();
+}
+
+Sequence::PreviewScope::~PreviewScope() { Current() = previous; }
 
 std::vector<SampleBlockPtr> Sequence::PreviewScope::Reuse(
    const SampleBlockPtr &source, const float *data, size_t count,
@@ -1348,8 +1356,8 @@ AudioSegmentSampleView Sequence::GetFloatSampleView(
       const auto b = FindBlock(cursor);
       const SeqBlock& block = mBlock[b];
       blockViews.push_back(block.sb->GetFloatSampleView(mayThrow));
-      if (PreviewScope::current && mayThrow && mSampleFormats.Stored() == floatSample)
-         PreviewScope::current->Keep(block.sb, blockViews.back());
+      if (PreviewScope::Current() && mayThrow && mSampleFormats.Stored() == floatSample)
+         PreviewScope::Current()->Keep(block.sb, blockViews.back());
       cursor = block.start + block.sb->GetSampleCount();
    }
    return { std::move(blockViews), sequenceOffset, length };
@@ -1386,9 +1394,9 @@ bool Sequence::Get(int b, samplePtr buffer, sampleFormat format,
 
       if (! Read(buffer, format, block, bstart, blen, mayThrow) )
          result = false;
-      else if (EditScope::current && format == floatSample &&
+      else if (EditScope::Current() && format == floatSample &&
                mSampleFormats.Stored() == floatSample)
-         EditScope::current->Remember(block.sb, bstart, buffer, blen);
+         EditScope::Current()->Remember(block.sb, bstart, buffer, blen);
 
       len -= blen;
       buffer += (blen * SAMPLE_SIZE(format));
@@ -1473,9 +1481,9 @@ void Sequence::SetSamples(constSamplePtr buffer, sampleFormat format,
       // we copy the old block entirely into memory, dereference it,
       // make the change, and then write the NEW block to disk.
 
-      const auto originalSamples = EditScope::current && blen && useBuffer &&
+      const auto originalSamples = EditScope::Current() && blen && useBuffer &&
          dstFormat == floatSample && format == floatSample
-         ? EditScope::current->Find(block.sb, bstart, blen) : nullptr;
+         ? EditScope::Current()->Find(block.sb, bstart, blen) : nullptr;
       if (originalSamples &&
           std::memcmp(originalSamples, useBuffer, blen * sizeof(float)) == 0) {
          // newBlock already contains the immutable original, including any

@@ -19,19 +19,22 @@
 #include "ExportPlugin.h"
 #include "StretchingSequence.h"
 
-thread_local const ExportPluginHelpers::PreparedInputScope *
-   ExportPluginHelpers::PreparedInputScope::sCurrent = nullptr;
+const ExportPluginHelpers::PreparedInputScope *&ExportPluginHelpers::PreparedInputScope::Current() noexcept
+{
+   static thread_local const PreparedInputScope *slot{};
+   return slot;
+}
 
 ExportPluginHelpers::PreparedInputScope::PreparedInputScope(
    const TrackList &tracks, const PreparedInput &input, double start, double end, double rate)
-   : mTracks{tracks}, mInput{input}, mStart{start}, mEnd{end}, mRate{rate}, mPrevious{sCurrent}
+   : mTracks{tracks}, mInput{input}, mStart{start}, mEnd{end}, mRate{rate}, mPrevious{Current()}
 {
-   sCurrent = this;
+   Current() = this;
 }
 
 ExportPluginHelpers::PreparedInputScope::~PreparedInputScope()
 {
-   sCurrent = mPrevious;
+   Current() = mPrevious;
 }
 
 //Create a mixer by computing the time warp factor
@@ -44,7 +47,7 @@ std::unique_ptr<Mixer> ExportPluginHelpers::CreateMixer(const TrackList &tracks,
          const std::function<EffectObserver(const WaveTrack &)> &observe)
 {
    Mixer::Inputs inputs;
-   const auto *scope = PreparedInputScope::sCurrent;
+   const auto *scope = PreparedInputScope::Current();
    const bool matchesScope = scope && &scope->mTracks == &tracks &&
       scope->mStart == startTime && scope->mEnd == stopTime && scope->mRate == outRate;
    const auto &prepare = !preparedInput && matchesScope ? scope->mInput : preparedInput;
