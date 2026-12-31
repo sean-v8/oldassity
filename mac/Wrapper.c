@@ -47,7 +47,7 @@ int main(int argc, char *argv[])
    // change argv[0] so that `ps` will show the actually running binary
    argv[0] = path;
 
-   if (!getenv("AUDACITY_PRESERVE_LIBRARY_PATH")) {
+   if (!getenv("OLDASSITY_PRESERVE_LIBRARY_PATH") && !getenv("AUDACITY_PRESERVE_LIBRARY_PATH")) {
       unsetenv("DYLD_LIBRARY_PATH");
    }
 

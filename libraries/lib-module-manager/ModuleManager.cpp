@@ -214,16 +214,15 @@ ModuleManager::~ModuleManager()
 // static
 void ModuleManager::FindModules(FilePaths &files)
 {
-   const auto &audacityPathList = FileNames::AudacityPathList();
+   const auto &searchPaths = FileNames::AudacityPathList();
    FilePaths pathList;
-   wxString pathVar;
+   for (const auto *key : {wxT("OLDASSITY_MODULES_PATH"), wxT("AUDACITY_MODULES_PATH")}) {
+      const wxString paths = wxGetenv(key);
+      if (!paths.empty())
+         FileNames::AddMultiPathsToPathList(paths, pathList);
+   }
 
-   // Code from LoadLadspa that might be useful in load modules.
-   pathVar = wxGetenv(wxT("AUDACITY_MODULES_PATH"));
-   if (!pathVar.empty())
-      FileNames::AddMultiPathsToPathList(pathVar, pathList);
-
-   for (const auto &path : audacityPathList) {
+   for (const auto &path : searchPaths) {
       wxString prefix = path + wxFILE_SEP_PATH;
       FileNames::AddUniquePathToPathList(prefix + wxT("modules"),
                                          pathList);

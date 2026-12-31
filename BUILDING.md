@@ -52,6 +52,12 @@ accepts legacy `audacity_` cache values. When both names are set, the
 Oldassity value wins. Use a fresh build directory when switching from
 the old target names. The application target is `Oldassity`.
 
+On Linux, use `OLDASSITY_PATH` for extra resource directories and
+`OLDASSITY_MODULES_PATH` for extra module directories. Existing
+`AUDACITY_PATH` and `AUDACITY_MODULES_PATH` entries are still searched.
+The macOS launcher also understands `OLDASSITY_PRESERVE_LIBRARY_PATH`
+and its older `AUDACITY_` spelling.
+
 ## Rebuild
 
 For subsequent builds:

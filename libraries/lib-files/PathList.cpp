@@ -42,14 +42,14 @@ void FileNames::InitializePathList()
    //
    // Paths: set search path and temp dir path
    //
-   FilePaths audacityPathList;
+   FilePaths searchPaths;
 
 #ifdef __WXGTK__
    const auto portablePrefix = wxPathOnly(wxPathOnly(programPath));
 
    // Make sure install prefix is set so wxStandardPath resolves paths properly
    if (wxDirExists(portablePrefix + L"/share/" wxT(OLDASSITY_NAME))) {
-      // use prefix relative to executable location to make Audacity portable
+      // use prefix relative to executable location to make Oldassity portable
       standardPaths.SetInstallPrefix(portablePrefix);
    } else {
       // fallback to hard-coded prefix set during configuration
@@ -58,10 +58,10 @@ void FileNames::InitializePathList()
    wxString installPrefix = standardPaths.GetInstallPrefix();
 
    /* Search path (for plug-ins, translations etc) is (in this order):
-      * The AUDACITY_PATH environment variable
+      * OLDASSITY_PATH followed by the legacy search path
       * The current directory
       * The user's "~/.audacity-data" or "Portable Settings" directory
-      * The user's "~/.audacity-files" directory
+      * The user's application-specific files directory
       * The "share" and "share/doc" directories in their install path */
    wxString home = wxGetHomeDir();
 
@@ -77,21 +77,25 @@ void FileNames::InitializePathList()
          wxT("/var/tmp/oldassity-%s"), wxGetUserId() ) );
    }
 
-// DA: Path env variable.
+   const wxString appPath = wxGetenv(wxT("OLDASSITY_PATH"));
+   if (!appPath.empty())
+      FileNames::AddMultiPathsToPathList(appPath, searchPaths);
+
+   // Continue to honor user-supplied search paths from older launchers.
 #ifndef EXPERIMENTAL_DA
    wxString pathVar = wxGetenv(wxT("AUDACITY_PATH"));
 #else
    wxString pathVar = wxGetenv(wxT("DARKAUDACITY_PATH"));
 #endif
    if (!pathVar.empty())
-      FileNames::AddMultiPathsToPathList(pathVar, audacityPathList);
-   FileNames::AddUniquePathToPathList(::wxGetCwd(), audacityPathList);
+      FileNames::AddMultiPathsToPathList(pathVar, searchPaths);
+   FileNames::AddUniquePathToPathList(::wxGetCwd(), searchPaths);
 
    const auto progPath = wxPathOnly(programPath);
 
-   FileNames::AddUniquePathToPathList(progPath, audacityPathList);
+   FileNames::AddUniquePathToPathList(progPath, searchPaths);
    // Add the path to modules:
-   FileNames::AddUniquePathToPathList(progPath + L"/lib/" wxT(OLDASSITY_NAME), audacityPathList);
+   FileNames::AddUniquePathToPathList(progPath + L"/lib/" wxT(OLDASSITY_NAME), searchPaths);
 
 #if !defined(__WXMSW__)
    // On Unix systems, the common directory structure is
@@ -101,46 +105,46 @@ void FileNames::InitializePathList()
 
    if (!progParentPath.IsEmpty())
    {
-      FileNames::AddUniquePathToPathList(progParentPath + L"/lib/" wxT(OLDASSITY_NAME), audacityPathList);
-      FileNames::AddUniquePathToPathList(progParentPath + L"/lib", audacityPathList);
+      FileNames::AddUniquePathToPathList(progParentPath + L"/lib/" wxT(OLDASSITY_NAME), searchPaths);
+      FileNames::AddUniquePathToPathList(progParentPath + L"/lib", searchPaths);
    }
 
 #if HAVE_GET_LIBRARY_PATH
    const wxString thisLibPath = GetLibraryPath();
    if (!thisLibPath.IsEmpty())
-      FileNames::AddUniquePathToPathList(wxPathOnly(thisLibPath), audacityPathList);
+      FileNames::AddUniquePathToPathList(wxPathOnly(thisLibPath), searchPaths);
 #endif
 #endif
 
-   FileNames::AddUniquePathToPathList(FileNames::DataDir(), audacityPathList);
+   FileNames::AddUniquePathToPathList(FileNames::DataDir(), searchPaths);
 
 #ifdef OLDASSITY_NAME
    FileNames::AddUniquePathToPathList(wxString::Format(wxT("%s/.%s-files"),
       home, wxT(OLDASSITY_NAME)),
-      audacityPathList);
+      searchPaths);
    FileNames::AddUniquePathToPathList(FileNames::ModulesDir(),
-      audacityPathList);
+      searchPaths);
    FileNames::AddUniquePathToPathList(wxString::Format(installPrefix + L"/share/%s", wxT(OLDASSITY_NAME)),
-      audacityPathList);
+      searchPaths);
    FileNames::AddUniquePathToPathList(wxString::Format(installPrefix + L"/share/doc/%s", wxT(OLDASSITY_NAME)),
-      audacityPathList);
+      searchPaths);
 #else //OLDASSITY_NAME
    FileNames::AddUniquePathToPathList(wxString::Format(wxT("%s/.audacity-files"),
       home),
-      audacityPathList);
+      searchPaths);
    FileNames::AddUniquePathToPathList(FileNames::ModulesDir(),
-      audacityPathList);
+      searchPaths);
    FileNames::AddUniquePathToPathList(installPrefix + L"/share/audacity",
-      audacityPathList);
+      searchPaths);
    FileNames::AddUniquePathToPathList(installPrefix + L"/share/doc/audacity",
-      audacityPathList);
+      searchPaths);
 #endif //OLDASSITY_NAME
 
    FileNames::AddUniquePathToPathList(installPrefix + L"/share/locale",
-      audacityPathList);
+      searchPaths);
 
    FileNames::AddUniquePathToPathList(wxString::Format(wxT("./locale")),
-      audacityPathList);
+      searchPaths);
 
 #endif //__WXGTK__
 
@@ -158,12 +162,12 @@ void FileNames::InitializePathList()
 
 
 
-   // On Mac and Windows systems, use the directory which contains Audacity.
+   // On Mac and Windows systems, use the directory which contains Oldassity.
 #ifdef __WXMSW__
-   // On Windows, the path to the Audacity program is programPath
+   // On Windows, the path to the Oldassity program is programPath
    const auto progPath = wxPathOnly(programPath);
-   FileNames::AddUniquePathToPathList(progPath, audacityPathList);
-   FileNames::AddUniquePathToPathList(progPath + wxT("\\Languages"), audacityPathList);
+   FileNames::AddUniquePathToPathList(progPath, searchPaths);
+   FileNames::AddUniquePathToPathList(progPath + wxT("\\Languages"), searchPaths);
 
    // See bug #1271 for explanation of location
    tmpDirLoc = FileNames::MkDir(wxStandardPaths::Get().GetUserLocalDataDir());
@@ -172,19 +176,19 @@ void FileNames::InitializePathList()
 #endif //__WXWSW__
 
 #ifdef __WXMAC__
-   // On Mac OS X, the path to the Audacity program is programPath
+   // On Mac OS X, the path to the Oldassity program is programPath
    const auto progPath = wxPathOnly(programPath);
 
-   FileNames::AddUniquePathToPathList(progPath, audacityPathList);
-   // If Audacity is a "bundle" package, then the root directory is
+   FileNames::AddUniquePathToPathList(progPath, searchPaths);
+   // If Oldassity is a "bundle" package, then the root directory is
    // the great-great-grandparent of the directory containing the executable.
-   //FileNames::AddUniquePathToPathList(progPath + wxT("/../../../"), audacityPathList);
+   //FileNames::AddUniquePathToPathList(progPath + wxT("/../../../"), searchPaths);
 
    // These allow for searching the "bundle"
    FileNames::AddUniquePathToPathList(
-      progPath + wxT("/../"), audacityPathList);
+      progPath + wxT("/../"), searchPaths);
    FileNames::AddUniquePathToPathList(
-      progPath + wxT("/../Resources"), audacityPathList);
+      progPath + wxT("/../Resources"), searchPaths);
 
    // JKC Bug 1220: Using an actual temp directory for session data on Mac was
    // wrong because it would get cleared out on a reboot.
@@ -197,5 +201,5 @@ void FileNames::InitializePathList()
    //   wxGetUserId() ) );
 #endif //__WXMAC__
 
-   FileNames::SetAudacityPathList( std::move( audacityPathList ) );
+   FileNames::SetAudacityPathList( std::move( searchPaths ) );
 }
