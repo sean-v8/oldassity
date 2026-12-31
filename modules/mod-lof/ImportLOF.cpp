@@ -198,7 +198,7 @@ std::unique_ptr<ImportFileHandle> LOFImportPlugin::Open(
       // At least we should get a size more than: <token> + <space> + <filename>.
       if (count > (lofToken.length() + sizeof(' ') + 1))
       {
-          // Audacity can import list from LOF only with BOM or ASCII,
+          // Oldassity can import list from LOF only with BOM or ASCII,
           // each other text (like unicode without BOM, bin, etc) can't be recognized.
 
           // UTF-16 BOM checker.

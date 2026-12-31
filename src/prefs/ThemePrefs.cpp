@@ -75,7 +75,7 @@ static bool ConfirmSave()
 ThemePrefs::ThemePrefs(wxWindow * parent, wxWindowID winid)
 /* i18n-hint: A theme is a consistent visual style across an application's
  graphical user interface, including choices of colors, and similarity of images
- such as those on button controls.  Audacity can load and save alternative
+ such as those on button controls.  Oldassity can load and save alternative
  themes. */
 :  PrefsPanel(parent, winid, XO("Theme"))
 {

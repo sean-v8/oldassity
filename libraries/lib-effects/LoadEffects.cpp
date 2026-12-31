@@ -104,7 +104,7 @@ wxString BuiltinEffectsModule::GetVersion() const
 
 TranslatableString BuiltinEffectsModule::GetDescription() const
 {
-   return XO("Provides builtin effects to Audacity");
+   return XO("Provides builtin effects to Oldassity");
 }
 
 // ============================================================================

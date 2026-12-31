@@ -100,7 +100,7 @@ wxString LV2EffectsModule::GetVersion() const
 
 TranslatableString LV2EffectsModule::GetDescription() const
 {
-   return XO("Provides LV2 Effects support to Audacity");
+   return XO("Provides LV2 Effects support to Oldassity");
 }
 
 // ============================================================================

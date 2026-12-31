@@ -100,7 +100,7 @@ int ProjectFSCK(
          auto msg =
 XO("Project check of \"%s\" folder \
 \ndetected %lld missing external audio file(s) \
-\n('aliased files'). There is no way for Audacity \
+\n('aliased files'). There is no way for Oldassity \
 \nto recover these files automatically. \
 \n\nIf you choose the first or second option below, \
 \nyou can try to find and restore the missing files \
@@ -190,7 +190,7 @@ XO("Project check of \"%s\" folder \
          auto msg =
 XO("Project check of \"%s\" folder \
 \ndetected %lld missing alias (.auf) blockfile(s). \
-\nAudacity can fully regenerate these files \
+\nOldassity can fully regenerate these files \
 \nfrom the current audio in the project.")
             .Format(
                dm.GetProjectName(), (long long) missingAUFHash.size() );
@@ -261,7 +261,7 @@ XO("Project check of \"%s\" folder \
 XO("Project check of \"%s\" folder \
 \ndetected %lld missing audio data (.au) blockfile(s), \
 \nprobably due to a bug, system crash, or accidental \
-\ndeletion. There is no way for Audacity to recover \
+\ndeletion. There is no way for Oldassity to recover \
 \nthese missing files automatically. \
 \n\nIf you choose the first or second option below, \
 \nyou can try to find and restore the missing files \

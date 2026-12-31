@@ -1371,7 +1371,7 @@ void NyqBench::OnAbout(wxCommandEvent & e)
    i.AddArtist(_("Tango Icon Gallery (toolbar icons)"));
    i.AddDeveloper(_("Leland Lucius"));
    i.SetCopyright(_("(C) 2009 by Leland Lucius"));
-   i.SetDescription(_("External Audacity module which provides a simple IDE for writing effects."));
+   i.SetDescription(_("External Oldassity module which provides a simple IDE for writing effects."));
    i.SetName(_("Nyquist Effect Workbench"));
    i.SetVersion(__TDATE__);
 

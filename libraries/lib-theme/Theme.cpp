@@ -621,7 +621,7 @@ void ThemeBase::CreateImageCache()
    BasicUI::ShowMessageBox(
 /* i18n-hint: A theme is a consistent visual style across an application's
 graphical user interface, including choices of colors, and similarity of images
-such as those on button controls.  Audacity can load and save alternative
+such as those on button controls.  Oldassity can load and save alternative
 themes. */
       XO("Themes written to:\n  %s/*/%s.")
          .Format( GetFilePath(), ImageCacheFileName ));
@@ -974,7 +974,7 @@ bool ThemeBase::ReadImageCache( teThemeType type, bool bOkIfNotFound)
          // Or some experiment is being tried with NEW formats for it.
          ShowMessageBox(
             XO(
-"Audacity could not read its default theme.\nPlease report the problem."));
+"Oldassity could not read its default theme.\nPlease report the problem."));
          return false;
       }
       //wxLogDebug("Read %i by %i", ImageCache.GetWidth(), ImageCache.GetHeight() );
@@ -1065,7 +1065,7 @@ void ThemeBase::LoadOneThemeComponents( teThemeType id, bool bOkIfNotFound )
                ShowMessageBox(
                   XO(
                /* i18n-hint: Do not translate png.  It is the name of a file format.*/
-"Audacity could not load file:\n  %s.\nBad png format perhaps?")
+"Oldassity could not load file:\n  %s.\nBad png format perhaps?")
                      .Format( FileName ));
                return;
             }

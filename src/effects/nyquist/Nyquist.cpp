@@ -2184,7 +2184,7 @@ bool NyquistEffect::Parse(
          // This is an unsupported plug-in version
          mOK = false;
          mInitError = XO(
-"This version of Audacity does not support Nyquist plug-in version %ld")
+"This version of Oldassity does not support Nyquist plug-in version %ld")
             .Format( v );
          return true;
       }

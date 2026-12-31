@@ -94,7 +94,7 @@ wxString VSTEffectsModule::GetVersion() const
 
 TranslatableString VSTEffectsModule::GetDescription() const
 {
-   return XO("Adds the ability to use VST effects in Audacity.");
+   return XO("Adds the ability to use VST effects in Oldassity.");
 }
 
 // ============================================================================

@@ -1123,7 +1123,7 @@ ProgressResult TimerRecordDialog::PreActionDelay(int iActionIndex, TimerRecordCo
    auto sAction = Verbatim( m_pTimerAfterCompleteChoiceCtrl
       ->GetString(iActionIndex) );
 
-   /* i18n-hint: %s is one of "Do nothing", "Exit Audacity", "Restart system",
+   /* i18n-hint: %s is one of "Do nothing", "Exit Oldassity", "Restart system",
       or "Shutdown system", and
       "in" means after a duration of time, shown below this string */
    auto sCountdownLabel = XO("%s in:").Format( sAction );

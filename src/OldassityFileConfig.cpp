@@ -162,7 +162,7 @@ void AudacityFileConfig::Warn() const
                "the disk is full or you do not have write permissions to the file. "
                "\n\n"
                "You can attempt to correct the issue and then click \"Retry\" to continue.\n\n"
-               "If you choose to \"Quit Audacity\", your project may be left in an unsaved "
+               "If you choose to \"Quit Oldassity\", your project may be left in an unsaved "
                "state which will be recovered the next time you open it.")
             .Format(mLocalFilename),
             false,

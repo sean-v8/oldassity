@@ -150,7 +150,7 @@ wxString AudioUnitEffectsModule::GetVersion() const
 
 TranslatableString AudioUnitEffectsModule::GetDescription() const
 {
-   return XO("Provides Audio Unit Effects support to Audacity");
+   return XO("Provides Audio Unit Effects support to Oldassity");
 }
 
 // ============================================================================

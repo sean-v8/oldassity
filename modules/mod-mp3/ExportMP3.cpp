@@ -501,7 +501,7 @@ public:
       S.StartVerticalLay(true);
       {
          S.AddTitle(
-            XO("Audacity needs the file %s to create MP3s.")
+            XO("Oldassity needs the file %s to create MP3s.")
                .Format( mName ) );
 
          S.SetBorder(3);
@@ -1117,7 +1117,7 @@ bool MP3Exporter::InitLibraryExternal(wxString libpath)
          beVersion(&v);
 
          mBladeVersion = XO(
-"You are linking to lame_enc.dll v%d.%d. This version is not compatible with Audacity %d.%d.%d.\nPlease download the latest version of 'LAME for Audacity'.")
+"You are linking to lame_enc.dll v%d.%d. This version is not compatible with Oldassity %d.%d.%d.\nPlease download the latest version of 'LAME for Audacity'.")
             .Format(
                v.byMajorVersion,
                v.byMinorVersion,

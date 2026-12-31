@@ -111,7 +111,7 @@ wxString VST3EffectsModule::GetVersion() const
 
 TranslatableString VST3EffectsModule::GetDescription() const
 {
-   return XO("Adds the ability to use VST3 effects in Audacity.");
+   return XO("Adds the ability to use VST3 effects in Oldassity.");
 }
 
 bool VST3EffectsModule::Initialize()
