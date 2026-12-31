@@ -452,7 +452,7 @@ void InitCrashreports()
    if(databasePath.DirExists())
    {
       const auto sentryRelease = wxString::Format(
-         "audacity@%d.%d.%d", AUDACITY_VERSION, AUDACITY_RELEASE, AUDACITY_REVISION);
+         "oldassity@%d.%d.%d", AUDACITY_VERSION, AUDACITY_RELEASE, AUDACITY_REVISION);
 #if defined(USE_BREAKPAD)
       BreakpadConfigurer configurer;
       configurer.SetDatabasePathUTF8(databasePath.GetPath().ToUTF8().data())

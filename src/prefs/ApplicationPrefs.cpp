@@ -82,15 +82,15 @@ void ApplicationPrefs::PopulateOrExchange(ShuttleGui & S)
       S.StartVerticalLay();
       {
          S.AddFixedText(XO(
-            "App update checking requires network access. In order to protect your privacy, Audacity does not store any personal information."),
+            "This option checks the upstream Audacity release feed over the network."),
             false, 470);
 
-         /* i18n-hint: %s will be replaced with "our Privacy Policy" */
+         /* i18n-hint: %s will be replaced with "the Audacity privacy notice" */
          AccessibleLinksFormatter privacyPolicy(XO("See %s for more info."));
 
          privacyPolicy.FormatLink(
             /* i18n-hint: Title of hyperlink to the privacy policy. This is an object of "See". */
-            wxT("%s"), XO("our Privacy Policy"),
+            wxT("%s"), XO("the Audacity privacy notice"),
             "https://www.audacityteam.org/about/desktop-privacy-notice/");
 
          privacyPolicy.Populate(S);

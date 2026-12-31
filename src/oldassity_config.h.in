@@ -1,7 +1,6 @@
 /* src/configtemplate.h.  Generated from configure.ac by autoheader.  */
 
-/* define if Audacity is being installed under a name other than "audacity",
-   so it can find the files it needs at runtime */
+/* Application name used to locate Oldassity resources at runtime */
 #cmakedefine OLDASSITY_NAME "@OLDASSITY_NAME@"
 
 /* Use system FFmpeg library and disable dynamic loading of it. */
@@ -38,13 +37,13 @@
    declarations. */
 #cmakedefine HAVE_VISIBILITY 1
 
-/* Define as prefix where Audacity is installed */
+/* Define as prefix where Oldassity is installed */
 #define INSTALL_PREFIX "@INSTALL_PREFIX@"
 
 /* Define where libraries get installed */
 #define LIBDIR "@LIBDIR@"
 
-/* Define where Audacity specific libraries get installed */
+/* Define where Oldassity-specific libraries get installed */
 #define PKGLIBDIR "@PKGLIBDIR@"
 
 /* Define if Audio Unit plug-ins are enabled (Mac OS X only) */

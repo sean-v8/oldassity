@@ -145,7 +145,7 @@ rapidjson::Document CreateSentryDocument()
    document["platform"].SetString(
       platform, sizeof(platform) - 1, document.GetAllocator());
 
-   const std::string release = std::string("audacity@") +
+   const std::string release = std::string("oldassity@") +
                                std::to_string(AUDACITY_VERSION) + "." +
                                std::to_string(AUDACITY_RELEASE) + "." +
                                std::to_string(AUDACITY_REVISION);

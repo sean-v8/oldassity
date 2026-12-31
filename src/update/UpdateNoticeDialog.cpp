@@ -26,11 +26,11 @@ static const auto title =
 
 static const auto firstParagraph =
    /* i18n-hint: The first paragraph of app update notice dialog. */
-   XO("To stay up to date, you will receive an in-app notification whenever there is a new version of Audacity available to download.");
+   XO("This optional check reports releases of upstream Audacity. For Oldassity updates, use the Oldassity releases page on GitHub.");
 
 static const auto secondParagraph =
    /* i18n-hint: The second paragraph of app update notice dialog */
-   XO("In order to protect your privacy, Audacity does not collect any personal information. However, app update checking does require network access.");
+   XO("Checking for updates contacts the Audacity update service.");
 
 static const auto thirdParagraph =
    /* i18n-hint: Hint to the user about how to turn the app update off. %s is replaced with "Preferences > Application" link*/
@@ -76,12 +76,12 @@ UpdateNoticeDialog::UpdateNoticeDialog(wxWindow* parent)
 
             S.AddSpace(0, 8);
 
-            /* i18n-hint: %s will be replaced with "our Privacy Policy" */
+            /* i18n-hint: %s will be replaced with "the Audacity privacy notice" */
             AccessibleLinksFormatter privacyPolicy(XO("See %s for more info."));
             
             privacyPolicy.FormatLink(
                /* i18n-hint: Title of hyperlink to the privacy policy. This is an object of "See". */
-               wxT("%s"), XO("our Privacy Policy"),
+               wxT("%s"), XO("the Audacity privacy notice"),
                "https://www.audacityteam.org/about/desktop-privacy-notice/");
 
             privacyPolicy.Populate(S);

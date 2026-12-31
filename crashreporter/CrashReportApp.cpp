@@ -277,7 +277,7 @@ namespace
         if (onSend != nullptr)
         {
             mainLayout->AddSpacer(5);
-            mainLayout->Add(new wxStaticText(dialog, wxID_ANY, _("Click \"Send\" to submit the report to Audacity. This information is collected anonymously.")), wxSizerFlags().Border(wxALL));
+            mainLayout->Add(new wxStaticText(dialog, wxID_ANY, _("Click \"Send\" to submit the report to the crash reporting service configured for this build.")), wxSizerFlags().Border(wxALL));
         }
         mainLayout->AddSpacer(10);
         mainLayout->Add(new wxStaticText(dialog, wxID_ANY, _("Problem details")), wxSizerFlags().Border(wxALL));
@@ -304,12 +304,12 @@ namespace
 
         if (onSend != nullptr)
         {
-            /* i18n-hint: %s will be replaced with "our Privacy Policy" */
+            /* i18n-hint: %s will be replaced with "the Audacity privacy notice" */
             const wxString translatedText = _("See %s for more info.");
 
             /* i18n-hint: Title of hyperlink to the privacy policy. This is an
                object of "See". */
-            const wxString translatedLink = _("our Privacy Policy");
+            const wxString translatedLink = _("the Audacity privacy notice");
 
             const size_t placeholderPosition = translatedText.Find(wxT("%s"));
 

@@ -769,12 +769,12 @@ void AboutDialog::PopulateLicensePage( ShuttleGui & S )
          XO("App update checking and error reporting require network access. "
             "These features are optional."));
 
-      /* i18n-hint: %s will be replaced with "our Privacy Policy" */
+      /* i18n-hint: %s will be replaced with "the Audacity privacy notice" */
       AccessibleLinksFormatter privacyPolicy(XO("See %s for more info."));
 
       privacyPolicy.FormatLink(
          /* i18n-hint: Title of hyperlink to the privacy policy. This is an object of "See". */
-         wxT("%s"), XO("our Privacy Policy"),
+         wxT("%s"), XO("the Audacity privacy notice"),
          "https://www.audacityteam.org/about/desktop-privacy-notice/");
 
       privacyPolicy.Populate(S);

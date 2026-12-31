@@ -1,14 +1,14 @@
 # SOME DESCRIPTIVE TITLE.
 # Copyright (C) YEAR Audacity Team
-# This file is distributed under the same license as the audacity package.
+# This file is distributed under the same license as the oldassity package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: audacity 2.3.0\n"
-"Report-Msgid-Bugs-To: audacity-translation@lists.sourceforge.net\n"
-"POT-Creation-Date: 2018-05-24 14:35-0400\n"
+"Project-Id-Version: oldassity 3.4.2\n"
+"Report-Msgid-Bugs-To: https://github.com/sean-v8/oldassity/issues\n"
+"POT-Creation-Date: 2026-12-30 21:05-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,96 +17,55 @@ msgstr ""
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: plug-ins/SilenceMarker.ny
-msgid "Silence Finder"
+#: plug-ins/ShelfFilter.ny
+msgid "Shelf Filter"
 msgstr ""
 
-#: plug-ins/SilenceMarker.ny
-msgid "Finding silence..."
+#: plug-ins/ShelfFilter.ny plug-ins/StudioFadeOut.ny
+#: plug-ins/adjustable-fade.ny plug-ins/crossfadeclips.ny
+#: plug-ins/crossfadetracks.ny plug-ins/delay.ny
+#: plug-ins/eq-xml-to-txt-converter.ny plug-ins/equalabel.ny
+#: plug-ins/label-sounds.ny plug-ins/limiter.ny plug-ins/noisegate.ny
+#: plug-ins/sample-data-export.ny plug-ins/sample-data-import.ny
+#: plug-ins/spectral-delete.ny plug-ins/tremolo.ny
+msgid "Steve Daulton"
 msgstr ""
 
-#: plug-ins/SilenceMarker.ny
-msgid "Alex S. Brown"
+#: plug-ins/ShelfFilter.ny plug-ins/SpectralEditMulti.ny
+#: plug-ins/SpectralEditParametricEQ.ny plug-ins/beat.ny plug-ins/clipfix.ny
+#: plug-ins/delay.ny plug-ins/highpass.ny plug-ins/lowpass.ny plug-ins/pluck.ny
+#: plug-ins/rhythmtrack.ny plug-ins/vocalrediso.ny plug-ins/vocoder.ny
+msgid "GNU General Public License v2.0"
 msgstr ""
 
-#: plug-ins/SilenceMarker.ny plug-ins/SoundFinder.ny
-#: plug-ins/SpectralEditMulti.ny plug-ins/SpectralEditParametricEQ.ny
-#: plug-ins/SpectralEditShelves.ny plug-ins/StudioFadeOut.ny
-#: plug-ins/adjustable-fade.ny plug-ins/beat.ny plug-ins/crossfadeclips.ny
-#: plug-ins/crossfadetracks.ny plug-ins/delay.ny plug-ins/equalabel.ny
-#: plug-ins/highpass.ny plug-ins/limiter.ny plug-ins/lowpass.ny
-#: plug-ins/notch.ny plug-ins/pluck.ny plug-ins/rhythmtrack.ny
-#: plug-ins/rissetdrum.ny plug-ins/sample-data-export.ny
-#: plug-ins/sample-data-import.ny plug-ins/tremolo.ny plug-ins/vocalrediso.ny
-#: plug-ins/vocalremover.ny plug-ins/vocoder.ny
-msgid "Released under terms of the GNU General Public License version 2"
+#: plug-ins/ShelfFilter.ny
+msgid "Filter type"
 msgstr ""
 
-#: plug-ins/SilenceMarker.ny plug-ins/SoundFinder.ny
-msgid "Treat audio below this level as silence [ -dB]"
+#: plug-ins/ShelfFilter.ny
+msgid "Low-shelf"
 msgstr ""
 
-#: plug-ins/SilenceMarker.ny
-msgid "Minimum duration of silence [seconds]"
+#: plug-ins/ShelfFilter.ny
+msgid "High-shelf"
 msgstr ""
 
-#: plug-ins/SilenceMarker.ny
-msgid "Label placement [seconds before silence ends]"
+#: plug-ins/ShelfFilter.ny plug-ins/highpass.ny plug-ins/lowpass.ny
+#: plug-ins/notch.ny plug-ins/rissetdrum.ny plug-ins/tremolo.ny
+msgid "Frequency (Hz)"
 msgstr ""
 
-#: plug-ins/SilenceMarker.ny
+#: plug-ins/ShelfFilter.ny
+msgid "Amount (dB)"
+msgstr ""
+
+#: plug-ins/ShelfFilter.ny
 #, lisp-format
-msgid ""
-"No silences found. Try reducing the silence~%level and minimum silence "
-"duration."
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "Sound Finder"
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "Finding sound..."
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "Jeremy R. Brown"
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "Minimum duration of silence between sounds [seconds]"
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "Label starting point [seconds before sound starts]"
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "Label ending point [seconds after sound ends]"
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "Add a label at the end of the track? [No=0, Yes=1]"
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-#, lisp-format
-msgid ""
-"No sounds found. Try reducing the silence~%level and minimum silence "
-"duration."
-msgstr ""
-
-#: plug-ins/SoundFinder.ny
-msgid "[End]"
+msgid "Error.~%Frequency set too high for selected track."
 msgstr ""
 
 #: plug-ins/SpectralEditMulti.ny
-msgid "Spectral edit multi tool"
-msgstr ""
-
-#: plug-ins/SpectralEditMulti.ny plug-ins/SpectralEditParametricEQ.ny
-#: plug-ins/SpectralEditShelves.ny
-msgid "Filtering..."
+msgid "Spectral Edit Multi Tool"
 msgstr ""
 
 #: plug-ins/SpectralEditMulti.ny plug-ins/SpectralEditParametricEQ.ny
@@ -137,13 +96,13 @@ msgid ""
 msgstr ""
 
 #: plug-ins/SpectralEditMulti.ny plug-ins/SpectralEditParametricEQ.ny
-#: plug-ins/SpectralEditShelves.ny
+#: plug-ins/SpectralEditShelves.ny plug-ins/nyquist-plug-in-installer.ny
 #, lisp-format
 msgid "Error.~%"
 msgstr ""
 
 #: plug-ins/SpectralEditParametricEQ.ny
-msgid "Spectral edit parametric EQ"
+msgid "Spectral Edit Parametric EQ"
 msgstr ""
 
 #: plug-ins/SpectralEditParametricEQ.ny plug-ins/SpectralEditShelves.ny
@@ -169,8 +128,7 @@ msgstr ""
 #, lisp-format
 msgid ""
 "~aFrequency selection is too high for track sample rate.~%~\n"
-"                        For the current track, the high frequency setting "
-"cannot~%~\n"
+"                        For the current track, the high frequency setting cannot~%~\n"
 "                        be greater than ~a Hz"
 msgstr ""
 
@@ -183,22 +141,22 @@ msgid ""
 msgstr ""
 
 #: plug-ins/SpectralEditShelves.ny
-msgid "Spectral edit shelves"
+msgid "Spectral Edit Shelves"
+msgstr ""
+
+#: plug-ins/SpectralEditShelves.ny plug-ins/StudioFadeOut.ny
+#: plug-ins/adjustable-fade.ny plug-ins/crossfadeclips.ny
+#: plug-ins/crossfadetracks.ny plug-ins/eq-xml-to-txt-converter.ny
+#: plug-ins/equalabel.ny plug-ins/label-sounds.ny plug-ins/limiter.ny
+#: plug-ins/noisegate.ny plug-ins/notch.ny
+#: plug-ins/nyquist-plug-in-installer.ny plug-ins/rissetdrum.ny
+#: plug-ins/sample-data-export.ny plug-ins/sample-data-import.ny
+#: plug-ins/spectral-delete.ny plug-ins/tremolo.ny
+msgid "GNU General Public License v2.0 or later"
 msgstr ""
 
 #: plug-ins/StudioFadeOut.ny
 msgid "Studio Fade Out"
-msgstr ""
-
-#: plug-ins/StudioFadeOut.ny plug-ins/adjustable-fade.ny
-msgid "Applying Fade..."
-msgstr ""
-
-#: plug-ins/StudioFadeOut.ny plug-ins/adjustable-fade.ny
-#: plug-ins/crossfadeclips.ny plug-ins/crossfadetracks.ny plug-ins/delay.ny
-#: plug-ins/equalabel.ny plug-ins/limiter.ny plug-ins/sample-data-export.ny
-#: plug-ins/sample-data-import.ny plug-ins/tremolo.ny plug-ins/vocalremover.ny
-msgid "Steve Daulton"
 msgstr ""
 
 #: plug-ins/StudioFadeOut.ny
@@ -312,6 +270,11 @@ msgstr ""
 
 #: plug-ins/adjustable-fade.ny
 #, lisp-format
+msgid "Error~%~%"
+msgstr ""
+
+#: plug-ins/adjustable-fade.ny
+#, lisp-format
 msgid "~aPercentage values cannot be negative."
 msgstr ""
 
@@ -324,21 +287,12 @@ msgstr ""
 #, lisp-format
 msgid ""
 "~adB values cannot be more than +100 dB.~%~%~\n"
-"                                 Hint: 6 dB doubles the amplitude~%~\n"
-"                                 t-6 dB halves the amplitude."
-msgstr ""
-
-#: plug-ins/adjustable-fade.ny
-#, lisp-format
-msgid "Error~%~%"
+"                                      Hint: 6 dB doubles the amplitude~%~\n"
+"                                      -6 dB halves the amplitude."
 msgstr ""
 
 #: plug-ins/beat.ny
 msgid "Beat Finder"
-msgstr ""
-
-#: plug-ins/beat.ny
-msgid "Finding beats..."
 msgstr ""
 
 #: plug-ins/beat.ny
@@ -354,16 +308,7 @@ msgid "Clip Fix"
 msgstr ""
 
 #: plug-ins/clipfix.ny
-msgid "Reconstructing clips..."
-msgstr ""
-
-#: plug-ins/clipfix.ny
 msgid "Benjamin Schwartz and Steve Daulton"
-msgstr ""
-
-#: plug-ins/clipfix.ny
-msgid ""
-"Licensing confirmed under terms of the GNU General Public License version 2"
 msgstr ""
 
 #: plug-ins/clipfix.ny
@@ -376,10 +321,6 @@ msgstr ""
 
 #: plug-ins/crossfadeclips.ny
 msgid "Crossfade Clips"
-msgstr ""
-
-#: plug-ins/crossfadeclips.ny plug-ins/crossfadetracks.ny
-msgid "Crossfading..."
 msgstr ""
 
 #: plug-ins/crossfadeclips.ny
@@ -402,7 +343,7 @@ msgid "Crossfade Tracks"
 msgstr ""
 
 #: plug-ins/crossfadetracks.ny
-msgid "Fade type"
+msgid "Fade TYPE"
 msgstr ""
 
 #: plug-ins/crossfadetracks.ny
@@ -451,10 +392,6 @@ msgid "Delay"
 msgstr ""
 
 #: plug-ins/delay.ny
-msgid "Applying Delay Effect..."
-msgstr ""
-
-#: plug-ins/delay.ny
 msgid "Delay type"
 msgstr ""
 
@@ -491,6 +428,10 @@ msgid "Low-quality Pitch Shift"
 msgstr ""
 
 #: plug-ins/delay.ny
+msgid "High-quality Pitch Shift"
+msgstr ""
+
+#: plug-ins/delay.ny
 msgid "Pitch change per echo (semitones)"
 msgstr ""
 
@@ -508,45 +449,81 @@ msgid "Yes"
 msgstr ""
 
 #: plug-ins/delay.ny plug-ins/equalabel.ny plug-ins/limiter.ny
-#: plug-ins/sample-data-export.ny
 msgid "No"
 msgstr ""
 
-#: plug-ins/delay.ny
-#, lisp-format
-msgid "Number of echoes '~a' outside valid range 1 to 50.~%~a"
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "EQ XML to TXT Converter"
 msgstr ""
 
-#: plug-ins/delay.ny
-#, lisp-format
-msgid "Pitch change '~a' outside valid range -12 to +12 semitones.~%~a"
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "Select target EQ effect"
 msgstr ""
 
-#: plug-ins/delay.ny
-#, lisp-format
-msgid "Delay time '~a' outside valid range 0 to 10 seconds.~%~a"
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "Graphic EQ"
 msgstr ""
 
-#: plug-ins/delay.ny
-#, lisp-format
-msgid "Delay level '~a' outside valid range -30 to +6 dB.~%~a"
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "Filter Curve EQ"
 msgstr ""
 
-#: plug-ins/delay.ny plug-ins/sample-data-export.ny
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "Equalization XML file"
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "XML file"
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny plug-ins/nyquist-plug-in-installer.ny
+#: plug-ins/sample-data-export.ny plug-ins/sample-data-import.ny
+msgid "All files"
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "If output text file exists"
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "Append number"
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "Overwrite"
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny
+msgid "Error"
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny
 #, lisp-format
-msgid "Error.~%~a"
+msgid "Error.~%Unable to open file~%~s"
+msgstr ""
+
+#. i18n-hint: Do not translate "~a".txt
+#: plug-ins/eq-xml-to-txt-converter.ny
+#, lisp-format
+msgid "Error.~%File overwrite disallowed:~%\"~a.txt\""
+msgstr ""
+
+#: plug-ins/eq-xml-to-txt-converter.ny
+#, lisp-format
+msgid "Error.~%File cannot be written:~%\"~a.txt\""
 msgstr ""
 
 #: plug-ins/equalabel.ny
 msgid "Regular Interval Labels"
 msgstr ""
 
+#. i18n-hint: Refers to the controls 'Number of labels' and 'Label interval'.
 #: plug-ins/equalabel.ny
-msgid "Adding equally-spaced labels to the label track..."
+msgid "Create labels based on"
 msgstr ""
 
 #: plug-ins/equalabel.ny
-msgid "Use 'Number of labels' OR 'Label interval'"
+msgid "Number and Interval"
 msgstr ""
 
 #: plug-ins/equalabel.ny
@@ -566,10 +543,15 @@ msgid "Label interval (seconds)"
 msgstr ""
 
 #: plug-ins/equalabel.ny
-msgid "Adjust label interval to fit length"
+msgid "Length of label region (seconds)"
 msgstr ""
 
 #: plug-ins/equalabel.ny
+msgid "Adjust label interval to fit length"
+msgstr ""
+
+#. i18n-hint: Do not translate '##1'
+#: plug-ins/equalabel.ny plug-ins/label-sounds.ny
 msgid "Label text"
 msgstr ""
 
@@ -613,21 +595,58 @@ msgstr ""
 msgid "Begin numbering from"
 msgstr ""
 
+#: plug-ins/equalabel.ny
+msgid "Message on completion"
+msgstr ""
+
+#: plug-ins/equalabel.ny
+msgid "Details"
+msgstr ""
+
+#: plug-ins/equalabel.ny
+msgid "Warnings only"
+msgstr ""
+
+#: plug-ins/equalabel.ny plug-ins/sample-data-export.ny
+msgid "None"
+msgstr ""
+
+#: plug-ins/equalabel.ny
+#, lisp-format
+msgid "Error: There is insufficient space to create labels.~%"
+msgstr ""
+
+#: plug-ins/equalabel.ny
+#, lisp-format
+msgid "Warning: Overlapping region labels.~%"
+msgstr ""
+
+#. i18n-hint:  Type of label
+#: plug-ins/equalabel.ny
+msgid "region labels"
+msgstr ""
+
+#: plug-ins/equalabel.ny
+msgid "point labels"
+msgstr ""
+
+#. i18n-hint:  Number of labels produced at specified intervals.
+#: plug-ins/equalabel.ny
+#, lisp-format
+msgid "~a~a ~a at intervals of ~a seconds.~%"
+msgstr ""
+
+#: plug-ins/equalabel.ny
+#, lisp-format
+msgid "~aRegion length = ~a seconds."
+msgstr ""
+
 #: plug-ins/highpass.ny
 msgid "High-Pass Filter"
 msgstr ""
 
-#: plug-ins/highpass.ny
-msgid "Performing High-Pass Filter..."
-msgstr ""
-
-#: plug-ins/highpass.ny plug-ins/lowpass.ny plug-ins/rhythmtrack.ny
+#: plug-ins/highpass.ny plug-ins/lowpass.ny
 msgid "Dominic Mazzoni"
-msgstr ""
-
-#: plug-ins/highpass.ny plug-ins/lowpass.ny plug-ins/notch.ny
-#: plug-ins/rissetdrum.ny plug-ins/tremolo.ny
-msgid "Frequency (Hz)"
 msgstr ""
 
 #: plug-ins/highpass.ny plug-ins/lowpass.ny
@@ -662,16 +681,103 @@ msgstr ""
 #, lisp-format
 msgid ""
 "Error:~%~%Frequency (~a Hz) is too high for track sample rate.~%~%~\n"
-"                   Track sample rate is ~a Hz~%~\n"
-"                   Frequency must be less than ~a Hz."
+"                 Track sample rate is ~a Hz~%~\n"
+"                 Frequency must be less than ~a Hz."
+msgstr ""
+
+#. i18n-hint: Name of effect that labels sounds
+#: plug-ins/label-sounds.ny
+msgid "Label Sounds"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Threshold level (dB)"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Threshold measurement"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Peak level"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Average level"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "RMS level"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Minimum silence duration"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Minimum label interval"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Label type"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Point before sound"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Point after sound"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Region around sounds"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Region between sounds"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Maximum leading silence"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Maximum trailing silence"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+msgid "Sound ##1"
+msgstr ""
+
+#. i18n-hint: hours minutes and seconds. Do not translate "~a".
+#: plug-ins/label-sounds.ny
+#, lisp-format
+msgid "~ah ~am ~as"
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+#, lisp-format
+msgid "Too many silences detected.~%Only the first 10000 labels added."
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+#, lisp-format
+msgid ""
+"No sounds found.~%~\n"
+"                 Try lowering 'Threshold level (dB)'."
+msgstr ""
+
+#: plug-ins/label-sounds.ny
+#, lisp-format
+msgid ""
+"Labelling regions between sounds requires~%~\n"
+"                 at least two sounds.~%~\n"
+"                 Only one sound detected."
 msgstr ""
 
 #: plug-ins/limiter.ny
 msgid "Limiter"
-msgstr ""
-
-#: plug-ins/limiter.ny
-msgid "Limiting..."
 msgstr ""
 
 #: plug-ins/limiter.ny
@@ -711,7 +817,7 @@ msgstr ""
 msgid "Limit to (dB)"
 msgstr ""
 
-#: plug-ins/limiter.ny
+#: plug-ins/limiter.ny plug-ins/noisegate.ny
 msgid "Hold (ms)"
 msgstr ""
 
@@ -723,16 +829,86 @@ msgstr ""
 msgid "Low-Pass Filter"
 msgstr ""
 
-#: plug-ins/lowpass.ny
-msgid "Performing Low-Pass Filter..."
+#: plug-ins/noisegate.ny
+msgid "Noise Gate"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Select Function"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Gate"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Analyze Noise Level"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Stereo Linking"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Link Stereo Tracks"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Don't Link Stereo"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Gate threshold (dB)"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Gate frequencies above (kHz)"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Level reduction (dB)"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Attack (ms)"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+msgid "Decay (ms)"
+msgstr ""
+
+#: plug-ins/noisegate.ny
+#, lisp-format
+msgid ""
+"Error.~%~\n"
+"                             Gate frequencies above: ~s kHz~%~\n"
+"                             is too high for selected track.~%~\n"
+"                             Set the control below ~a kHz."
+msgstr ""
+
+#: plug-ins/noisegate.ny
+#, lisp-format
+msgid ""
+"Error.~%~\n"
+"                            Insufficient audio selected.~%~\n"
+"                            Make the selection longer than ~a ms."
+msgstr ""
+
+#: plug-ins/noisegate.ny
+#, lisp-format
+msgid ""
+"Peak based on first ~a seconds ~a dB~%~\n"
+"               Suggested Threshold Setting ~a dB."
+msgstr ""
+
+#. i18n-hint: hours and minutes. Do not translate "~a".
+#: plug-ins/noisegate.ny
+#, lisp-format
+msgid "~ah ~am"
 msgstr ""
 
 #: plug-ins/notch.ny
 msgid "Notch Filter"
-msgstr ""
-
-#: plug-ins/notch.ny
-msgid "Applying Notch Filter..."
 msgstr ""
 
 #: plug-ins/notch.ny
@@ -747,20 +923,102 @@ msgstr ""
 #, lisp-format
 msgid ""
 "Error:~%~%Frequency (~a Hz) is too high for track sample rate.~%~%~\n"
-"                 Track sample rate is ~a Hz.~%~\n"
-"                 Frequency must be less than ~a Hz."
+"               Track sample rate is ~a Hz.~%~\n"
+"               Frequency must be less than ~a Hz."
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Nyquist Plugin Installer"
+msgstr ""
+
+#. i18n-hint: "Browse..." is text on a button that launches a file browser.
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Select file(s) to install"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Browse..."
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Plug-in"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Lisp file"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "HTML file"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny plug-ins/sample-data-export.ny
+#: plug-ins/sample-data-import.ny
+msgid "Text file"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "All supported"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Allow overwriting"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Disallow"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Allow"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+#, lisp-format
+msgid "Success.~%Files written to:~%~s~%"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+#, lisp-format
+msgid "Warning.~%Failed to copy some files:~%"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+#, lisp-format
+msgid "Plug-ins installed.~%(Use the Plug-in Manager to enable effects):"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Plug-ins updated:"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Files copied to plug-ins folder:"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Not found or cannot be read:"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Unsupported file type:"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Files already installed ('Allow Overwriting' disabled):"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+msgid "Cannot be written to plug-ins folder:"
+msgstr ""
+
+#: plug-ins/nyquist-plug-in-installer.ny
+#, lisp-format
+msgid "Error.~%No file selected."
 msgstr ""
 
 #: plug-ins/pluck.ny
 msgid "Pluck"
-msgstr ""
-
-#: plug-ins/pluck.ny
-msgid "Generating pluck sound..."
-msgstr ""
-
-#: plug-ins/pluck.ny
-msgid "MIDI values for C notes: 36, 48, 60 [middle C], 72, 84, 96."
 msgstr ""
 
 #: plug-ins/pluck.ny
@@ -792,7 +1050,7 @@ msgid "Rhythm Track"
 msgstr ""
 
 #: plug-ins/rhythmtrack.ny
-msgid "Generating Rhythm..."
+msgid "Dominic Mazzoni, David R. Sky and Steve Daulton"
 msgstr ""
 
 #: plug-ins/rhythmtrack.ny
@@ -833,6 +1091,10 @@ msgstr ""
 
 #: plug-ins/rhythmtrack.ny
 msgid "Rhythm track duration"
+msgstr ""
+
+#: plug-ins/rhythmtrack.ny
+msgid "Used if 'Number of bars' = 0"
 msgstr ""
 
 #: plug-ins/rhythmtrack.ny
@@ -892,17 +1154,14 @@ msgid "MIDI pitch of weak beat"
 msgstr ""
 
 #: plug-ins/rhythmtrack.ny
+#, lisp-format
 msgid ""
-"Set either 'Number of bars' or\n"
-"'Rhythm track duration' to greater than zero."
+"Set either 'Number of bars' or~%~\n"
+"                    'Rhythm track duration' to greater than zero."
 msgstr ""
 
 #: plug-ins/rissetdrum.ny
 msgid "Risset Drum"
-msgstr ""
-
-#: plug-ins/rissetdrum.ny
-msgid "Generating Risset Drum..."
 msgstr ""
 
 #: plug-ins/rissetdrum.ny
@@ -934,10 +1193,6 @@ msgid "Sample Data Export"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
-msgid "Analyzing..."
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
 msgid "Limit output to first"
 msgstr ""
 
@@ -958,36 +1213,35 @@ msgid "Linear"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
-msgid "File data format"
+msgid "Export data to"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
-msgid "Sample List (txt)"
+msgid "Select a file"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
-msgid "Indexed List (txt)"
+msgid "CSV files"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
-msgid "Time Indexed (txt)"
-msgstr ""
-
-#. i18n-hint: "comma separated values"
-#: plug-ins/sample-data-export.ny
-msgid "Data (csv)"
+msgid "HTML files"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
-msgid "Web Page (html)"
+msgid "Index (text files only)"
+msgstr ""
+
+#: plug-ins/sample-data-export.ny
+msgid "Sample Count"
+msgstr ""
+
+#: plug-ins/sample-data-export.ny
+msgid "Time Indexed"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
 msgid "Include header information"
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-msgid "None"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
@@ -1032,34 +1286,6 @@ msgstr ""
 msgid "Errors Only"
 msgstr ""
 
-#: plug-ins/sample-data-export.ny plug-ins/sample-data-import.ny
-msgid "File name"
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-msgid "sample-data"
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-msgid "Output folder"
-msgstr ""
-
-#: plug-ins/sample-data-export.ny plug-ins/sample-data-import.ny
-msgid "Home directory"
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-msgid "Allow files to be overwritten"
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-msgid "No samples selected."
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-msgid "Cannot export more than 1 million samples."
-msgstr ""
-
 #. i18n-hint abbreviates negative infinity
 #: plug-ins/sample-data-export.ny
 msgid "[-inf]"
@@ -1077,17 +1303,7 @@ msgstr ""
 
 #: plug-ins/sample-data-export.ny
 #, lisp-format
-msgid "~aData written to:~%~a~a~a"
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-#, lisp-format
-msgid "Output folder \"~a~a\" cannot be accessed."
-msgstr ""
-
-#: plug-ins/sample-data-export.ny
-#, lisp-format
-msgid "\"~a~a~a\" cannot be written."
+msgid "~aData written to:~%~a"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
@@ -1097,25 +1313,22 @@ msgstr ""
 
 #: plug-ins/sample-data-export.ny
 #, lisp-format
-msgid ""
-"~a   ~a~%~aSample Rate: ~a Hz.~%Length processed: ~a samples ~a seconds.~a"
+msgid "~a   ~a~%~aSample Rate: ~a Hz.~%Length processed: ~a samples ~a seconds.~a"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
 #, lisp-format
 msgid ""
 "~a   ~a~%~aSample Rate: ~a Hz. Sample values on ~a scale.~%~\n"
-"Length processed: ~a samples ~a seconds.~a"
+"                     Length processed: ~a samples ~a seconds.~a"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
 #, lisp-format
 msgid ""
-"~a~%Sample Rate: ~a Hz. Sample values on ~a scale. ~a.~%~aLength processed: "
-"~a ~\n"
-"samples, ~a seconds.~%Peak amplitude: ~a (lin) ~a dB.  Unweighted RMS: ~a dB."
-"~%~\n"
-"DC offset: ~a~a"
+"~a~%Sample Rate: ~a Hz. Sample values on ~a scale. ~a.~%~aLength processed: ~a ~\n"
+"                  samples, ~a seconds.~%Peak amplitude: ~a (linear) ~a dB.  Unweighted RMS: ~a dB.~%~\n"
+"                  DC offset: ~a~a"
 msgstr ""
 
 #: plug-ins/sample-data-export.ny
@@ -1147,10 +1360,10 @@ msgstr ""
 msgid "<b>Sample Rate:</b> &nbsp;&nbsp;~a Hz."
 msgstr ""
 
-#. i18n-hint: abbreviates "linear" and "decibels"
+#. i18n-hint: abbreviates "decibels"
 #: plug-ins/sample-data-export.ny
 #, lisp-format
-msgid "<b>Peak Amplitude:</b> &nbsp;&nbsp;~a (lin) &nbsp;&nbsp;~a dB."
+msgid "<b>Peak Amplitude:</b> &nbsp;&nbsp;~a (linear) &nbsp;&nbsp;~a dB."
 msgstr ""
 
 #. i18n-hint: RMS abbreviates root-mean-square, a method of averaging a signal; there also "weighted" versions of it but this isn't that
@@ -1266,7 +1479,7 @@ msgstr ""
 
 #: plug-ins/sample-data-export.ny
 #, lisp-format
-msgid "~a is not a number."
+msgid "Error.~%\"~a\" cannot be written."
 msgstr ""
 
 #: plug-ins/sample-data-import.ny
@@ -1274,11 +1487,7 @@ msgid "Sample Data Import"
 msgstr ""
 
 #: plug-ins/sample-data-import.ny
-msgid "Reading and rendering samples..."
-msgstr ""
-
-#: plug-ins/sample-data-import.ny
-msgid "File location (path to file)"
+msgid "Select file"
 msgstr ""
 
 #: plug-ins/sample-data-import.ny
@@ -1295,42 +1504,18 @@ msgstr ""
 
 #: plug-ins/sample-data-import.ny
 #, lisp-format
-msgid "Error~%No file name."
-msgstr ""
-
-#: plug-ins/sample-data-import.ny
-#, lisp-format
-msgid ""
-"Error~%The file must be a plain ASCII text file~%with '.txt' file extension."
-msgstr ""
-
-#. i18n-hint: ~~ format directive must be preserved; displays as one ~
-#: plug-ins/sample-data-import.ny
-#, lisp-format
-msgid "Error~%'~~/' is not valid on Windows"
-msgstr ""
-
-#: plug-ins/sample-data-import.ny
-#, lisp-format
 msgid ""
 "Error~%~\n"
-"                          Directory '~a' could not be opened."
-msgstr ""
-
-#: plug-ins/sample-data-import.ny
-#, lisp-format
-msgid ""
-"Error~%~\n"
-"                          '~a~a~a' could not be opened.~%~\n"
-"                          Check that file exists."
+"                        '~a' could not be opened.~%~\n"
+"                        Check that file exists."
 msgstr ""
 
 #: plug-ins/sample-data-import.ny
 #, lisp-format
 msgid ""
 "Error:~%~\n"
-"                The file must contain only plain ASCII text.~%~\n"
-"                (Invalid byte '~a' at byte number: ~a)"
+"              The file must contain only plain ASCII text.~%~\n"
+"              (Invalid byte '~a' at byte number: ~a)"
 msgstr ""
 
 #: plug-ins/sample-data-import.ny
@@ -1346,12 +1531,17 @@ msgstr ""
 msgid "Error.~%Unable to open file"
 msgstr ""
 
-#: plug-ins/tremolo.ny
-msgid "Tremolo"
+#: plug-ins/spectral-delete.ny
+msgid "Spectral Delete"
+msgstr ""
+
+#: plug-ins/spectral-delete.ny
+#, lisp-format
+msgid "Error.~%Track sample rate below 100 Hz is not supported."
 msgstr ""
 
 #: plug-ins/tremolo.ny
-msgid "Applying Tremolo..."
+msgid "Tremolo"
 msgstr ""
 
 #: plug-ins/tremolo.ny
@@ -1391,10 +1581,6 @@ msgid "Vocal Reduction and Isolation"
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
-msgid "Applying Action..."
-msgstr ""
-
-#: plug-ins/vocalrediso.ny
 msgid "Robert Haenggi"
 msgstr ""
 
@@ -1402,7 +1588,11 @@ msgstr ""
 msgid "Action"
 msgstr ""
 
-#: plug-ins/vocalrediso.ny plug-ins/vocalremover.ny
+#: plug-ins/vocalrediso.ny
+msgid "Remove Vocals: to mono"
+msgstr ""
+
+#: plug-ins/vocalrediso.ny
 msgid "Remove Vocals"
 msgstr ""
 
@@ -1415,6 +1605,10 @@ msgid "Isolate Vocals and Invert"
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
+msgid "Remove Center: to mono"
+msgstr ""
+
+#: plug-ins/vocalrediso.ny
 msgid "Remove Center"
 msgstr ""
 
@@ -1424,10 +1618,6 @@ msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid "Isolate Center and Invert"
-msgstr ""
-
-#: plug-ins/vocalrediso.ny
-msgid "Remove Center Classic: Mono"
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
@@ -1450,165 +1640,67 @@ msgstr ""
 #, lisp-format
 msgid ""
 "Average x: ~a, y: ~a\n"
-"Covariance x y: ~a\n"
-"Average variance x: ~a, y: ~a\n"
-"Standard deviation x: ~a, y: ~a\n"
-"Coefficient of correlation: ~a\n"
-"Coefficient of determination: ~a \n"
-"Variation of residuals: ~a\n"
-"y equals ~a plus ~a times x~%"
+"                    Covariance x y: ~a\n"
+"                    Average variance x: ~a, y: ~a\n"
+"                    Standard deviation x: ~a, y: ~a\n"
+"                    Coefficient of correlation: ~a\n"
+"                    Coefficient of determination: ~a\n"
+"                    Variation of residuals: ~a\n"
+"                    y equals ~a plus ~a times x~%"
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 #, lisp-format
-msgid ""
-"Pan position: ~a~%The left and right channels are correlated by about ~a %. "
-"This means:~%~a~%"
+msgid "Pan position: ~a~%The left and right channels are correlated by about ~a %. This means:~%~a~%"
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid ""
 " - The two channels are identical, i.e. dual mono.\n"
-"   The center can't be removed.\n"
-"      Any remaining  difference may be caused by lossy encoding."
+"                The center can't be removed.\n"
+"                Any remaining difference may be caused by lossy encoding."
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid ""
-" - The two Channels are strongly related, i.e. nearly mono or extremely "
-"panned.\n"
-"   Most likely, the center extraction will be poor."
+" - The two Channels are strongly related, i.e. nearly mono or extremely panned.\n"
+"                Most likely, the center extraction will be poor."
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
-msgid ""
-" - A fairly good value, at least stereo in average and not too wide spread."
+msgid " - A fairly good value, at least stereo in average and not too wide spread."
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid ""
 " - An ideal value for Stereo.\n"
-"  However, the center extraction depends also on the used reverb."
+"                However, the center extraction depends also on the used reverb."
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid ""
 " - The two channels are almost not related.\n"
-"   Either you have only noise or the piece is mastered in a unbalanced "
-"manner.\n"
-"   The center extraction can still be good though."
+"                Either you have only noise or the piece is mastered in a unbalanced manner.\n"
+"                The center extraction can still be good though."
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid ""
 " - Although the Track is stereo, the field is obviously extra wide.\n"
-"   This can cause strange effects.\n"
-"   Especially when played by only one speaker."
+"                This can cause strange effects.\n"
+"                Especially when played by only one speaker."
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid ""
 " - The two channels are nearly identical.\n"
-"   Obviously, a pseudo stereo effect has been used\n"
-"   to spread the signal over the physical distance between the speakers.\n"
-" Don't expect good results from a center removal."
+"                  Obviously, a pseudo stereo effect has been used\n"
+"                  to spread the signal over the physical distance between the speakers.\n"
+"                  Don't expect good results from a center removal."
 msgstr ""
 
 #: plug-ins/vocalrediso.ny
 msgid "This plug-in works only with stereo tracks."
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Vocal Remover"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Removing center-panned audio..."
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Remove vocals or view Help"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "View Help"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Removal choice"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Simple (Entire Spectrum)"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Remove Frequency Band"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Retain Frequency Band"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Frequency band from (Hz)"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Frequency band to (Hz)"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-#, lisp-format
-msgid ""
-"Vocal Remover requires a stereo track. It works best with\n"
-"lossless files like WAV or AIFF, rather than MP3 or\n"
-"other compressed formats. It only removes vocals or other\n"
-"audio that is panned to center (sounds equally loud in left\n"
-"and right). Vocals may be mixed this way. Inverting one\n"
-"channel then panning both to center cancels out any audio\n"
-"which was originally center-panned, making it inaudible.\n"
-"This can remove some parts of the audio you may want to\n"
-"keep, such as drums, which are also often mixed to center.\n"
-"If the vocals and other centered parts differ in pitch,\n"
-"this can be solved by removing only selected frequencies.~%\n"
-"Vocal Remover thus has three choices of removal method.\n"
-"'Simple' inverts the entire frequency spectrum of one\n"
-"channel. This may remove too much music if other parts of\n"
-"the audio are centered as well as the vocals. In that case,\n"
-"try the other choices. If the vocals are at a different\n"
-"pitch than the other audio (such as a high female voice),\n"
-"try 'Remove frequency band'. This only removes frequencies\n"
-"between a lower and upper limit which you can enter in the\n"
-"'Frequency band...' boxes. Experiment by entering what\n"
-"sounds like the most significant frequency range of the\n"
-"original vocals. If the other choices remove too much\n"
-"audio in a particular frequency range (such as low drums\n"
-"or bass), try 'Retain frequency band'. This only removes\n"
-"frequencies outside the limits, retaining the others."
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-#, lisp-format
-msgid ""
-"~%Vocal Remover requires an unsplit, stereo track.~%~\n"
-"If you have a stereo track split into left and right~%~\n"
-"channels, use 'Make Stereo Track' on the Track~%~\n"
-"Drop-Down Menu, then run Vocal Remover again.~%"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-#, lisp-format
-msgid ""
-"Warning:~%~\n"
-"              Selected band-stop filter is~%~\n"
-"              ~a Hz to ~a Hz.~%~\n"
-"              A very narrow stop-band filter may have~%~\n"
-"              unexpected results.~%~%"
-msgstr ""
-
-#: plug-ins/vocalremover.ny
-msgid "Current settings returned the original audio."
 msgstr ""
 
 #: plug-ins/vocoder.ny
@@ -1616,11 +1708,7 @@ msgid "Vocoder"
 msgstr ""
 
 #: plug-ins/vocoder.ny
-msgid "Processing Vocoder..."
-msgstr ""
-
-#: plug-ins/vocoder.ny
-msgid "Edgar-RFT"
+msgid "Edgar-RFT and Steve Daulton"
 msgstr ""
 
 #: plug-ins/vocoder.ny
@@ -1644,7 +1732,7 @@ msgid "Number of vocoder bands"
 msgstr ""
 
 #: plug-ins/vocoder.ny
-msgid "Amplitude of original audio (percent)"
+msgid "Amplitude of carrier wave (percent)"
 msgstr ""
 
 #: plug-ins/vocoder.ny
@@ -1661,5 +1749,5 @@ msgstr ""
 
 #: plug-ins/vocoder.ny
 #, lisp-format
-msgid "Error.~%Stereo track required."
+msgid "Error.~%No modulation carrier."
 msgstr ""

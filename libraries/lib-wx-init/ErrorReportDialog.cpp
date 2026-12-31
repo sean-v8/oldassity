@@ -154,14 +154,14 @@ ErrorReportDialog::ErrorReportDialog(
 
                S.AddSpace(0, 6);
 
-               /* i18n-hint: %s will be replaced with "our Privacy Policy" */
+               /* i18n-hint: %s will be replaced with "the Audacity privacy notice" */
                AccessibleLinksFormatter privacyPolicy(
-                  XO("All reports are anonymous. See %s for more info."));
+                  XO("Review the report before sending. See %s for information about Audacity services."));
 
                privacyPolicy.FormatLink(
                   /* i18n-hint: Title of hyperlink to the privacy policy. This is an object of "See". */
                   wxT("%s"),
-                  XO("our Privacy Policy"),
+                  XO("the Audacity privacy notice"),
                   "https://www.audacityteam.org/about/desktop-privacy-notice/");
 
                privacyPolicy.Populate(S);

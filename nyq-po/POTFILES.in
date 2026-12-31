@@ -1,3 +1,4 @@
+plug-ins/ShelfFilter.ny
 plug-ins/SpectralEditMulti.ny
 plug-ins/SpectralEditParametricEQ.ny
 plug-ins/SpectralEditShelves.ny
@@ -14,6 +15,7 @@ plug-ins/highpass.ny
 plug-ins/label-sounds.ny
 plug-ins/limiter.ny
 plug-ins/lowpass.ny
+plug-ins/noisegate.ny
 plug-ins/notch.ny
 plug-ins/nyquist-plug-in-installer.ny
 plug-ins/pluck.ny
@@ -24,5 +26,4 @@ plug-ins/sample-data-import.ny
 plug-ins/spectral-delete.ny
 plug-ins/tremolo.ny
 plug-ins/vocalrediso.ny
-plug-ins/vocalremover.ny
 plug-ins/vocoder.ny

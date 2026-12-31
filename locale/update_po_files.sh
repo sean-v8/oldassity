@@ -2,11 +2,11 @@
 # Run this script with locale as the current directory
 set -o errexit
 echo ";; Recreating oldassity.pot using .h, .cpp and .mm files"
-for path in ../modules/mod-* ../libraries/lib-* ../include ../src ../crashreports ; do
-   find $path -name \*.h -o -name \*.cpp -o -name \*.mm
-done | LANG=c sort | \
-sed -E 's/\.\.\///g' |\
-xargs xgettext \
+for path in ../modules/mod-* ../libraries/lib-* ../include ../src ../crashreporter ; do
+   find "$path" -name \*.h -o -name \*.cpp -o -name \*.mm
+done | LC_ALL=C sort | \
+sed -E 's#^\.\./##' |\
+xgettext --files-from=- --from-code=UTF-8 \
 --no-wrap \
 --default-domain=oldassity \
 --directory=.. \
@@ -17,11 +17,11 @@ xargs xgettext \
 --package-name="oldassity" \
 --package-version='3.4.2' \
 --msgid-bugs-address="https://github.com/sean-v8/oldassity/issues" \
---add-location=file -L C -o oldassity.pot
+--add-location=file -L C++ -o oldassity.pot
 echo ";; Adding nyquist files to oldassity.pot"
-for path in ../plug-ins ; do find $path -name \*.ny -not -name rms.ny; done | LANG=c sort | \
-sed -E 's/\.\.\///g' |\
-xargs xgettext \
+for path in ../plug-ins ; do find "$path" -name \*.ny -not -name rms.ny; done | LC_ALL=C sort | \
+sed -E 's#^\.\./##' |\
+xgettext --files-from=- --from-code=UTF-8 \
 --no-wrap \
 --default-domain=oldassity \
 --directory=.. \
@@ -35,10 +35,10 @@ xargs xgettext \
 --add-location=file -L Lisp -j -o oldassity.pot
 echo ";; Adding resource files to oldassity.pot"
 for path in ../resources ; do 
-   find $path -name \*.xml 
+   find "$path" -name \*.xml
 done | \
-sed -E 's/\.\.\///g' |\
-xargs xgettext \
+sed -E 's#^\.\./##' |\
+xgettext --files-from=- --from-code=UTF-8 \
 --its=resources.its \
 --no-wrap \
 --default-domain=oldassity \
@@ -51,7 +51,7 @@ xargs xgettext \
 -j -o oldassity.pot
 
 if test "${OLDASSITY_ONLY_POT:-${AUDACITY_ONLY_POT:-}}" = 'y'; then
-    return 0
+    exit 0
 fi
 echo ";; Updating the .po files - Updating Project-Id-Version"
 for i in *.po; do

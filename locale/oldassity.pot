@@ -1,14 +1,14 @@
 # SOME DESCRIPTIVE TITLE.
 # Copyright (C) YEAR Audacity Team
-# This file is distributed under the same license as the audacity package.
+# This file is distributed under the same license as the oldassity package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: audacity 3.4.0\n"
-"Report-Msgid-Bugs-To: audacity-translation@lists.sourceforge.net\n"
-"POT-Creation-Date: 2023-10-17 15:22+0300\n"
+"Project-Id-Version: oldassity 3.4.2\n"
+"Report-Msgid-Bugs-To: https://github.com/sean-v8/oldassity/issues\n"
+"POT-Creation-Date: 2026-12-30 21:05-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,6 +17,68 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#. i18n-hint C++ programming assertion
+#: crashreporter/CrashReportApp.cpp
+#, c-format
+msgid "Exception code 0x%x"
+msgstr ""
+
+#. i18n-hint C++ programming assertion
+#: crashreporter/CrashReportApp.cpp
+msgid "Unknown exception"
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp modules/mod-opus/ExportOpus.cpp
+msgid "Unknown error"
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp
+msgid "Problem Report for Oldassity"
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp
+msgid "Click \"Send\" to submit the report to the crash reporting service configured for this build."
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp libraries/lib-wx-init/ErrorReportDialog.cpp
+msgid "Problem details"
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp libraries/lib-wx-init/ErrorReportDialog.cpp
+#: src/TagsEditor.cpp src/prefs/MousePrefs.cpp
+msgid "Comments"
+msgstr ""
+
+#. i18n-hint: %s will be replaced with "the Audacity privacy notice"
+#: crashreporter/CrashReportApp.cpp src/AboutDialog.cpp
+#: src/prefs/ApplicationPrefs.cpp src/update/UpdateNoticeDialog.cpp
+#, c-format
+msgid "See %s for more info."
+msgstr ""
+
+#. i18n-hint: Title of hyperlink to the privacy policy. This is an
+#. object of "See".
+#. i18n-hint: Title of hyperlink to the privacy policy. This is an object of "See".
+#: crashreporter/CrashReportApp.cpp libraries/lib-wx-init/ErrorReportDialog.cpp
+#: src/AboutDialog.cpp src/prefs/ApplicationPrefs.cpp
+#: src/update/UpdateNoticeDialog.cpp
+msgid "the Audacity privacy notice"
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp libraries/lib-wx-init/ErrorReportDialog.cpp
+msgctxt "crash reporter button"
+msgid "&Don't send"
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp libraries/lib-wx-init/ErrorReportDialog.cpp
+msgctxt "crash reporter button"
+msgid "&Send"
+msgstr ""
+
+#: crashreporter/CrashReportApp.cpp
+msgid "Failed to send crash report"
+msgstr ""
 
 #: libraries/lib-audio-devices/AudioIOBase.cpp src/NoteTrack.cpp
 msgid "Stream is active ... unable to gather information.\n"
@@ -170,7 +232,7 @@ msgid "Error Initializing Audio"
 msgstr ""
 
 #: libraries/lib-audio-io/AudioIO.cpp
-msgid "Audacity Audio"
+msgid "Oldassity Audio"
 msgstr ""
 
 #: libraries/lib-audio-io/AudioIO.cpp src/ProjectAudioManager.cpp
@@ -282,7 +344,7 @@ msgid "The Audacity Team"
 msgstr ""
 
 #: libraries/lib-audio-unit/AudioUnitEffectsModule.cpp
-msgid "Provides Audio Unit Effects support to Audacity"
+msgid "Provides Audio Unit Effects support to Oldassity"
 msgstr ""
 
 #: libraries/lib-audio-unit/AudioUnitEffectsModule.cpp
@@ -331,7 +393,7 @@ msgstr ""
 
 #: libraries/lib-basic-ui/BasicUI.cpp
 #: libraries/lib-exceptions/AudacityException.h
-#: libraries/lib-wx-init/AudacityMessageBox.h src/commands/MessageCommand.cpp
+#: libraries/lib-wx-init/OldassityMessageBox.h src/commands/MessageCommand.cpp
 msgid "Message"
 msgstr ""
 
@@ -374,14 +436,14 @@ msgid "Builtin Effects"
 msgstr ""
 
 #: libraries/lib-effects/LoadEffects.cpp
-msgid "Provides builtin effects to Audacity"
+msgid "Provides builtin effects to Oldassity"
 msgstr ""
 
 #: libraries/lib-effects/LoadEffects.cpp
 msgid "Unknown built-in effect name"
 msgstr ""
 
-#: libraries/lib-effects/MixAndRender.cpp src/menus/TrackMenus.cpp
+#: libraries/lib-effects/MixAndRender.cpp src/toolbars/OperationsToolBar.cpp
 msgid "Mix and Render"
 msgstr ""
 
@@ -393,14 +455,14 @@ msgstr ""
 #, c-format
 msgid ""
 "Internal error in %s at %s line %d.\n"
-"Please inform the Audacity team at https://forum.audacityteam.org/."
+"Please report this error at https://github.com/sean-v8/oldassity/issues."
 msgstr ""
 
 #: libraries/lib-exceptions/InconsistencyException.cpp
 #, c-format
 msgid ""
 "Internal error at %s line %d.\n"
-"Please inform the Audacity team at https://forum.audacityteam.org/."
+"Please report this error at https://github.com/sean-v8/oldassity/issues."
 msgstr ""
 
 #: libraries/lib-exceptions/InconsistencyException.h
@@ -415,23 +477,23 @@ msgstr ""
 
 #: libraries/lib-files/FileException.cpp
 #, c-format
-msgid "Audacity failed to open a file in %s."
+msgid "Oldassity failed to open a file in %s."
 msgstr ""
 
 #: libraries/lib-files/FileException.cpp
 #, c-format
-msgid "Audacity failed to read from a file in %s."
+msgid "Oldassity failed to read from a file in %s."
 msgstr ""
 
 #: libraries/lib-files/FileException.cpp
 #, c-format
-msgid "Audacity successfully wrote a file in %s but failed to rename it as %s."
+msgid "Oldassity successfully wrote a file in %s but failed to rename it as %s."
 msgstr ""
 
 #: libraries/lib-files/FileException.cpp
 #, c-format
 msgid ""
-"Audacity failed to write to a file.\n"
+"Oldassity failed to write to a file.\n"
 "Perhaps %s is not writable or the disk is full."
 msgstr ""
 
@@ -448,7 +510,7 @@ msgstr ""
 #. i18n-hint an Audacity project is the state of the program, stored as
 #. files that can be reopened to resume the session later
 #: libraries/lib-files/FileNames.cpp
-msgid "AUP3 project files"
+msgid "Project files"
 msgstr ""
 
 #: libraries/lib-files/FileNames.cpp
@@ -510,6 +572,11 @@ msgid ""
 msgstr ""
 
 #: libraries/lib-import-export/Export.cpp
+#, c-format
+msgid "Exporting %s"
+msgstr ""
+
+#: libraries/lib-import-export/Export.cpp
 #: libraries/lib-project-file-io/DBConnection.cpp
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
 #: libraries/lib-project-file-io/SqliteSampleBlock.cpp
@@ -540,7 +607,7 @@ msgstr ""
 msgid ""
 "\"%s\" \n"
 "is a MIDI file, not an audio file. \n"
-"Audacity cannot open this type of file for playing, but you can\n"
+"Oldassity cannot open this type of file for playing, but you can\n"
 "edit it by clicking File > Import > MIDI."
 msgstr ""
 
@@ -548,13 +615,13 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" \n"
-"is a not an audio file. \n"
-"Audacity cannot open this type of file."
+"is not an audio file. \n"
+"Oldassity cannot open this type of file."
 msgstr ""
 
 #: libraries/lib-import-export/Import.cpp
 #, c-format
-msgid "This version of Audacity was not compiled with %s support."
+msgid "This version of Oldassity was not compiled with %s support."
 msgstr ""
 
 #. i18n-hint: %s will be the filename
@@ -562,9 +629,9 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is an audio CD track. \n"
-"Audacity cannot open audio CDs directly. \n"
+"Oldassity cannot open audio CDs directly. \n"
 "Extract (rip) the CD tracks to an audio format that \n"
-"Audacity can import, such as WAV or AIFF."
+"Oldassity can import, such as WAV or AIFF."
 msgstr ""
 
 #. i18n-hint: %s will be the filename
@@ -572,7 +639,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a playlist file. \n"
-"Audacity cannot open this file because it only contains links to other files. \n"
+"Oldassity cannot open this file because it only contains links to other files. \n"
 "You may be able to open it in a text editor and download the actual audio files."
 msgstr ""
 
@@ -581,7 +648,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a Windows Media Audio file. \n"
-"Audacity cannot open this type of file due to patent restrictions. \n"
+"Oldassity cannot open this type of file due to patent restrictions. \n"
 "You need to convert it to a supported audio format, such as WAV or AIFF."
 msgstr ""
 
@@ -590,7 +657,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is an Advanced Audio Coding file.\n"
-"Without the optional FFmpeg library, Audacity cannot open this type of file.\n"
+"Without the optional FFmpeg library, Oldassity cannot open this type of file.\n"
 "Otherwise, you need to convert it to a supported audio format, such as WAV or AIFF."
 msgstr ""
 
@@ -600,8 +667,8 @@ msgstr ""
 msgid ""
 "\"%s\" is an encrypted audio file. \n"
 "These typically are from an online music store. \n"
-"Audacity cannot open this type of file due to the encryption. \n"
-"Try recording the file into Audacity, or burn it to audio CD then \n"
+"Oldassity cannot open this type of file due to the encryption. \n"
+"Try recording the file into Oldassity, or burn it to audio CD then \n"
 "extract the CD track to a supported audio format such as WAV or AIFF."
 msgstr ""
 
@@ -610,7 +677,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a RealPlayer media file. \n"
-"Audacity cannot open this proprietary format. \n"
+"Oldassity cannot open this proprietary format. \n"
 "You need to convert it to a supported audio format, such as WAV or AIFF."
 msgstr ""
 
@@ -619,9 +686,9 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a notes-based file, not an audio file. \n"
-"Audacity cannot open this type of file. \n"
+"Oldassity cannot open this type of file. \n"
 "Try converting it to an audio file such as WAV or AIFF and \n"
-"then import it, or record it into Audacity."
+"then import it, or record it into Oldassity."
 msgstr ""
 
 #. i18n-hint: %s will be the filename
@@ -629,7 +696,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a Musepack audio file. \n"
-"Audacity cannot open this type of file. \n"
+"Oldassity cannot open this type of file. \n"
 "If you think it might be an mp3 file, rename it to end with \".mp3\" \n"
 "and try importing it again. Otherwise you need to convert it to a supported audio \n"
 "format, such as WAV or AIFF."
@@ -640,7 +707,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a Wavpack audio file. \n"
-"Audacity cannot open this type of file. \n"
+"Oldassity cannot open this type of file. \n"
 "You need to convert it to a supported audio format, such as WAV or AIFF."
 msgstr ""
 
@@ -649,7 +716,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a Dolby Digital audio file. \n"
-"Audacity cannot currently open this type of file. \n"
+"Oldassity cannot currently open this type of file. \n"
 "You need to convert it to a supported audio format, such as WAV or AIFF."
 msgstr ""
 
@@ -658,7 +725,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is an Ogg Speex audio file. \n"
-"Audacity cannot currently open this type of file. \n"
+"Oldassity cannot currently open this type of file. \n"
 "You need to convert it to a supported audio format, such as WAV or AIFF."
 msgstr ""
 
@@ -667,7 +734,7 @@ msgstr ""
 #, c-format
 msgid ""
 "\"%s\" is a video file. \n"
-"Audacity cannot currently open this type of file. \n"
+"Oldassity cannot currently open this type of file. \n"
 "You need to extract the audio to a supported format, such as WAV or AIFF."
 msgstr ""
 
@@ -680,7 +747,7 @@ msgstr ""
 #: libraries/lib-import-export/Import.cpp
 #, c-format
 msgid ""
-"Audacity did not recognize the type of the file '%s'.\n"
+"Oldassity did not recognize the type of the file '%s'.\n"
 "\n"
 "%sFor uncompressed files, also try File > Import > Raw Data."
 msgstr ""
@@ -694,7 +761,7 @@ msgstr ""
 #: libraries/lib-import-export/Import.cpp
 #, c-format
 msgid ""
-"Audacity recognized the type of the file '%s'.\n"
+"Oldassity recognized the type of the file '%s'.\n"
 "Importers supposedly supporting such files are:\n"
 "%s,\n"
 "but none of them understood this file format."
@@ -723,7 +790,7 @@ msgid "Provides LADSPA Effects"
 msgstr ""
 
 #: libraries/lib-ladspa/LadspaEffectsModule.cpp
-msgid "Audacity no longer uses vst-bridge"
+msgid "Oldassity no longer uses vst-bridge"
 msgstr ""
 
 #: libraries/lib-ladspa/LadspaEffectsModule.cpp libraries/lib-lv2/LoadLV2.cpp
@@ -747,12 +814,12 @@ msgid "LV2 Effects"
 msgstr ""
 
 #: libraries/lib-lv2/LoadLV2.cpp
-msgid "Provides LV2 Effects support to Audacity"
+msgid "Provides LV2 Effects support to Oldassity"
 msgstr ""
 
 #: libraries/lib-math/Dither.cpp libraries/lib-playable-track/PlayableTrack.cpp
-#: src/commands/ScreenshotCommand.cpp src/effects/EffectManager.cpp
-#: src/effects/EffectUI.cpp plug-ins/equalabel.ny
+#: src/RealtimeEffectPanel.cpp src/commands/ScreenshotCommand.cpp
+#: src/effects/EffectManager.cpp src/effects/EffectUI.cpp plug-ins/equalabel.ny
 #: plug-ins/sample-data-export.ny
 msgid "None"
 msgstr ""
@@ -841,13 +908,13 @@ msgid "16-bit PCM"
 msgstr ""
 
 #. i18n-hint: Audio data bit depth (precision): 24-bit integers
-#: libraries/lib-math/SampleFormat.cpp
+#: libraries/lib-math/SampleFormat.cpp src/export/ExportStems.cpp
 msgid "24-bit PCM"
 msgstr ""
 
 #. i18n-hint: Audio data bit depth (precision): 32-bit floating point
 #: libraries/lib-math/SampleFormat.cpp
-#: libraries/lib-project-rate/QualitySettings.cpp
+#: libraries/lib-project-rate/QualitySettings.cpp src/export/ExportStems.cpp
 msgid "32-bit float"
 msgstr ""
 
@@ -878,7 +945,7 @@ msgstr ""
 #: libraries/lib-module-manager/ModuleManager.cpp
 #, c-format
 msgid ""
-"The module \"%s\" is matched with Audacity version \"%s\".\n"
+"The module \"%s\" requires compatibility version \"%s\".\n"
 "\n"
 "It will not be loaded."
 msgstr ""
@@ -915,7 +982,7 @@ msgid "No"
 msgstr ""
 
 #: libraries/lib-module-manager/ModuleManager.cpp
-msgid "Audacity Module Loader"
+msgid "Oldassity Module Loader"
 msgstr ""
 
 #: libraries/lib-module-manager/ModuleManager.cpp
@@ -1488,12 +1555,12 @@ msgid ""
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
-msgid "This is not an Audacity project file"
+msgid "This file is not a supported project file."
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
 msgid ""
-"This project was created with a newer version of Audacity.\n"
+"This project uses a newer file format.\n"
 "\n"
 "You will need to upgrade to open it."
 msgstr ""
@@ -1608,6 +1675,10 @@ msgid ""
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
+msgid "Unable to commit the destination project database"
+msgstr ""
+
+#: libraries/lib-project-file-io/ProjectFileIO.cpp
 msgid "Destination project could not be detached"
 msgstr ""
 
@@ -1622,7 +1693,7 @@ msgstr ""
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
 #, c-format
 msgid ""
-"Audacity failed to write file %s.\n"
+"Oldassity failed to write file %s.\n"
 "Perhaps disk is full or not writable.\n"
 "For tips on freeing up space, click the help button."
 msgstr ""
@@ -1634,7 +1705,7 @@ msgstr ""
 #. i18n-hint: The %02i is the project number, the %s is the project name.
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
 #, c-format
-msgid "[Project %02i] Audacity \"%s\""
+msgid "[Project %02i] Oldassity \"%s\""
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp src/ProjectFileManager.cpp
@@ -1650,8 +1721,8 @@ msgstr ""
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
 #, c-format
 msgid ""
-"This file was saved using Audacity %s.\n"
-"You are using Audacity %s. You may need to upgrade to a newer version to open this file."
+"This file was saved by version %s.\n"
+"You are using Oldassity %s. You may need to upgrade to a newer version to open this file."
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
@@ -1670,16 +1741,20 @@ msgstr ""
 msgid "Unable to parse project information."
 msgstr ""
 
+#: libraries/lib-project-file-io/ProjectFileIO.cpp src/ProjectFileManager.cpp
+msgid "Error Saving Project"
+msgstr ""
+
+#: libraries/lib-project-file-io/ProjectFileIO.cpp
+msgid "Save this Oldassity project with the .olp extension."
+msgstr ""
+
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
 msgid "The project's database failed to reopen, possibly because of limited space on the storage device."
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
 msgid "Saving project"
-msgstr ""
-
-#: libraries/lib-project-file-io/ProjectFileIO.cpp src/ProjectFileManager.cpp
-msgid "Error Saving Project"
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
@@ -1705,6 +1780,10 @@ msgid ""
 msgstr ""
 
 #: libraries/lib-project-file-io/ProjectFileIO.cpp
+msgid "Save the project copy with the .olp extension."
+msgstr ""
+
+#: libraries/lib-project-file-io/ProjectFileIO.cpp
 msgid "Backing up project"
 msgstr ""
 
@@ -1719,7 +1798,63 @@ msgid ""
 msgstr ""
 
 #: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+#, c-format
+msgid "Cannot read linked audio: %s. Check that the original file is available at this path and has not changed."
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp src/menus/FileMenus.cpp
+msgid "Linked WAV"
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+#, c-format
+msgid "Import by reference requires a seekable mono or stereo WAV, RF64, Wave64, or FLAC file: %s"
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+msgid "Unable to enable linked audio for this project."
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+msgid "Audio on one linked track must have the same sample rate and channel count."
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp src/OldassityApp.cpp
+#: src/menus/FileMenus.cpp
+msgid "Linked Audio"
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+msgid "The exported regions overlap and cannot fit on one reference track."
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+#, c-format
+msgid "The replacement does not match the source audio's rate, channels or length: %s"
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp src/menus/FileMenus.cpp
+msgid "Locate Linked Audio"
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
 msgid "Connection to project file is null"
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+msgid "A compressed project block failed validation."
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp src/menus/FileMenus.cpp
+msgid "Project Storage"
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+msgid "Invalid project sample format."
+msgstr ""
+
+#: libraries/lib-project-file-io/SqliteSampleBlock.cpp
+msgid "Invalid compressed block metadata."
 msgstr ""
 
 #: libraries/lib-project-file-io/SqliteSampleBlock.cpp
@@ -1768,7 +1903,7 @@ msgstr ""
 
 #: libraries/lib-shuttlegui/ShuttleGui.cpp
 #: libraries/lib-wx-init/ErrorReportDialog.cpp
-#: libraries/lib-wx-init/MultiDialog.cpp src/AudacityFileConfig.cpp
+#: libraries/lib-wx-init/MultiDialog.cpp src/OldassityFileConfig.cpp
 #: src/commands/HelpCommand.cpp src/effects/EqualizationCurvesDialog.cpp
 #: src/menus/HelpMenus.cpp
 msgid "Help"
@@ -1973,7 +2108,7 @@ msgstr ""
 
 #. i18n-hint: A theme is a consistent visual style across an application's
 #. graphical user interface, including choices of colors, and similarity of images
-#. such as those on button controls.  Audacity can load and save alternative
+#. such as those on button controls.  Oldassity can load and save alternative
 #. themes.
 #: libraries/lib-theme/Theme.cpp
 #, c-format
@@ -1985,14 +2120,14 @@ msgstr ""
 #: libraries/lib-theme/Theme.cpp
 #, c-format
 msgid ""
-"Audacity could not write file:\n"
+"Oldassity could not write file:\n"
 "  %s."
 msgstr ""
 
 #: libraries/lib-theme/Theme.cpp
 #, c-format
 msgid ""
-"Audacity could not open file:\n"
+"Oldassity could not open file:\n"
 "  %s\n"
 "for writing."
 msgstr ""
@@ -2000,14 +2135,14 @@ msgstr ""
 #: libraries/lib-theme/Theme.cpp
 #, c-format
 msgid ""
-"Audacity could not write images to file:\n"
+"Oldassity could not write images to file:\n"
 "  %s."
 msgstr ""
 
 #: libraries/lib-theme/Theme.cpp
 #, c-format
 msgid ""
-"Audacity could not find file:\n"
+"Oldassity could not find file:\n"
 "  %s.\n"
 "Theme not loaded."
 msgstr ""
@@ -2016,14 +2151,14 @@ msgstr ""
 #: libraries/lib-theme/Theme.cpp
 #, c-format
 msgid ""
-"Audacity could not load file:\n"
+"Oldassity could not load file:\n"
 "  %s.\n"
 "Bad png format perhaps?"
 msgstr ""
 
 #: libraries/lib-theme/Theme.cpp
 msgid ""
-"Audacity could not read its default theme.\n"
+"Oldassity could not read its default theme.\n"
 "Please report the problem."
 msgstr ""
 
@@ -2065,7 +2200,7 @@ msgstr ""
 #: libraries/lib-theme/Theme.cpp
 #, c-format
 msgid ""
-"Audacity could not save file:\n"
+"Oldassity could not save file:\n"
 "  %s"
 msgstr ""
 
@@ -2122,7 +2257,7 @@ msgid "VST Effects"
 msgstr ""
 
 #: libraries/lib-vst/VSTEffectsModule.cpp
-msgid "Adds the ability to use VST effects in Audacity."
+msgid "Adds the ability to use VST effects in Oldassity."
 msgstr ""
 
 #: libraries/lib-vst/VSTWrapper.cpp
@@ -2182,7 +2317,7 @@ msgid "VST3 Effects"
 msgstr ""
 
 #: libraries/lib-vst3/VST3EffectsModule.cpp
-msgid "Adds the ability to use VST3 effects in Audacity."
+msgid "Adds the ability to use VST3 effects in Oldassity."
 msgstr ""
 
 #: libraries/lib-vst3/VST3EffectsModule.cpp
@@ -2208,6 +2343,21 @@ msgstr ""
 
 #: libraries/lib-wave-track/Sequence.cpp
 msgid "Warning - Truncating Overlong Block File"
+msgstr ""
+
+#: libraries/lib-wave-track/WaveClip.cpp
+#, c-format
+msgid "%+.2fdB to %sLUFS"
+msgstr ""
+
+#: libraries/lib-wave-track/WaveClip.cpp
+#, c-format
+msgid "%+.2fdB to %sdB peak"
+msgstr ""
+
+#: libraries/lib-wave-track/WaveClip.cpp
+#, c-format
+msgid "%+.2fdB"
 msgstr ""
 
 #: libraries/lib-wave-track/WaveClip.cpp
@@ -2276,32 +2426,7 @@ msgstr ""
 
 #: libraries/lib-wx-init/ErrorReportDialog.cpp
 #, c-format
-msgid "All reports are anonymous. See %s for more info."
-msgstr ""
-
-#. i18n-hint: Title of hyperlink to the privacy policy. This is an object of "See".
-#: libraries/lib-wx-init/ErrorReportDialog.cpp src/AboutDialog.cpp
-#: src/prefs/ApplicationPrefs.cpp src/update/UpdateNoticeDialog.cpp
-msgid "our Privacy Policy"
-msgstr ""
-
-#: libraries/lib-wx-init/ErrorReportDialog.cpp
-msgid "Problem details"
-msgstr ""
-
-#: libraries/lib-wx-init/ErrorReportDialog.cpp src/TagsEditor.cpp
-#: src/prefs/MousePrefs.cpp
-msgid "Comments"
-msgstr ""
-
-#: libraries/lib-wx-init/ErrorReportDialog.cpp
-msgctxt "crash reporter button"
-msgid "&Don't send"
-msgstr ""
-
-#: libraries/lib-wx-init/ErrorReportDialog.cpp
-msgctxt "crash reporter button"
-msgid "&Send"
+msgid "Review the report before sending. See %s for information about Audacity services."
 msgstr ""
 
 #: libraries/lib-wx-init/HelpSystem.cpp
@@ -2324,7 +2449,8 @@ msgstr ""
 
 #. i18n-hint verb
 #: libraries/lib-wx-init/HelpSystem.cpp src/Benchmark.cpp
-#: src/RealtimeEffectPanel.cpp src/tracks/ui/TrackButtonHandles.cpp
+#: src/RealtimeEffectPanel.cpp src/toolbars/OperationsToolBar.cpp
+#: src/tracks/ui/TrackButtonHandles.cpp
 msgid "Close"
 msgstr ""
 
@@ -2381,7 +2507,7 @@ msgstr ""
 
 #. i18n-hint: Title for a topic.
 #: libraries/lib-wx-init/HelpText.cpp
-msgid "Saving an Audacity Project"
+msgid "Saving an Oldassity Project"
 msgstr ""
 
 #. i18n-hint: Title for a topic.
@@ -2399,7 +2525,7 @@ msgid "No Local Help"
 msgstr ""
 
 #: libraries/lib-wx-init/HelpText.cpp
-msgid "Audacity can import unprotected files in many other formats (such as M4A and WMA, compressed WAV files from portable recorders and audio from video files) if you download and install the optional [[https://support.audacityteam.org/basics/installing-ffmpeg| FFmpeg library]] to your computer."
+msgid "Oldassity can import unprotected files in many other formats (such as M4A and WMA, compressed WAV files from portable recorders and audio from video files) if you download and install the optional [[https://support.audacityteam.org/basics/installing-ffmpeg| FFmpeg library]] to your computer."
 msgstr ""
 
 #: libraries/lib-wx-init/HelpText.cpp
@@ -2415,7 +2541,7 @@ msgid "The Manual does not appear to be installed. Please [[*URL*|view the Manua
 msgstr ""
 
 #: libraries/lib-wx-init/LogWindow.cpp
-msgid "Audacity Log"
+msgid "Oldassity Log"
 msgstr ""
 
 #: libraries/lib-wx-init/LogWindow.cpp src/TagsEditor.cpp
@@ -2462,11 +2588,13 @@ msgid "Remaining Time:"
 msgstr ""
 
 #: libraries/lib-wx-init/ProgressDialog.cpp modules/mod-nyq-bench/NyqBench.cpp
-#: src/toolbars/ControlToolBar.cpp
+#: src/toolbars/ControlToolBar.cpp src/toolbars/OperationsToolBar.cpp
 msgid "Stop"
 msgstr ""
 
 #: libraries/lib-wx-init/ProgressDialog.cpp src/AudioPasteDialog.cpp
+#: src/ProjectManager.cpp src/toolbars/OperationsToolBar.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
 msgid "Cancel"
 msgstr ""
 
@@ -2577,10 +2705,10 @@ msgstr ""
 #: modules/mod-aup/ImportAUP.cpp
 msgid ""
 "This project was saved by Audacity version 1.0 or earlier. The format has\n"
-"changed and this version of Audacity is unable to import the project.\n"
+"changed and this version of Oldassity is unable to import the project.\n"
 "\n"
 "Use a version of Audacity prior to v3.0.0 to upgrade the project and then\n"
-"you may import it with this version of Audacity."
+"you may import it with this version of Oldassity."
 msgstr ""
 
 #: modules/mod-aup/ImportAUP.cpp
@@ -2621,7 +2749,7 @@ msgid "Couldn't find the project data folder: \"%s\""
 msgstr ""
 
 #: modules/mod-aup/ImportAUP.cpp
-msgid "MIDI tracks found in project file, but this build of Audacity does not include MIDI support, bypassing track."
+msgid "Skipping the MIDI track because this build of Oldassity lacks MIDI support."
 msgstr ""
 
 #: modules/mod-aup/ImportAUP.cpp
@@ -3105,7 +3233,8 @@ msgstr ""
 msgid "Load Preset"
 msgstr ""
 
-#: modules/mod-ffmpeg/ExportFFmpegOptions.cpp src/effects/EffectUI.cpp
+#: modules/mod-ffmpeg/ExportFFmpegOptions.cpp src/RealtimeEffectPanel.cpp
+#: src/effects/EffectUI.cpp
 msgid "Save Preset"
 msgstr ""
 
@@ -3431,18 +3560,6 @@ msgid "Failed to find the codec"
 msgstr ""
 
 #: modules/mod-ffmpeg/FFmpeg.cpp
-msgid ""
-"FFmpeg was configured in Preferences and successfully loaded before, \n"
-"but this time Audacity failed to load it at startup. \n"
-"\n"
-"You may want to go back to Preferences > Libraries and re-configure it."
-msgstr ""
-
-#: modules/mod-ffmpeg/FFmpeg.cpp
-msgid "FFmpeg startup failed"
-msgstr ""
-
-#: modules/mod-ffmpeg/FFmpeg.cpp
 msgid "FFmpeg library not found"
 msgstr ""
 
@@ -3452,7 +3569,7 @@ msgstr ""
 
 #: modules/mod-ffmpeg/FFmpeg.cpp
 #, c-format
-msgid "Audacity needs the file '%s' to import and export audio via FFmpeg."
+msgid "Oldassity needs the file '%s' to import and export audio via FFmpeg."
 msgstr ""
 
 #: modules/mod-ffmpeg/FFmpeg.cpp
@@ -3500,7 +3617,7 @@ msgstr ""
 
 #: modules/mod-ffmpeg/FFmpeg.cpp
 msgid ""
-"Audacity attempted to use FFmpeg to import an audio file,\n"
+"Oldassity attempted to use FFmpeg to import an audio file,\n"
 "but the libraries were not found.\n"
 "\n"
 "To use FFmpeg import, go to Edit > Preferences > Libraries\n"
@@ -3537,7 +3654,7 @@ msgstr ""
 
 #: modules/mod-ffmpeg/FFmpegPrefs.cpp
 msgid ""
-"Audacity has automatically detected valid FFmpeg libraries.\n"
+"Oldassity has automatically detected valid FFmpeg libraries.\n"
 "Do you still want to locate them manually?"
 msgstr ""
 
@@ -3641,6 +3758,10 @@ msgstr ""
 
 #: modules/mod-flac/ExportFLAC.cpp
 msgid "8 (best)"
+msgstr ""
+
+#: modules/mod-flac/ExportFLAC.cpp
+msgid "Uncompressed"
 msgstr ""
 
 #: modules/mod-flac/ExportFLAC.cpp
@@ -3809,7 +3930,7 @@ msgstr ""
 msgid "Bit Rate Mode"
 msgstr ""
 
-#: modules/mod-mp3/ExportMP3.cpp
+#: modules/mod-mp3/ExportMP3.cpp src/RealtimeEffectPanel.cpp
 msgid "Preset"
 msgstr ""
 
@@ -3840,7 +3961,7 @@ msgstr ""
 
 #: modules/mod-mp3/ExportMP3.cpp
 #, c-format
-msgid "Audacity needs the file %s to create MP3s."
+msgid "Oldassity needs the file %s to create MP3s."
 msgstr ""
 
 #: modules/mod-mp3/ExportMP3.cpp
@@ -3870,7 +3991,7 @@ msgstr ""
 #: modules/mod-mp3/ExportMP3.cpp
 #, c-format
 msgid ""
-"You are linking to lame_enc.dll v%d.%d. This version is not compatible with Audacity %d.%d.%d.\n"
+"You are linking to lame_enc.dll v%d.%d. This version is not compatible with Oldassity %d.%d.%d.\n"
 "Please download the latest version of 'LAME for Audacity'."
 msgstr ""
 
@@ -4146,7 +4267,7 @@ msgid "(C) 2009 by Leland Lucius"
 msgstr ""
 
 #: modules/mod-nyq-bench/NyqBench.cpp
-msgid "External Audacity module which provides a simple IDE for writing effects."
+msgid "External Oldassity module which provides a simple IDE for writing effects."
 msgstr ""
 
 #: modules/mod-nyq-bench/NyqBench.cpp
@@ -4424,10 +4545,6 @@ msgid "memory allocation has failed"
 msgstr ""
 
 #: modules/mod-opus/ExportOpus.cpp
-msgid "Unknown error"
-msgstr ""
-
-#: modules/mod-opus/ExportOpus.cpp
 msgid "Auto"
 msgstr ""
 
@@ -4587,7 +4704,7 @@ msgstr ""
 #: modules/mod-pcm/ExportPCM.cpp
 msgid ""
 "You have attempted to Export a WAV or AIFF file which would be greater than 4GB.\n"
-"Audacity cannot do this, the Export was abandoned."
+"Oldassity cannot do this, the Export was abandoned."
 msgstr ""
 
 #: modules/mod-pcm/ExportPCM.cpp
@@ -4967,8 +5084,7 @@ msgstr ""
 
 #. i18n-hint: The program's name substitutes for %s
 #: src/AboutDialog.cpp
-#, c-format
-msgid "%s the free, open source, cross-platform software for recording and editing sounds."
+msgid "An independent audio editor based on Audacity 3.4.2."
 msgstr ""
 
 #: src/AboutDialog.cpp
@@ -5211,13 +5327,6 @@ msgstr ""
 msgid "App update checking and error reporting require network access. These features are optional."
 msgstr ""
 
-#. i18n-hint: %s will be replaced with "our Privacy Policy"
-#: src/AboutDialog.cpp src/prefs/ApplicationPrefs.cpp
-#: src/update/UpdateNoticeDialog.cpp
-#, c-format
-msgid "See %s for more info."
-msgstr ""
-
 #: src/AdornedRulerPanel.cpp
 msgid "Click and drag to define a looping region."
 msgstr ""
@@ -5339,257 +5448,6 @@ msgstr ""
 msgid "Enable pinned play &head"
 msgstr ""
 
-#: src/AudacityApp.cpp
-#, c-format
-msgid "Failed to remove %s"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Failed!"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Reset Preferences?\n"
-"\n"
-"This is a one-time question, after an 'install' where you asked to have the Preferences reset."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Reset Audacity Preferences"
-msgstr ""
-
-#: src/AudacityApp.cpp
-#, c-format
-msgid ""
-"%s could not be found.\n"
-"\n"
-"It has been removed from the list of recent files."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "SQLite library failed to initialize.  Audacity cannot continue."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Block size must be within 256 to 100000000\n"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Audacity is starting up..."
-msgstr ""
-
-#. i18n-hint: "New" is an action (verb) to create a NEW project
-#: src/AudacityApp.cpp src/BatchProcessDialog.cpp src/menus/FileMenus.cpp
-msgid "&New"
-msgstr ""
-
-#. i18n-hint: (verb)
-#: src/AudacityApp.cpp src/menus/FileMenus.cpp
-msgid "&Open..."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Open &Recent..."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "&About Audacity..."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "&Preferences..."
-msgstr ""
-
-#: src/AudacityApp.cpp src/menus/FileMenus.cpp
-msgid "&File"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Audacity could not find a safe place to store temporary files.\n"
-"Audacity needs a place where automatic cleanup programs won't delete the temporary files.\n"
-"Please enter an appropriate directory in the preferences dialog."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Audacity could not find a place to store temporary files.\n"
-"Please enter an appropriate directory in the preferences dialog."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Audacity is now going to exit. Please launch Audacity again to use the new temporary directory."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Running two copies of Audacity simultaneously may cause\n"
-"data loss or cause your system to crash.\n"
-"\n"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Audacity was not able to lock the temporary files directory.\n"
-"This folder may be in use by another copy of Audacity.\n"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Do you still want to start Audacity?"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Error Locking Temporary Folder"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "The system has detected that another copy of Audacity is running.\n"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Use the New or Open commands in the currently running Audacity\n"
-"process to open multiple projects simultaneously.\n"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Audacity is already running"
-msgstr ""
-
-#: src/AudacityApp.cpp
-#, c-format
-msgid ""
-"Unable to create shared memory segment.\n"
-"\n"
-"error code=%d : \"%s\"."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Audacity Startup Failure"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Unable to acquire semaphores.\n"
-"\n"
-"This is likely due to a resource shortage\n"
-"and a reboot may be required."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Unable to create semaphores.\n"
-"\n"
-"This is likely due to a resource shortage\n"
-"and a reboot may be required."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Unable to acquire lock semaphore.\n"
-"\n"
-"This is likely due to a resource shortage\n"
-"and a reboot may be required."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Unable to acquire server semaphore.\n"
-"\n"
-"This is likely due to a resource shortage\n"
-"and a reboot may be required."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"The Audacity IPC server failed to initialize.\n"
-"\n"
-"This is likely due to a resource shortage\n"
-"and a reboot may be required."
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "An unrecoverable error has occurred during startup"
-msgstr ""
-
-#. i18n-hint: This controls the number of bytes that Audacity will
-#. *           use when writing files to the disk
-#: src/AudacityApp.cpp
-msgid "set max disk block size in bytes"
-msgstr ""
-
-#. i18n-hint: brief help message for Audacity's command-line options
-#. A journal contains a sequence of user interface interactions to be repeated
-#. "log," "trail," "trace" have somewhat similar meanings
-#: src/AudacityApp.cpp
-msgid "replay a journal file"
-msgstr ""
-
-#. i18n-hint: This displays a list of available options
-#: src/AudacityApp.cpp
-msgid "this help message"
-msgstr ""
-
-#. i18n-hint: This runs a set of automatic tests on Audacity itself
-#: src/AudacityApp.cpp
-msgid "run self diagnostics"
-msgstr ""
-
-#. i18n-hint: This displays the Audacity version
-#: src/AudacityApp.cpp
-msgid "display Audacity version"
-msgstr ""
-
-#. i18n-hint: This is a list of one or more files that Audacity
-#. *           should open upon startup
-#: src/AudacityApp.cpp
-msgid "audio or project file name"
-msgstr ""
-
-#. i18n-hint: This option is used to handle custom URLs in Audacity
-#: src/AudacityApp.cpp
-msgid "Handle 'audacity://' url"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid ""
-"Audacity project (.aup3) files are not currently \n"
-"associated with Audacity. \n"
-"\n"
-"Associate them, so they open on double-click?"
-msgstr ""
-
-#: src/AudacityApp.cpp
-msgid "Audacity Project Files"
-msgstr ""
-
-#: src/AudacityFileConfig.cpp
-msgid "Audacity Configuration Error"
-msgstr ""
-
-#: src/AudacityFileConfig.cpp
-#, c-format
-msgid ""
-"The following configuration file could not be accessed:\n"
-"\n"
-"\t%s\n"
-"\n"
-"This could be caused by many reasons, but the most likely are that the disk is full or you do not have write permissions to the file. \n"
-"\n"
-"You can attempt to correct the issue and then click \"Retry\" to continue.\n"
-"\n"
-"If you choose to \"Quit Audacity\", your project may be left in an unsaved state which will be recovered the next time you open it."
-msgstr ""
-
-#: src/AudacityFileConfig.cpp src/AutoRecoveryDialog.cpp
-msgid "&Quit Audacity"
-msgstr ""
-
-#: src/AudacityFileConfig.cpp
-msgid "&Retry"
-msgstr ""
-
 #: src/AudioPasteDialog.cpp src/prefs/TracksBehaviorsPrefs.cpp
 msgid ""
 "Smart clip.\n"
@@ -5631,7 +5489,7 @@ msgstr ""
 
 #: src/AutoRecoveryDialog.cpp
 msgid ""
-"The following projects were not saved properly the last time Audacity was run and can be automatically recovered.\n"
+"The following projects were not saved properly the last time Oldassity was run and can be automatically recovered.\n"
 "\n"
 "After recovery, save the projects to ensure changes are written to disk."
 msgstr ""
@@ -5648,8 +5506,12 @@ msgstr ""
 
 #. i18n-hint: (noun).  It's the name of the project to recover.
 #: src/AutoRecoveryDialog.cpp src/PluginRegistrationDialog.cpp
-#: src/TrackInfo.cpp
+#: src/TrackInfo.cpp src/menus/TrackMenus.cpp
 msgid "Name"
+msgstr ""
+
+#: src/AutoRecoveryDialog.cpp src/OldassityFileConfig.cpp
+msgid "&Quit Oldassity"
 msgstr ""
 
 #: src/AutoRecoveryDialog.cpp
@@ -5720,7 +5582,8 @@ msgstr ""
 msgid "Macro %s already exists. Would you like to replace it?"
 msgstr ""
 
-#: src/BatchCommands.cpp
+#: src/BatchCommands.cpp src/export/ExportAudioDialog.cpp
+#: src/export/ExportFilePanel.cpp
 msgid "Export Macro"
 msgstr ""
 
@@ -5765,6 +5628,10 @@ msgstr ""
 #: src/BatchCommands.cpp
 #, c-format
 msgid "Apply '%s'"
+msgstr ""
+
+#: src/BatchCommands.cpp
+msgid "This macro changed the undo history while reusing disk space."
 msgstr ""
 
 #: src/BatchCommands.cpp
@@ -5862,6 +5729,11 @@ msgstr ""
 msgid "&Cancel"
 msgstr ""
 
+#. i18n-hint: "New" is an action (verb) to create a NEW project
+#: src/BatchProcessDialog.cpp src/OldassityApp.cpp src/menus/FileMenus.cpp
+msgid "&New"
+msgstr ""
+
 #: src/BatchProcessDialog.cpp
 msgid "Remo&ve"
 msgstr ""
@@ -5924,6 +5796,10 @@ msgstr ""
 #: src/BatchProcessDialog.cpp src/HelpUtilities.cpp
 #: src/effects/nyquist/Nyquist.cpp
 msgid "&Save"
+msgstr ""
+
+#: src/BatchProcessDialog.cpp
+msgid "Reuse disk space between steps"
 msgstr ""
 
 #. i18n-hint: The Shrink button makes the dialog smaller, with less in it
@@ -6232,7 +6108,7 @@ msgid ""
 msgstr ""
 
 #: src/CrashReport.cpp
-msgid "Audacity Support Data"
+msgid "Oldassity Support Data"
 msgstr ""
 
 #: src/CrashReport.cpp
@@ -6367,7 +6243,7 @@ msgstr ""
 msgid ""
 "Recorded audio was lost at the labeled locations. Possible causes:\n"
 "\n"
-"Other applications are competing with Audacity for processor time\n"
+"Other applications are competing with Oldassity for processor time\n"
 "\n"
 "You are saving directly to a slow external storage device\n"
 msgstr ""
@@ -6598,7 +6474,7 @@ msgstr ""
 msgid "&Compact"
 msgstr ""
 
-#: src/HistoryWindow.cpp src/ProjectFileManager.cpp
+#: src/HistoryWindow.cpp
 #, c-format
 msgid "Compacting actually freed %s of disk space."
 msgstr ""
@@ -6628,12 +6504,12 @@ msgstr ""
 
 #: src/IncompatiblePluginsDialog.cpp
 #, c-format
-msgid "Audacity has found %d incompatible plugins which could not be loaded. We have disabled these plugins to avoid any stalling or crashes. If you would still like to attempt to use these plugins, you can enable them using \"Manage Plugins\". Otherwise, select \"Continue\"."
+msgid "Oldassity has found %d incompatible plugins which could not be loaded. We have disabled these plugins to avoid any stalling or crashes. If you would still like to attempt to use these plugins, you can enable them using \"Manage Plugins\". Otherwise, select \"Continue\"."
 msgstr ""
 
 #: src/IncompatiblePluginsDialog.cpp
 #, c-format
-msgid "Audacity has found %d incompatible plugins which could not be loaded. We have disabled these plugins to avoid any stalling or crashes."
+msgid "Oldassity has found %d incompatible plugins which could not be loaded. We have disabled these plugins to avoid any stalling or crashes."
 msgstr ""
 
 #: src/JournalEvents.cpp
@@ -6645,7 +6521,7 @@ msgid "Edit Labels"
 msgstr ""
 
 #. i18n-hint: (noun).  A track contains waves, audio etc.
-#: src/LabelDialog.cpp
+#: src/LabelDialog.cpp src/export/ExportStems.cpp
 msgid "Track"
 msgstr ""
 
@@ -6729,11 +6605,11 @@ msgstr ""
 #. i18n-hint: Title on a dialog indicating that this is the first
 #. * time Audacity has been run.
 #: src/LangChoice.cpp
-msgid "Audacity First Run"
+msgid "Oldassity First Run"
 msgstr ""
 
 #: src/LangChoice.cpp
-msgid "Choose Language for Audacity to use:"
+msgid "Choose Language for Oldassity to use:"
 msgstr ""
 
 #. i18n-hint: The %s's are replaced by translated and untranslated
@@ -6760,7 +6636,7 @@ msgstr ""
 
 #: src/LyricsWindow.cpp
 #, c-format
-msgid "Audacity Karaoke%s"
+msgid "Oldassity Karaoke%s"
 msgstr ""
 
 #: src/LyricsWindow.cpp
@@ -6811,7 +6687,7 @@ msgstr ""
 
 #: src/MixerBoard.cpp
 #, c-format
-msgid "Audacity Mixer%s"
+msgid "Oldassity Mixer%s"
 msgstr ""
 
 #. i18n-hint: title of the Gain slider, used to adjust the volume
@@ -6919,6 +6795,270 @@ msgstr ""
 #: src/NoteTrack.cpp
 #, c-format
 msgid "No MIDI playback device found for '%s'.\n"
+msgstr ""
+
+#: src/OldassityApp.cpp
+#, c-format
+msgid "Failed to remove %s"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Failed!"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Reset Preferences?\n"
+"\n"
+"This is a one-time question, after an 'install' where you asked to have the Preferences reset."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Reset Oldassity Preferences"
+msgstr ""
+
+#: src/OldassityApp.cpp
+#, c-format
+msgid ""
+"%s could not be found.\n"
+"\n"
+"It has been removed from the list of recent files."
+msgstr ""
+
+#: src/OldassityApp.cpp
+#, c-format
+msgid "Choose an existing project folder: %s"
+msgstr ""
+
+#: src/OldassityApp.cpp
+#, c-format
+msgid "Cannot create the recording project at %s."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Stop audio before setting up a recording project."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "SQLite library failed to initialize.  Oldassity cannot continue."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Block size must be within 256 to 100000000\n"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Oldassity is starting up..."
+msgstr ""
+
+#. i18n-hint: (verb)
+#: src/OldassityApp.cpp src/menus/FileMenus.cpp
+msgid "&Open..."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Open &Recent..."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "&About Oldassity..."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "&Preferences..."
+msgstr ""
+
+#: src/OldassityApp.cpp src/menus/FileMenus.cpp
+msgid "&File"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Oldassity could not find a safe place to store temporary files.\n"
+"Oldassity needs a place where automatic cleanup programs won't delete the temporary files.\n"
+"Please enter an appropriate directory in the preferences dialog."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Oldassity could not find a place to store temporary files.\n"
+"Please enter an appropriate directory in the preferences dialog."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Oldassity is now going to exit. Please launch Oldassity again to use the new temporary directory."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Running two copies of Oldassity simultaneously may cause\n"
+"data loss or cause your system to crash.\n"
+"\n"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Oldassity was not able to lock the temporary files directory.\n"
+"This folder may be in use by another copy of Oldassity.\n"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Do you still want to start Oldassity?"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Error Locking Temporary Folder"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "The system has detected that another copy of Oldassity is running.\n"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Use the New or Open commands in the currently running Oldassity\n"
+"process to open multiple projects simultaneously.\n"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Oldassity is already running"
+msgstr ""
+
+#: src/OldassityApp.cpp
+#, c-format
+msgid ""
+"Unable to create shared memory segment.\n"
+"\n"
+"error code=%d : \"%s\"."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Oldassity Startup Failure"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Unable to acquire semaphores.\n"
+"\n"
+"This is likely due to a resource shortage\n"
+"and a reboot may be required."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Unable to create semaphores.\n"
+"\n"
+"This is likely due to a resource shortage\n"
+"and a reboot may be required."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Unable to acquire lock semaphore.\n"
+"\n"
+"This is likely due to a resource shortage\n"
+"and a reboot may be required."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Unable to acquire server semaphore.\n"
+"\n"
+"This is likely due to a resource shortage\n"
+"and a reboot may be required."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"The Oldassity IPC server failed to initialize.\n"
+"\n"
+"This is likely due to a resource shortage\n"
+"and a reboot may be required."
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "An unrecoverable error has occurred during startup"
+msgstr ""
+
+#. i18n-hint: This controls the number of bytes that Oldassity will
+#. *           use when writing files to the disk
+#: src/OldassityApp.cpp
+msgid "set max disk block size in bytes"
+msgstr ""
+
+#. i18n-hint: brief help message for Oldassity's command-line options
+#. A journal contains a sequence of user interface interactions to be repeated
+#. "log," "trail," "trace" have somewhat similar meanings
+#: src/OldassityApp.cpp
+msgid "replay a journal file"
+msgstr ""
+
+#. i18n-hint: This displays a list of available options
+#: src/OldassityApp.cpp
+msgid "this help message"
+msgstr ""
+
+#. i18n-hint: This runs a set of automatic tests on Oldassity itself
+#: src/OldassityApp.cpp
+msgid "run self diagnostics"
+msgstr ""
+
+#. i18n-hint: This displays the Oldassity version
+#: src/OldassityApp.cpp
+msgid "display Oldassity version"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "open a desktop file selection"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "create or open a recording project in a folder"
+msgstr ""
+
+#. i18n-hint: This is a list of one or more files that Oldassity
+#. *           should open upon startup
+#: src/OldassityApp.cpp
+msgid "audio or project file name"
+msgstr ""
+
+#. i18n-hint: This option is used to handle custom URLs in Oldassity
+#: src/OldassityApp.cpp
+msgid "Handle 'audacity://' url"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid ""
+"Oldassity project (.olp) files are not currently \n"
+"associated with Oldassity. \n"
+"\n"
+"Associate them, so they open on double-click?"
+msgstr ""
+
+#: src/OldassityApp.cpp
+msgid "Oldassity Project Files"
+msgstr ""
+
+#: src/OldassityFileConfig.cpp
+msgid "Oldassity Configuration Error"
+msgstr ""
+
+#: src/OldassityFileConfig.cpp
+#, c-format
+msgid ""
+"The following configuration file could not be accessed:\n"
+"\n"
+"\t%s\n"
+"\n"
+"This could be caused by many reasons, but the most likely are that the disk is full or you do not have write permissions to the file. \n"
+"\n"
+"You can attempt to correct the issue and then click \"Retry\" to continue.\n"
+"\n"
+"If you choose to \"Quit Oldassity\", your project may be left in an unsaved state which will be recovered the next time you open it."
+msgstr ""
+
+#: src/OldassityFileConfig.cpp
+msgid "&Retry"
 msgstr ""
 
 #. i18n-hint: Name of a musical note in the 12-tone chromatic scale
@@ -7161,10 +7301,83 @@ msgstr ""
 msgid "Actual Rate: %d"
 msgstr ""
 
+#: src/ProjectAudioManager.cpp
+msgid "Playback could not start because linked audio is missing. Locate replacement files now?"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Missing Linked Audio"
+msgstr ""
+
 #: src/ProjectAudioManager.cpp src/effects/EffectPreview.cpp
 msgid ""
 "Error opening sound device.\n"
 "Try changing the audio host, playback device and the project sample rate."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Recording inputs must have unique mono tracks within the configured channel count."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Recording Inputs"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "%s · %s · %d inputs"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "No recording input device was found."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid ""
+"Confirm the recording interface. All its inputs will be armed.\n"
+"\n"
+"Project: %s\n"
+"Project sample rate: %d Hz"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Available space: %s"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Recording Project Setup"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Configured recording inputs"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Create one mono track per input."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Number of inputs"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Input %02d"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Check the inputs to arm for recording."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Armed tracks must use the same sample rate and format."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Arm at least one input in Recording Inputs before recording."
 msgstr ""
 
 #: src/ProjectAudioManager.cpp src/TimerRecordDialog.cpp
@@ -7180,12 +7393,46 @@ msgstr ""
 #: src/ProjectAudioManager.cpp src/TimerRecordDialog.cpp
 msgid ""
 "Too few tracks are selected for recording at this sample rate.\n"
-"(Audacity requires two channels at the same sample rate for\n"
+"(Oldassity requires two channels at the same sample rate for\n"
 "each stereo track)"
 msgstr ""
 
 #: src/ProjectAudioManager.cpp src/TimerRecordDialog.cpp
 msgid "Too Few Compatible Tracks Selected"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Could not create recording file %s."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Could not open the RF64 encoder for %s."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Unexpected recording sample format for %s."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Could not write all recording samples to %s. The file was kept."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Could not finish recording file %s. The file was kept."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Record to Files"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Could not sync recording file %s. The file was kept."
 msgstr ""
 
 #. i18n-hint a numerical suffix added to distinguish otherwise like-named clips when new record started
@@ -7196,11 +7443,24 @@ msgid "%s #%d"
 msgstr ""
 
 #: src/ProjectAudioManager.cpp
+msgid "Use armed mono inputs to record directly to files."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+#, c-format
+msgid "Cannot write recording files beside the project in %s."
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
 msgid "Recorded Audio"
 msgstr ""
 
 #: src/ProjectAudioManager.cpp src/toolbars/ControlToolBar.cpp
 msgid "Record"
+msgstr ""
+
+#: src/ProjectAudioManager.cpp
+msgid "Some takes could not be linked. Their RF64 files remain beside the project."
 msgstr ""
 
 #. i18n-hint: The audacity project file is XML and has 'tags' in it,
@@ -7233,7 +7493,7 @@ msgstr ""
 msgid ""
 "Project check of \"%s\" folder \n"
 "detected %lld missing external audio file(s) \n"
-"('aliased files'). There is no way for Audacity \n"
+"('aliased files'). There is no way for Oldassity \n"
 "to recover these files automatically. \n"
 "\n"
 "If you choose the first or second option below, \n"
@@ -7265,7 +7525,7 @@ msgstr ""
 msgid ""
 "Project check of \"%s\" folder \n"
 "detected %lld missing alias (.auf) blockfile(s). \n"
-"Audacity can fully regenerate these files \n"
+"Oldassity can fully regenerate these files \n"
 "from the current audio in the project."
 msgstr ""
 
@@ -7291,7 +7551,7 @@ msgid ""
 "Project check of \"%s\" folder \n"
 "detected %lld missing audio data (.au) blockfile(s), \n"
 "probably due to a bug, system crash, or accidental \n"
-"deletion. There is no way for Audacity to recover \n"
+"deletion. There is no way for Oldassity to recover \n"
 "these missing files automatically. \n"
 "\n"
 "If you choose the first or second option below, \n"
@@ -7362,14 +7622,14 @@ msgstr ""
 
 #: src/ProjectFileManager.cpp
 msgid ""
-"This project was not saved properly the last time Audacity ran.\n"
+"This project was not saved properly the last time Oldassity ran.\n"
 "\n"
 "It has been recovered to the last snapshot."
 msgstr ""
 
 #: src/ProjectFileManager.cpp
 msgid ""
-"This project was not saved properly the last time Audacity ran.\n"
+"This project was not saved properly the last time Oldassity ran.\n"
 "\n"
 "It has been recovered to the last snapshot, but you must save it\n"
 "to preserve its contents."
@@ -7377,6 +7637,10 @@ msgstr ""
 
 #: src/ProjectFileManager.cpp
 msgid "Project Recovered"
+msgstr ""
+
+#: src/ProjectFileManager.cpp
+msgid "Finish or cancel the operation before saving this project to another file."
 msgstr ""
 
 #: src/ProjectFileManager.cpp src/prefs/DirectoriesPrefs.cpp
@@ -7432,7 +7696,7 @@ msgstr ""
 
 #: src/ProjectFileManager.cpp
 msgid ""
-"'Save Project' is for an Audacity project, not an audio file.\n"
+"'Save Project' saves an editable project.\n"
 "For an audio file that will open in other apps, use 'Export'.\n"
 msgstr ""
 
@@ -7476,6 +7740,7 @@ msgid "Error Saving Copy of Project"
 msgstr ""
 
 #: src/ProjectFileManager.cpp src/effects/nyquist/Nyquist.cpp
+#: src/menus/FileMenus.cpp
 msgid "Select one or more files"
 msgstr ""
 
@@ -7493,7 +7758,7 @@ msgid ""
 "You are trying to open an automatically created backup file.\n"
 "Doing this may result in severe data loss.\n"
 "\n"
-"Please open the actual Audacity project file instead."
+"Please open the original project file."
 msgstr ""
 
 #: src/ProjectFileManager.cpp
@@ -7564,7 +7829,7 @@ msgstr ""
 msgid "Imported '%s'"
 msgstr ""
 
-#: src/ProjectFileManager.cpp
+#: src/ProjectFileManager.cpp src/menus/FileMenus.cpp
 msgid "Import"
 msgstr ""
 
@@ -7578,11 +7843,15 @@ msgid "Importing %s"
 msgstr ""
 
 #: src/ProjectFileManager.cpp
-msgid "Failed to import project"
+msgid "Error Importing"
 msgstr ""
 
 #: src/ProjectFileManager.cpp
-msgid "Error Importing"
+msgid "Use File > Open to open an Oldassity project."
+msgstr ""
+
+#: src/ProjectFileManager.cpp
+msgid "Failed to import project"
 msgstr ""
 
 #: src/ProjectFileManager.cpp
@@ -7594,23 +7863,32 @@ msgid "Compact Project"
 msgstr ""
 
 #: src/ProjectFileManager.cpp
+msgid "Finish or cancel the operation before compacting this project."
+msgstr ""
+
+#: src/ProjectFileManager.cpp
+msgid "Save the project before compacting it."
+msgstr ""
+
+#: src/ProjectFileManager.cpp
+msgid "A temporary or backup file from an earlier compaction is still present."
+msgstr ""
+
+#: src/ProjectFileManager.cpp
 #, c-format
-msgid ""
-"Compacting this project will free up disk space by removing unused bytes within the file.\n"
-"\n"
-"There is %s of free disk space and this project is currently using %s.\n"
-"\n"
-"If you proceed, the current Undo/Redo History and clipboard contents will be discarded and you will recover approximately %s of disk space.\n"
-"\n"
-"Do you want to continue?"
+msgid "The compacted copy needs approximately %s of free space. This drive has %s available."
 msgstr ""
 
 #: src/ProjectFileManager.cpp
-msgid "Compacted project file"
+msgid "Compact this project to reclaim unused disk space? If compaction succeeds, its Undo/Redo history, rendered Previews, mix checkpoints and any clipboard contents copied from this project will be cleared."
 msgstr ""
 
 #: src/ProjectFileManager.cpp
-msgid "Compact"
+msgid "No smaller project file was installed. Undo/Redo history was kept."
+msgstr ""
+
+#: src/ProjectFileManager.cpp
+msgid "Project compacted."
 msgstr ""
 
 #: src/ProjectFileManager.cpp
@@ -7620,7 +7898,7 @@ msgstr ""
 
 #: src/ProjectManager.cpp
 #, c-format
-msgid "Welcome to Audacity version %s"
+msgid "Welcome to Oldassity version %s"
 msgstr ""
 
 #. i18n-hint: The first %s numbers the project, the second %s is the project name.
@@ -7641,6 +7919,30 @@ msgid ""
 "To save any previously open tracks:\n"
 "Cancel, Edit > Undo until all tracks\n"
 "are open, then File > Save Project."
+msgstr ""
+
+#: src/ProjectManager.cpp
+msgid "Could not discard the autosave. The project is still open."
+msgstr ""
+
+#: src/ProjectManager.cpp
+msgid "Keep the rendered previews for the next time you open this project?"
+msgstr ""
+
+#: src/ProjectManager.cpp
+msgid "Preview Cache"
+msgstr ""
+
+#: src/ProjectManager.cpp
+msgid "Keep Previews"
+msgstr ""
+
+#: src/ProjectManager.cpp
+msgid "Discard Previews"
+msgstr ""
+
+#: src/ProjectManager.cpp
+msgid "Could not update the saved preview cache. The project is still open."
 msgstr ""
 
 #: src/ProjectManager.cpp
@@ -7680,10 +7982,56 @@ msgstr ""
 msgid "Vertical Scrollbar"
 msgstr ""
 
+#: src/RealtimeEffectPanel.cpp
+msgid "Preset name"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "This chain contains a missing effect."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "Replace the preset “%s”?"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Manage Master Presets"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Manage Track Presets"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Realtime effect presets"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp src/commands/SelectCommand.cpp
+#: src/tracks/playabletrack/wavetrack/ui/CutlineHandle.cpp
+msgid "Remove"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "A preset with that name already exists."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "No favorites yet"
+msgstr ""
+
 #. i18n-hint: argument - position of the effect in the effect stack
 #: src/RealtimeEffectPanel.cpp
 #, c-format
 msgid "Effect %d"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Added preview normalization controls"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Preview Normalization"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp src/effects/EffectUI.cpp
@@ -7691,12 +8039,107 @@ msgid "Power"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp
+msgid "Learn Noise Profile from Selection"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
 msgid "Replace effect"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Remove effect"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Drag to reorder effect"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Double-click to edit target"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Peak"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp src/effects/Loudness.cpp
+msgid "LUFS"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp
 #, c-format
 msgid "%s (missing)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Toggle polarity inversion"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "NR (unlearned)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Audio passes through unchanged. Right-click to learn a noise profile."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "NR (stale)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Upstream processing changed. The saved profile is still in use. Right-click to relearn."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "This profile has no record of upstream settings. Right-click to relearn."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "Peak Gain %+.2f dB"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Target peak (dBFS)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Target loudness (LUFS)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Enter a target within the supported range."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Generate a fresh preview with measurable audio before enabling this normalization."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Changed preview normalization"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Select a short section containing only the noise."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Select a longer section with audible noise and no wanted signal."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Learned a realtime noise profile"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Learn Noise Profile"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp src/effects/RealtimeEffectStateUI.cpp
+msgid "Master"
 msgstr ""
 
 #. i18n-hint: undo history record
@@ -7731,17 +8174,16 @@ msgid "Replace %s"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp src/menus/MenuHelper.cpp
-#: src/toolbars/SnappingToolBar.cpp
+#: src/toolbars/TimeToolBar.cpp
 msgid "Unknown"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp
-msgid "Add effect"
+msgid "+ Effect"
 msgstr ""
 
-#. i18n-hint: Hyperlink to the effects stack panel tutorial video
 #: src/RealtimeEffectPanel.cpp
-msgid "Watch video"
+msgid "+ Favorite"
 msgstr ""
 
 #. i18n-hint: undo history record
@@ -7767,19 +8209,28 @@ msgid "Change effect order"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp
-msgid "No Effect"
+msgid "Remove current effect from Favorites"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Add current effect to Favorites"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Favorites"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp
 msgid "Get more effects..."
 msgstr ""
 
-#: src/RealtimeEffectPanel.cpp plug-ins/vocalrediso.ny
+#: src/RealtimeEffectPanel.cpp src/sync/RecorderSyncDialog.cpp
+#: plug-ins/vocalrediso.ny
 msgid "Analyze"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp
-msgid "Realtime effects are non-destructive and can be changed at any time."
+msgid "Manage Favorites…"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp src/effects/EffectUI.cpp
@@ -7812,13 +8263,255 @@ msgid "Realtime effects"
 msgstr ""
 
 #: src/RealtimeEffectPanel.cpp
+msgid "All realtime effects power"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
 msgid "Realtime Effects"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Preview"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Track effects power"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Generate a waveform preview. Right-click for options."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Preview All Tracks"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "%d samples per bucket"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Changed track preview settings"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Preview settings"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "End of stack"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Source only (skip Preview All)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Preview through"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "All audio stages"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Last audio stage only"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Waveforms only"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Keep after preview"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Cycle by stage"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Rose"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Gold"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Lilac"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Green"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Stage indicator color"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Insert Peak Gain…"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Clear Preview"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Preview stage"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Master effects power"
 msgstr ""
 
 #. i18n-hint: argument - track name
 #: src/RealtimeEffectPanel.cpp
 #, c-format
 msgid "Realtime effects for %s"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Source Normalization"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Disabled source clip normalization"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Clip Gain"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Normalized clip gain"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "(varies by clip)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "(mixed)"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "≈ %.2f dBFS selection peak"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "%.2f dBFS peak"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "−∞ dBFS peak"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid " · ≈ %.1f LUFS"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid " · %.1f LUFS"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "Preview ETA %d:%02d"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp src/TrackWaveformPreview.cpp
+msgid "Generating Preview"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "The preview has no measurable peak in this range."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "The calculated gain is outside the supported range."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Inserted preview peak gain"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp src/effects/PreviewPeakGain.cpp
+msgid "Preview Peak Gain"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Copy Stack"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Paste Stack"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Save Preset…"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Manage Presets…"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Cleared realtime effects"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "This stack could not be pasted. Check that its effects are installed."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "This preset could not be loaded. Check that its effects are installed."
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Realtime Effect Presets"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Pasted realtime effect stack"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "Applied realtime effect preset %s"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Realtime Effect Preset"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Manage Favorites"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Favorite realtime effects"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Move Up"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+msgid "Move Down"
+msgstr ""
+
+#: src/RealtimeEffectPanel.cpp
+#, c-format
+msgid "Unavailable: %s"
 msgstr ""
 
 #: src/Screenshot.cpp
@@ -7979,7 +8672,7 @@ msgstr ""
 msgid "&Screenshot..."
 msgstr ""
 
-#: src/SelectUtilities.cpp
+#: src/SelectUtilities.cpp src/sync/RecorderSyncDialog.cpp
 msgid "Position"
 msgstr ""
 
@@ -8034,74 +8727,24 @@ msgid "Applied effect to selection"
 msgstr ""
 
 #: src/SplashDialog.cpp
-msgid "<br><br>The version of Audacity you are using is an <b>Alpha test version</b>."
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid "<br><br>The version of Audacity you are using is a <b>Beta test version</b>."
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid "Get the Official Released Version of Audacity"
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid "Check Online"
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid "We strongly recommend that you use our latest stable released version, which has full documentation and support.<br/><br/>"
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid "You can help us get Audacity ready for release by joining our [[https://www.audacityteam.org/community/|community]].<hr/><br/><br/>"
-msgstr ""
-
-#. i18n-hint: %s is replaced with Audacity version
-#: src/SplashDialog.cpp
 #, c-format
-msgid "What's new in Audacity %s"
+msgid "Oldassity %s"
 msgstr ""
 
 #: src/SplashDialog.cpp
-msgid "<p>In this release we added Beats & Measures, Time Stretching and more.<br/>"
+msgid "[[https://github.com/sean-v8/oldassity|Oldassity project and source code]]"
 msgstr ""
 
 #: src/SplashDialog.cpp
-#, c-format
-msgid "Watch the [[%s|release video]] or read the [[https://support.audacityteam.org/additional-resources/changelog|changelog]] to learn more!</p>"
+msgid "[[https://github.com/sean-v8/oldassity/issues|Report an Oldassity issue]]"
 msgstr ""
 
 #: src/SplashDialog.cpp
-msgid "How to get help"
+msgid "[[help:Main_Page|Audacity reference manual]]"
 msgstr ""
 
 #: src/SplashDialog.cpp
-msgid "These are our support methods:"
-msgstr ""
-
-#. i18n-hint: Preserve '[[help:Quick_Help|' as it's the name of a
-#. link.
-#: src/SplashDialog.cpp
-msgid "[[help:Quick_Help|Quick Help]]"
-msgstr ""
-
-#. i18n-hint: Preserve '[[help:Main_Page|' as it's the name of a
-#. link.
-#: src/SplashDialog.cpp
-msgid " [[help:Main_Page|Manual]]"
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid "[[https://support.audacityteam.org/|Tutorials & How-tos]]"
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid " [[https://forum.audacityteam.org/|Forum]] - ask your question directly, online."
-msgstr ""
-
-#: src/SplashDialog.cpp
-msgid "Welcome to Audacity!"
+msgid "Welcome to Oldassity!"
 msgstr ""
 
 #: src/SplashDialog.cpp src/update/UpdatePopupDialog.cpp
@@ -8241,7 +8884,7 @@ msgid "Duration"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp
-msgid "Audacity Timer Record"
+msgid "Oldassity Timer Record"
 msgstr ""
 
 #. i18n-hint: default exported file name when exporting from unsaved project
@@ -8334,7 +8977,7 @@ msgid "Action after Timer Recording:"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp
-msgid "Audacity Timer Record Progress"
+msgid "Oldassity Timer Record Progress"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp src/export/ExportAudioDialog.cpp
@@ -8476,7 +9119,7 @@ msgid "Do nothing"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp
-msgid "Exit Audacity"
+msgid "Exit Oldassity"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp
@@ -8500,7 +9143,7 @@ msgid "Scheduled to stop at:"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp
-msgid "Audacity Timer Record - Waiting for Start"
+msgid "Oldassity Timer Record - Waiting for Start"
 msgstr ""
 
 #. i18n-hint: "in" means after a duration of time,
@@ -8509,7 +9152,7 @@ msgstr ""
 msgid "Recording will commence in:"
 msgstr ""
 
-#. i18n-hint: %s is one of "Do nothing", "Exit Audacity", "Restart system",
+#. i18n-hint: %s is one of "Do nothing", "Exit Oldassity", "Restart system",
 #. or "Shutdown system", and
 #. "in" means after a duration of time, shown below this string
 #: src/TimerRecordDialog.cpp
@@ -8526,7 +9169,7 @@ msgid "Recording Exported:"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp
-msgid "Audacity Timer Record - Waiting"
+msgid "Oldassity Timer Record - Waiting"
 msgstr ""
 
 #: src/TimerRecordDialog.cpp
@@ -8565,6 +9208,10 @@ msgstr ""
 
 #: src/TrackInfo.cpp
 msgid "Stereo, 999999Hz"
+msgstr ""
+
+#: src/TrackPanel.cpp
+msgid "Clear this track’s clipping indicator"
 msgstr ""
 
 #. i18n-hint Esc is a key on the keyboard
@@ -8628,6 +9275,10 @@ msgstr ""
 msgid "Click and drag to resize the track."
 msgstr ""
 
+#: src/TrackPanelResizeHandle.cpp
+msgid "Drag to resize this track, or double-click to cycle its height."
+msgstr ""
+
 #: src/TrackUtilities.cpp
 msgid "Removed audio track(s)"
 msgstr ""
@@ -8683,6 +9334,21 @@ msgstr ""
 
 #: src/TrackUtilities.cpp
 msgid "Move Track Down"
+msgstr ""
+
+#: src/TrackWaveformPreview.cpp
+msgid "Audio track"
+msgstr ""
+
+#: src/TrackWaveformPreview.cpp src/export/ExportStems.cpp
+#: src/menus/FileMenus.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "The Operations toolbar is busy. Try again when the current operation finishes."
+msgstr ""
+
+#: src/TrackWaveformPreview.cpp
+#, c-format
+msgid "%s · %s"
 msgstr ""
 
 #. i18n-hint: These are strings for the status bar, and indicate whether Audacity
@@ -9111,7 +9777,7 @@ msgid "Builtin Commands"
 msgstr ""
 
 #: src/commands/LoadCommands.cpp
-msgid "Provides builtin commands to Audacity"
+msgid "Provides built-in commands to Oldassity"
 msgstr ""
 
 #: src/commands/LoadCommands.cpp
@@ -9330,6 +9996,22 @@ msgid "Takes screenshots."
 msgstr ""
 
 #: src/commands/SelectCommand.cpp
+msgid "Fades both ends of every clip on one selected audio track."
+msgstr ""
+
+#: src/commands/SelectCommand.cpp
+msgid "Fade length (seconds)"
+msgstr ""
+
+#: src/commands/SelectCommand.cpp
+msgid "Select one audio track before running this macro."
+msgstr ""
+
+#: src/commands/SelectCommand.cpp
+msgid "Fade Selected Clips"
+msgstr ""
+
+#: src/commands/SelectCommand.cpp
 msgid "Select Time"
 msgstr ""
 
@@ -9388,11 +10070,6 @@ msgstr ""
 
 #: src/commands/SelectCommand.cpp
 msgid "Add"
-msgstr ""
-
-#: src/commands/SelectCommand.cpp
-#: src/tracks/playabletrack/wavetrack/ui/CutlineHandle.cpp
-msgid "Remove"
 msgstr ""
 
 #: src/commands/SelectCommand.cpp
@@ -9764,8 +10441,7 @@ msgstr ""
 msgid "Inner &fade up length:"
 msgstr ""
 
-#: src/effects/AutoDuck.cpp src/effects/Compressor.cpp
-#: src/effects/TruncSilence.cpp
+#: src/effects/AutoDuck.cpp src/effects/TruncSilence.cpp
 msgid "&Threshold:"
 msgstr ""
 
@@ -9817,7 +10493,7 @@ msgstr ""
 msgid "Ba&ss (dB):"
 msgstr ""
 
-#: src/effects/BassTreble.cpp
+#: src/effects/BassTreble.cpp src/effects/FourBand.cpp
 msgid "Bass"
 msgstr ""
 
@@ -9825,7 +10501,7 @@ msgstr ""
 msgid "&Treble (dB):"
 msgstr ""
 
-#: src/effects/BassTreble.cpp
+#: src/effects/BassTreble.cpp src/effects/FourBand.cpp
 msgid "Treble"
 msgstr ""
 
@@ -10097,7 +10773,7 @@ msgstr ""
 msgid "&Threshold (lower is more sensitive):"
 msgstr ""
 
-#: src/effects/ClickRemoval.cpp src/effects/Compressor.cpp
+#: src/effects/ClickRemoval.cpp
 msgid "Threshold"
 msgstr ""
 
@@ -10109,127 +10785,40 @@ msgstr ""
 msgid "Max Spike Width"
 msgstr ""
 
+#: src/effects/Compressor.cpp
+msgid "Peak or RMS compression with realtime lookahead"
+msgstr ""
+
 #: src/effects/Compressor.cpp resources/EffectsMenuDefaults.xml
 msgid "Compressor"
 msgstr ""
 
 #: src/effects/Compressor.cpp
-msgid "Compresses the dynamic range of audio"
-msgstr ""
-
-#. i18n-hint: usually leave this as is as dB doesn't get translated
-#: src/effects/Compressor.cpp
-#, c-format
-msgid "%3d dB"
-msgstr ""
-
-#: src/effects/Compressor.cpp src/effects/ScoreAlignDialog.cpp
-#, c-format
-msgid "%.2f secs"
+msgid "Threshold (dB)"
 msgstr ""
 
 #: src/effects/Compressor.cpp
-#, c-format
-msgid "%.1f secs"
-msgstr ""
-
-#. i18n-hint: Unless your language has a different convention for ratios,
-#. * like 8:1, leave as is.
-#: src/effects/Compressor.cpp
-#, c-format
-msgid "%.0f:1"
-msgstr ""
-
-#. i18n-hint: Unless your language has a different convention for ratios,
-#. * like 8:1, leave as is.
-#: src/effects/Compressor.cpp
-#, c-format
-msgid "%.1f:1"
-msgstr ""
-
-#: src/effects/Compressor.cpp
-#, c-format
-msgid "Ratio %.0f to 1"
-msgstr ""
-
-#: src/effects/Compressor.cpp
-#, c-format
-msgid "Ratio %.1f to 1"
-msgstr ""
-
-#: src/effects/Compressor.cpp
-msgid "&Noise Floor:"
-msgstr ""
-
-#: src/effects/Compressor.cpp src/effects/Distortion.cpp
-msgid "Noise Floor"
-msgstr ""
-
-#: src/effects/Compressor.cpp
-msgid "&Ratio:"
+msgid "Noise floor (dB)"
 msgstr ""
 
 #: src/effects/Compressor.cpp
 msgid "Ratio"
 msgstr ""
 
-#. i18n-hint: Particularly in percussion, sounds can be regarded as having
-#. * an 'attack' phase where the sound builds up and a 'decay' where the
-#. * sound dies away.  So this means 'onset duration'.
 #: src/effects/Compressor.cpp
-msgid "&Attack Time:"
-msgstr ""
-
-#. i18n-hint: Particularly in percussion, sounds can be regarded as having
-#. * an 'attack' phase where the sound builds up and a 'decay' where the
-#. * sound dies away.  So this means 'onset duration'.
-#: src/effects/Compressor.cpp
-msgid "Attack Time"
-msgstr ""
-
-#. i18n-hint: Particularly in percussion, sounds can be regarded as having
-#. * an 'attack' phase where the sound builds up and a 'decay' or 'release' where the
-#. * sound dies away.
-#: src/effects/Compressor.cpp
-msgid "R&elease Time:"
-msgstr ""
-
-#. i18n-hint: Particularly in percussion, sounds can be regarded as having
-#. * an 'attack' phase where the sound builds up and a 'decay' or 'release' where the
-#. * sound dies away.
-#: src/effects/Compressor.cpp
-msgid "Release Time"
-msgstr ""
-
-#. i18n-hint: Make-up, i.e. correct for any reduction, rather than fabricate it.
-#: src/effects/Compressor.cpp
-msgid "Ma&ke-up gain for 0 dB after compressing"
-msgstr ""
-
-#. i18n-hint: "Compress" here means reduce variations of sound volume,
-#. NOT related to file-size compression; Peaks means extremes in volume
-#: src/effects/Compressor.cpp
-msgid "C&ompress based on Peaks"
+msgid "Attack (seconds)"
 msgstr ""
 
 #: src/effects/Compressor.cpp
-#, c-format
-msgid "Threshold %d dB"
+msgid "Release (seconds)"
 msgstr ""
 
 #: src/effects/Compressor.cpp
-#, c-format
-msgid "Noise Floor %d dB"
+msgid "Make-up gain (dB)"
 msgstr ""
 
 #: src/effects/Compressor.cpp
-#, c-format
-msgid "Attack Time %.2f secs"
-msgstr ""
-
-#: src/effects/Compressor.cpp
-#, c-format
-msgid "Release Time %.1f secs"
+msgid "Compress based on peaks"
 msgstr ""
 
 #: src/effects/Contrast.cpp
@@ -10615,6 +11204,10 @@ msgstr ""
 
 #: src/effects/Distortion.cpp
 msgid "Upper Threshold"
+msgstr ""
+
+#: src/effects/Distortion.cpp
+msgid "Noise Floor"
 msgstr ""
 
 #: src/effects/Distortion.cpp
@@ -11374,6 +11967,95 @@ msgstr ""
 msgid "St&op threshold (samples):"
 msgstr ""
 
+#: src/effects/FourBand.cpp resources/EffectsMenuDefaults.xml
+msgid "Four Band"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Four Band Options"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Bass shelf"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Frequency (Hz):"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Shelf slope (S):"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Low mid bell"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Width (Q):"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "High mid bell"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Treble shelf"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Tone controls (dB)"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Ba&ss:"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "&Low Mid:"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Low Mid"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "&High Mid:"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "High Mid"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "&Treble:"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Output (dB)"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "&Volume:"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "L&ink Volume control to Tone controls"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+#, c-format
+msgid "%s power"
+msgstr ""
+
+#: src/effects/FourBand.cpp
+msgid "Four-band equalizer with two shelves and two bells"
+msgstr ""
+
 #: src/effects/Generator.cpp
 msgid "There is not enough room available to generate the audio"
 msgstr ""
@@ -11384,6 +12066,57 @@ msgstr ""
 
 #: src/effects/Invert.cpp
 msgid "Flips the audio samples upside-down, reversing their polarity"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+msgid "Soft Limit"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+msgid "Hard Limit"
+msgstr ""
+
+#. i18n-hint: clipping of wave peaks and troughs, not division of a track into clips
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+msgid "Soft Clip"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+msgid "Hard Clip"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp
+msgid "Legacy peak limiting and soft or hard clipping"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+#: resources/EffectsMenuDefaults.xml
+msgid "Limiter"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+msgid "Type"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp
+msgid "Input Gain (dB) mono/Left"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp
+msgid "Input Gain (dB) Right channel"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+msgid "Limit to (dB)"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp src/effects/NoiseGate.cpp plug-ins/limiter.ny
+#: plug-ins/noisegate.ny
+msgid "Hold (ms)"
+msgstr ""
+
+#: src/effects/LegacyLimiter.cpp plug-ins/limiter.ny
+msgid "Apply Make-up Gain"
 msgstr ""
 
 #: src/effects/Loudness.cpp
@@ -11423,10 +12156,6 @@ msgstr ""
 #. i18n-hint: LUFS is a particular method for measuring loudnesss
 #: src/effects/Loudness.cpp
 msgid "Loudness LUFS"
-msgstr ""
-
-#: src/effects/Loudness.cpp
-msgid "LUFS"
 msgstr ""
 
 #: src/effects/Loudness.cpp
@@ -11476,6 +12205,64 @@ msgstr ""
 msgid "&Noise type:"
 msgstr ""
 
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Gate"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Analyze Noise Level"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Link Stereo Tracks"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Don't Link Stereo"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp
+msgid "Attenuates audio below a peak threshold"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp
+#, c-format
+msgid "Peak %.2f dB. Suggested threshold %.0f dB."
+msgstr ""
+
+#: src/effects/NoiseGate.cpp
+msgid "Select a region containing noise."
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+#: resources/EffectsMenuDefaults.xml
+msgid "Noise Gate"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Stereo Linking"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Gate threshold (dB)"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Gate frequencies above (kHz)"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Level reduction (dB)"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Attack (ms)"
+msgstr ""
+
+#: src/effects/NoiseGate.cpp plug-ins/noisegate.ny
+msgid "Decay (ms)"
+msgstr ""
+
 #: src/effects/NoiseReduction.cpp
 msgid "Median"
 msgstr ""
@@ -11488,8 +12275,8 @@ msgstr ""
 msgid "Old"
 msgstr ""
 
-#: src/effects/NoiseReduction.cpp src/menus/MenuHelper.cpp
-#: resources/EffectsMenuDefaults.xml
+#: src/effects/NoiseReduction.cpp src/effects/RealtimeNoiseReduction.cpp
+#: src/menus/MenuHelper.cpp resources/EffectsMenuDefaults.xml
 msgid "Noise Reduction"
 msgstr ""
 
@@ -11542,6 +12329,7 @@ msgid "&Sensitivity:"
 msgstr ""
 
 #: src/effects/NoiseReduction.cpp src/effects/NoiseRemoval.cpp
+#: src/effects/RealtimeNoiseReduction.cpp
 msgid "Sensitivity"
 msgstr ""
 
@@ -11583,7 +12371,7 @@ msgstr ""
 
 #: src/effects/NoiseReduction.cpp src/effects/NoiseRemoval.cpp
 msgid ""
-"Select a few seconds of just noise so Audacity knows what to filter out,\n"
+"Select a few seconds of just noise so Oldassity knows what to filter out,\n"
 "then click Get Noise Profile:"
 msgstr ""
 
@@ -11908,10 +12696,77 @@ msgstr ""
 msgid "Output gain (dB)"
 msgstr ""
 
+#: src/effects/PreviewPeakGain.cpp
+msgid "Applies fixed gain calculated from a waveform preview."
+msgstr ""
+
+#: src/effects/PreviewPeakGain.cpp
+msgid "This gain applies to the whole track at this point in the stack."
+msgstr ""
+
+#: src/effects/PreviewPeakGain.cpp
+#, c-format
+msgid "Gain: %+.2f dB"
+msgstr ""
+
 #. i18n-hint: First %s is an effect name, second is a track name
 #: src/effects/RealtimeEffectStateUI.cpp
 #, c-format
 msgid "%s - %s"
+msgstr ""
+
+#: src/effects/RealtimeEffectStateUI.cpp
+#, c-format
+msgid "Changed settings for %s"
+msgstr ""
+
+#: src/effects/RealtimeEffectStateUI.cpp
+#, c-format
+msgid "Changed settings for %s on %s"
+msgstr ""
+
+#: src/effects/RealtimeEffectStateUI.cpp
+msgid "Change Realtime Effect Settings"
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Reduces steady noise using a spectrum learned from a noise-only selection."
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Get a noise profile before applying Noise Reduction."
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Get Noise Profile from Selection"
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Select noise only, then right-click this effect in the stack to learn the profile."
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Reduction (dB)"
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Frequency smoothing (bands)"
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Noise Only"
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Could not store the noise profile."
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Noise profile learned from the selected audio."
+msgstr ""
+
+#: src/effects/RealtimeNoiseReduction.cpp
+msgid "Select at least 2048 samples of noise on an audio track."
 msgstr ""
 
 #: src/effects/Repair.cpp resources/EffectsMenuDefaults.xml
@@ -12235,6 +13090,11 @@ msgstr ""
 
 #: src/effects/ScoreAlignDialog.cpp
 #, c-format
+msgid "%.2f secs"
+msgstr ""
+
+#: src/effects/ScoreAlignDialog.cpp
+#, c-format
 msgid "%.3f"
 msgstr ""
 
@@ -12473,7 +13333,7 @@ msgid "Latency Compensation"
 msgstr ""
 
 #: src/effects/VST/VSTEffectOptionsDialog.cpp
-msgid "As part of their processing, some VST effects must delay returning audio to Audacity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all VST effects."
+msgid "As part of their processing, some VST effects must delay returning audio to Oldassity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all VST effects."
 msgstr ""
 
 #: src/effects/VST/VSTEffectOptionsDialog.cpp
@@ -12513,7 +13373,7 @@ msgid "Load VST3 preset:"
 msgstr ""
 
 #: src/effects/VST3/VST3OptionsDialog.cpp
-msgid "As part of their processing, some VST3 effects must delay returning audio to Audacity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all VST3 effects."
+msgid "As part of their processing, some VST3 effects must delay returning audio to Oldassity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all VST3 effects."
 msgstr ""
 
 #: src/effects/VST3/VST3OptionsDialog.cpp
@@ -12591,7 +13451,7 @@ msgid "Audio Unit Effect Options"
 msgstr ""
 
 #: src/effects/audiounits/AudioUnitEffectOptionsDialog.cpp
-msgid "As part of their processing, some Audio Unit effects must delay returning audio to Audacity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all Audio Unit effects."
+msgid "As part of their processing, some Audio Unit effects must delay returning audio to Oldassity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all Audio Unit effects."
 msgstr ""
 
 #: src/effects/audiounits/AudioUnitEffectOptionsDialog.cpp
@@ -12637,7 +13497,7 @@ msgid "LADSPA Effect Options"
 msgstr ""
 
 #: src/effects/ladspa/LadspaEffectOptionsDialog.cpp
-msgid "As part of their processing, some LADSPA effects must delay returning audio to Audacity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all LADSPA effects."
+msgid "As part of their processing, some LADSPA effects must delay returning audio to Oldassity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this option will provide that compensation, but it may not work for all LADSPA effects."
 msgstr ""
 
 #: src/effects/lv2/LV2Editor.cpp
@@ -12658,7 +13518,7 @@ msgid "&Buffer Size (8 to %d) samples:"
 msgstr ""
 
 #: src/effects/lv2/LV2PreferencesDialog.cpp
-msgid "As part of their processing, some LV2 effects must delay returning audio to Audacity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this setting will provide that compensation, but it may not work for all LV2 effects."
+msgid "As part of their processing, some LV2 effects must delay returning audio to Oldassity. When not compensating for this delay, you will notice that small silences have been inserted into the audio. Enabling this setting will provide that compensation, but it may not work for all LV2 effects."
 msgstr ""
 
 #: src/effects/lv2/LV2PreferencesDialog.cpp
@@ -12670,7 +13530,7 @@ msgid "Nyquist Effects"
 msgstr ""
 
 #: src/effects/nyquist/LoadNyquist.cpp
-msgid "Provides Nyquist Effects support to Audacity"
+msgid "Provides Nyquist Effects support to Oldassity"
 msgstr ""
 
 #: src/effects/nyquist/Nyquist.cpp
@@ -12776,7 +13636,7 @@ msgstr ""
 
 #: src/effects/nyquist/Nyquist.cpp
 #, c-format
-msgid "This version of Audacity does not support Nyquist plug-in version %ld"
+msgid "This version of Oldassity does not support Nyquist plug-in version %ld"
 msgstr ""
 
 #: src/effects/nyquist/Nyquist.cpp
@@ -12871,7 +13731,7 @@ msgid "Vamp Effects"
 msgstr ""
 
 #: src/effects/vamp/LoadVamp.cpp
-msgid "Provides Vamp Effects support to Audacity"
+msgid "Provides Vamp Effects support to Oldassity"
 msgstr ""
 
 #: src/effects/vamp/VampEffect.cpp
@@ -12921,6 +13781,10 @@ msgid "Numbering after File name prefix"
 msgstr ""
 
 #: src/export/ExportAudioDialog.cpp
+msgid "Re-import as reference"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
 msgid "Export Range:"
 msgstr ""
 
@@ -12964,8 +13828,73 @@ msgstr ""
 msgid "&Export"
 msgstr ""
 
+#: src/export/ExportAudioDialog.cpp src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Processing %s"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "The export macro is empty or could not be read."
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+#, c-format
+msgid "Export Macro requires audio processing effects. Check step %d."
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "There is no audio in the export range."
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "Mixing audio"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+#, c-format
+msgid "Could not load the settings for export macro step %d."
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+#, c-format
+msgid "Export macro step %d changed the mix layout or duration."
+msgstr ""
+
 #: src/export/ExportAudioDialog.cpp
 msgid "Unable to create destination folder"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "Re-import as reference requires a mono or stereo WAV or FLAC mix, with optional splitting by labels."
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "Export Macro supports mono or stereo mix export and splitting by labels."
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+#, c-format
+msgid "A file named \"%s\" already exists. Replace?"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "All selected audio is muted."
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp src/menus/FileMenus.cpp
+msgid "Export Reference"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "Linking exported audio"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp src/export/ExportProgressUI.cpp
+msgid "Export"
+msgstr ""
+
+#: src/export/ExportAudioDialog.cpp
+msgid "Added exported audio reference"
 msgstr ""
 
 #: src/export/ExportAudioDialog.cpp
@@ -12994,20 +13923,7 @@ msgid "Something went really wrong after exporting the following %lld file(s)."
 msgstr ""
 
 #: src/export/ExportAudioDialog.cpp
-#, c-format
-msgid "A file named \"%s\" already exists. Replace?"
-msgstr ""
-
-#: src/export/ExportAudioDialog.cpp
-msgid "All selected audio is muted."
-msgstr ""
-
-#: src/export/ExportAudioDialog.cpp
 msgid "Continue to export remaining files?"
-msgstr ""
-
-#: src/export/ExportAudioDialog.cpp src/export/ExportProgressUI.cpp
-msgid "Export"
 msgstr ""
 
 #: src/export/ExportFilePanel.cpp
@@ -13039,7 +13955,7 @@ msgstr ""
 msgid "Audio options"
 msgstr ""
 
-#: src/export/ExportFilePanel.cpp
+#: src/export/ExportFilePanel.cpp src/menus/TrackMenus.cpp
 msgid "Channels"
 msgstr ""
 
@@ -13067,6 +13983,10 @@ msgstr ""
 
 #: src/export/ExportFilePanel.cpp
 msgid "Sample &Rate"
+msgstr ""
+
+#: src/export/ExportFilePanel.cpp
+msgid "Keep Export Macro previews"
 msgstr ""
 
 #: src/export/ExportFilePanel.cpp
@@ -13152,6 +14072,231 @@ msgstr ""
 
 #: src/export/ExportProgressUI.cpp
 msgid "Export completed with error."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Export Stems"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Cut at label boundaries"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Export numbered sections, skipping empty stems"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Apply fades (seconds)"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Fade duration (seconds)"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Normalize peaks (dBFS)"
+msgstr ""
+
+#: src/export/ExportStems.cpp src/menus/FileMenus.cpp
+msgid "Peak target (dBFS)"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Balance stereo pairs"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Export stereo tracks"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Export location"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Choose the stem export folder"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Sample rate (Hz)"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Sample encoding"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Replace project audio with linked stems"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Offer to move original audio to Trash after saving"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not restore %s. The previous file is at %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not create %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "%s appeared during export."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not set aside %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not install %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not create a temporary file for %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid ""
+"Save this project and move these original files to Trash? Restore them to their original locations before undoing the relink or opening another project that uses them.\n"
+"%s"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Trash Original Audio"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid ""
+"These files could not be moved to Trash and were left in place.\n"
+"%s"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not open the WAV encoder for %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not write %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not finish writing %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Could not set permissions for %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Show Notes"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Show notes"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Edited show notes"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Stem export supports mono and stereo tracks."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Choose an existing export folder."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Use point labels within the project audio for stem export cuts."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Two cut labels land on the same sample."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "No audio lies in a kept set."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "More than one stem would be named %s. Rename the tracks before exporting."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "The stem section is outside the kept audio."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "No stem has audio in the kept sections."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "%s is linked to an open project. Choose a different export location."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "%s is a folder. Choose a different export location."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid ""
+"Replace these files in the export folder?\n"
+"%s"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Replace Exported Stems"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Stop audio playback or recording before replacing project audio."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Exporting stems"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "Linking %s"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "The exported stem could not be verified: %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+#, c-format
+msgid "The exported stem could not be linked: %s."
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Replaced project audio with linked stems"
+msgstr ""
+
+#: src/export/ExportStems.cpp
+msgid "Link Exported Stems"
 msgstr ""
 
 #: src/import/ImportMIDI.cpp
@@ -13452,6 +14597,62 @@ msgid "There are not enough tracks selected to accommodate your copied content. 
 msgstr ""
 
 #: src/menus/EditMenus.cpp
+msgid "Select one audio track to use as the extraction destination."
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Seconds at each end (0 for no fades)"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Extraction Fade Length"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Enter a fade length between 0 and 60 seconds."
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Select a time range on one mono or stereo audio track."
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Choose a source track other than the extraction destination."
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "The extraction destination must have the same channel count and sample rate as the source."
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Extracts"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "The extraction overlaps audio already on the destination track."
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "The destination could not accept the extracted audio."
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Moved selection to extract track"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Copied selection to extract track"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Move to Extract Track"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "Copy to Extract Track"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
 msgid "Duplicated"
 msgstr ""
 
@@ -13556,6 +14757,38 @@ msgid "Duplic&ate"
 msgstr ""
 
 #: src/menus/EditMenus.cpp
+msgid "E&xtract Track"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "&Copy Selection to Extract Track"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "&Move Selection to Extract Track"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "&Hard Cut"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "&Fade at Cut"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "&Crossfade"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "&Use Selected Track as Destination"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
+msgid "&Fade Length…"
+msgstr ""
+
+#: src/menus/EditMenus.cpp
 msgid "R&emove Special"
 msgstr ""
 
@@ -13628,6 +14861,95 @@ msgid ""
 "File already exists that is not a directory"
 msgstr ""
 
+#: src/menus/FileMenus.cpp
+msgid "Compress embedded audio"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Compress preview and mix checkpoint audio"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Compress detailed sample block summaries"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Applies to future writes in saved OLP projects. Compressed projects require this version or newer, even after disabling compression."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Storage Options"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+#, c-format
+msgid "Released %zu preview stages. Waveforms and the last valid audio stage per track were kept. Save to release previously saved references."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Clear Intermediate Preview Audio"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Wait for the current operation to finish."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Could not read project storage statistics."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Project database"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Embedded track audio"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Preview and mix audio (including saved previews)"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Additional undo and redo audio"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Other retained audio"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Sample block summaries"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Project data and database overhead"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Free pages available for reuse"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Linked files on disk (whole files)"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Preview waveform buffers in memory"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "PCM saved by compression"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Summary data saved by compression"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Shared blocks count once. Database size excludes the separate journal."
+msgstr ""
+
 #. i18n-hint: filename containing exported text from label tracks
 #: src/menus/FileMenus.cpp
 msgid "labels.txt"
@@ -13635,6 +14957,98 @@ msgstr ""
 
 #: src/menus/FileMenus.cpp
 msgid "There are no label tracks to export."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Import WAV or FLAC by reference"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Put files on one track"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Use label starts"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Peak normalize on import (dBFS)"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "WAV, RF64, Wave64 and FLAC"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Audio Import Options"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Use label starts requires one file per label on the first label track."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Import Linked Audio"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Linking audio files"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Imported linked clips into one track"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Importing Audio by Reference"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "This project has no linked audio."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Choose the linked sources to replace."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+#, c-format
+msgid ""
+"Use these audio files beside the project?\n"
+"\n"
+"%s"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Choose replacement audio files"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Linked audio files (*.wav;*.rf64;*.w64;*.flac)|*.wav;*.rf64;*.w64;*.flac|All files|*"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Choose one replacement file for each selected linked source."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+#, c-format
+msgid ""
+"Use these replacements?\n"
+"\n"
+"%s"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Checking replacement files"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Relinked audio sources"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Relink Audio"
 msgstr ""
 
 #: src/menus/FileMenus.cpp
@@ -13673,7 +15087,27 @@ msgid "&Backup Project..."
 msgstr ""
 
 #: src/menus/FileMenus.cpp
+msgid "Project Storage..."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Storage Options..."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Co&mpact Project..."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
 msgid "&Export Audio..."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Show &Notes Panel"
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Export Stems..."
 msgstr ""
 
 #: src/menus/FileMenus.cpp
@@ -13686,6 +15120,10 @@ msgstr ""
 
 #: src/menus/FileMenus.cpp
 msgid "&Audio..."
+msgstr ""
+
+#: src/menus/FileMenus.cpp
+msgid "Locate Linked Audio..."
 msgstr ""
 
 #: src/menus/FileMenus.cpp
@@ -13753,7 +15191,7 @@ msgstr ""
 msgid "Recording stops and starts"
 msgstr ""
 
-#: src/menus/HelpMenus.cpp
+#: src/menus/HelpMenus.cpp src/sync/RecorderSyncDialog.cpp
 msgid "Fixed"
 msgstr ""
 
@@ -13798,7 +15236,7 @@ msgid "&Check for Updates..."
 msgstr ""
 
 #: src/menus/HelpMenus.cpp
-msgid "&About Audacity"
+msgid "&About Oldassity"
 msgstr ""
 
 #: src/menus/LabelMenus.cpp src/toolbars/TranscriptionToolBar.cpp
@@ -13908,7 +15346,7 @@ msgid "Detach Labeled Audio"
 msgstr ""
 
 #: src/menus/LabelMenus.cpp
-msgid "Created new label track"
+msgid "Created label track"
 msgstr ""
 
 #: src/menus/LabelMenus.cpp
@@ -14072,13 +15510,13 @@ msgstr ""
 #. i18n-hint a "journal" is a text file that records
 #. the user's interactions with the application
 #: src/menus/PluginMenus.cpp
-msgid "A journal will be recorded after Audacity restarts."
+msgid "A journal will be recorded after Oldassity restarts."
 msgstr ""
 
 #. i18n-hint a "journal" is a text file that records
 #. the user's interactions with the application
 #: src/menus/PluginMenus.cpp
-msgid "No journal will be recorded after Audacity restarts."
+msgid "No journal will be recorded after Oldassity restarts."
 msgstr ""
 
 #: src/menus/PluginMenus.cpp
@@ -14095,6 +15533,14 @@ msgstr ""
 
 #: src/menus/PluginMenus.cpp
 msgid "Add Realtime Effects"
+msgstr ""
+
+#: src/menus/PluginMenus.cpp
+msgid "Master Effects"
+msgstr ""
+
+#: src/menus/PluginMenus.cpp
+msgid "Manage Favorites..."
 msgstr ""
 
 #: src/menus/PluginMenus.cpp
@@ -14166,6 +15612,10 @@ msgstr ""
 
 #: src/menus/SelectMenus.cpp
 msgid "In All &Tracks"
+msgstr ""
+
+#: src/menus/SelectMenus.cpp
+msgid "In &Previously Focused Track Only"
 msgstr ""
 
 #: src/menus/SelectMenus.cpp
@@ -14414,29 +15864,19 @@ msgid "Reset Toolb&ars"
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
-msgid "Mix"
+msgid "Track Names"
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
-#, c-format
-msgid "Rendered all audio in track '%s'"
-msgstr ""
-
-#. i18n-hint: Convert the audio into a more usable form, so apply
-#. * panning and amplification and write to some external file.
-#: src/menus/TrackMenus.cpp
-#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
-msgid "Render"
+msgid "Stereo"
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
-#, c-format
-msgid "Mixed and rendered %d tracks into one new stereo track"
+msgid "Mono"
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
-#, c-format
-msgid "Mixed and rendered %d tracks into one new mono track"
+msgid "Changed track names"
 msgstr ""
 
 #. i18n-hint: One or more audio tracks have been panned
@@ -14598,6 +16038,22 @@ msgid "Resample Track"
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
+msgid "Centered pan on all audio tracks"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Center All Track Pans"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Reset all audio track gains to 0 dB"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Reset All Track Gains"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
 msgid "Please select at least one audio track and one MIDI track."
 msgstr ""
 
@@ -14640,6 +16096,10 @@ msgid "Can't delete track with active audio"
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
+msgid "Edit Track Names..."
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
 msgid "Add &New"
 msgstr ""
 
@@ -14657,6 +16117,18 @@ msgstr ""
 
 #: src/menus/TrackMenus.cpp
 msgid "Mix and Render to Ne&w Track"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Null Test to New Track"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Null Test to New Track (Match Levels)"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Sync Recorders..."
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
@@ -14713,6 +16185,14 @@ msgstr ""
 
 #: src/menus/TrackMenus.cpp
 msgid "Pan Center"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Center &All Track Pans"
+msgstr ""
+
+#: src/menus/TrackMenus.cpp
+msgid "Reset All Track &Gains to 0 dB"
 msgstr ""
 
 #: src/menus/TrackMenus.cpp
@@ -14885,11 +16365,23 @@ msgid "Play &Once/Stop"
 msgstr ""
 
 #: src/menus/TransportMenus.cpp
+msgid "Play Once with Cached Previews"
+msgstr ""
+
+#: src/menus/TransportMenus.cpp
 msgid "&Pause"
 msgstr ""
 
 #: src/menus/TransportMenus.cpp
 msgid "&Recording"
+msgstr ""
+
+#: src/menus/TransportMenus.cpp
+msgid "Recording &Inputs..."
+msgstr ""
+
+#: src/menus/TransportMenus.cpp
+msgid "Record Directly to &RF64 Files"
 msgstr ""
 
 #. i18n-hint: (verb)
@@ -15007,6 +16499,14 @@ msgstr ""
 msgid "Move to Ne&xt Label"
 msgstr ""
 
+#: src/menus/TransportMenus.cpp
+msgid "Move Selection End to Previous Label"
+msgstr ""
+
+#: src/menus/TransportMenus.cpp
+msgid "Move Selection End to Next Label"
+msgstr ""
+
 #: src/menus/ViewMenus.cpp
 msgid "&View"
 msgstr ""
@@ -15021,6 +16521,22 @@ msgstr ""
 
 #: src/menus/ViewMenus.cpp
 msgid "Zoom &Normal"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
+msgid "Toggle Close Sample View"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
+msgid "Toggle Waveform Framing"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
+msgid "Zoom In on Framed Waveform"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
+msgid "Zoom Out on Framed Waveform"
 msgstr ""
 
 #: src/menus/ViewMenus.cpp
@@ -15060,6 +16576,18 @@ msgid "E&xpand Collapsed Tracks"
 msgstr ""
 
 #: src/menus/ViewMenus.cpp
+msgid "Cycle Focused Track Height"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
+msgid "Cycle All Audio Track Heights"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
+msgid "Set Audio Track Heights by Pan"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
 msgid "Sk&ip to"
 msgstr ""
 
@@ -15076,11 +16604,19 @@ msgid "Skip to Selection End"
 msgstr ""
 
 #: src/menus/ViewMenus.cpp
+msgid "Toggle &Labels Lane"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
 msgid "Enable &Extra Menus"
 msgstr ""
 
 #: src/menus/ViewMenus.cpp
 msgid "Show Track &Name as overlay"
+msgstr ""
+
+#: src/menus/ViewMenus.cpp
+msgid "Show Track &Meters"
 msgstr ""
 
 #: src/menus/ViewMenus.cpp
@@ -15103,7 +16639,7 @@ msgid "&Check for updates"
 msgstr ""
 
 #: src/prefs/ApplicationPrefs.cpp
-msgid "App update checking requires network access. In order to protect your privacy, Audacity does not store any personal information."
+msgid "This option checks the upstream Audacity release feed over the network."
 msgstr ""
 
 #: src/prefs/BatchPrefs.cpp src/prefs/BatchPrefs.h
@@ -15343,7 +16879,7 @@ msgid "Directory %s is not writable"
 msgstr ""
 
 #: src/prefs/DirectoriesPrefs.cpp
-msgid "Changes to temporary directory will not take effect until Audacity is restarted"
+msgid "Changes to temporary directory will not take effect until Oldassity is restarted"
 msgstr ""
 
 #: src/prefs/DirectoriesPrefs.cpp
@@ -15423,6 +16959,10 @@ msgid "&Use SSE/SSE2/.../AVX"
 msgstr ""
 
 #: src/prefs/EffectsPrefs.cpp
+msgid "Scan for new plugins on startup"
+msgstr ""
+
+#: src/prefs/EffectsPrefs.cpp
 msgid "Open Plugin Manager"
 msgstr ""
 
@@ -15485,7 +17025,7 @@ msgid "Unused filters:"
 msgstr ""
 
 #: src/prefs/ExtImportPrefs.cpp
-msgid "There are space characters (spaces, newlines, tabs or linefeeds) in one of the items. They are likely to break the pattern matching. Unless you know what you are doing, it is recommended to trim spaces. Do you want Audacity to trim spaces for you?"
+msgid "There are space characters (spaces, newlines, tabs or linefeeds) in one of the items. They are likely to break the pattern matching. Unless you know what you are doing, it is recommended to trim spaces. Do you want Oldassity to trim spaces for you?"
 msgstr ""
 
 #: src/prefs/ExtImportPrefs.cpp
@@ -15583,7 +17123,7 @@ msgid "Re&tain labels if selection snaps to a label"
 msgstr ""
 
 #: src/prefs/GUIPrefs.cpp
-msgid "B&lend system and Audacity theme"
+msgid "B&lend system and Oldassity theme"
 msgstr ""
 
 #. i18n-hint: RTL stands for 'Right to Left'
@@ -15738,7 +17278,7 @@ msgid ""
 msgstr ""
 
 #: src/prefs/KeyConfigPrefs.cpp
-msgid "Select an XML file containing Audacity keyboard shortcuts..."
+msgid "Select an XML file containing keyboard shortcuts..."
 msgstr ""
 
 #: src/prefs/KeyConfigPrefs.cpp
@@ -15871,12 +17411,12 @@ msgstr ""
 
 #. i18n-hint preserve the leading spaces
 #: src/prefs/ModulePrefs.cpp
-msgid "  'Ask' means Audacity will ask if you want to load the module each time it starts."
+msgid "  'Ask' means Oldassity will ask if you want to load the module each time it starts."
 msgstr ""
 
 #. i18n-hint preserve the leading spaces
 #: src/prefs/ModulePrefs.cpp
-msgid "  'Failed' means Audacity thinks the module is broken and won't run it."
+msgid "  'Failed' means Oldassity thinks the module is broken and won't run it."
 msgstr ""
 
 #. i18n-hint preserve the leading spaces
@@ -15885,7 +17425,7 @@ msgid "  'New' means no choice has been made yet."
 msgstr ""
 
 #: src/prefs/ModulePrefs.cpp
-msgid "Changes to these settings only take effect when Audacity starts up."
+msgid "Changes to these settings only take effect when Oldassity starts up."
 msgstr ""
 
 #: src/prefs/ModulePrefs.cpp
@@ -16162,7 +17702,7 @@ msgid "Always scrub un&pinned"
 msgstr ""
 
 #: src/prefs/PrefsDialog.cpp
-msgid "Audacity Preferences"
+msgid "Oldassity Preferences"
 msgstr ""
 
 #: src/prefs/PrefsDialog.cpp
@@ -16545,7 +18085,7 @@ msgstr ""
 
 #. i18n-hint: A theme is a consistent visual style across an application's
 #. graphical user interface, including choices of colors, and similarity of images
-#. such as those on button controls.  Audacity can load and save alternative
+#. such as those on button controls.  Oldassity can load and save alternative
 #. themes.
 #: src/prefs/ThemePrefs.cpp src/prefs/ThemePrefs.h
 msgid "Theme"
@@ -16566,7 +18106,7 @@ msgid ""
 "To try it out, click \"Save Theme Cache\" then find and modify the images and colors in\n"
 "ImageCacheVxx.png using an image editor such as the Gimp.\n"
 "\n"
-"Click \"Load Theme Cache\" to load the changed images and colors back into Audacity."
+"Click \"Load Theme Cache\" to load the changed images and colors back into Oldassity."
 msgstr ""
 
 #: src/prefs/ThemePrefs.cpp
@@ -16634,6 +18174,10 @@ msgid "Editing a clip can &move other clips"
 msgstr ""
 
 #: src/prefs/TracksBehaviorsPrefs.cpp
+msgid "&Always paste audio as new clips"
+msgstr ""
+
+#: src/prefs/TracksBehaviorsPrefs.cpp
 msgid "\"Move track focus\" c&ycles repeatedly through tracks"
 msgstr ""
 
@@ -16662,7 +18206,7 @@ msgid "Pasted audio"
 msgstr ""
 
 #: src/prefs/TracksBehaviorsPrefs.cpp
-msgid "Paste audio from other Audacity project as"
+msgid "Paste audio from another project as"
 msgstr ""
 
 #: src/prefs/TracksPrefs.cpp src/prefs/WaveformPrefs.h
@@ -16837,6 +18381,214 @@ msgstr ""
 
 #: src/prefs/WaveformPrefs.cpp
 msgid "Waveform dB &range:"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Sync Recorders"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Enter both sample positions as whole numbers."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Whole track"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+#, c-format
+msgid "From clip at %s"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Choose two different tracks at the same sample rate."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Enter a signed shift in samples, up to 24 hours."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "No reliable fit. Pin one hit for a shift or two distant hits for clock correction."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Only clips starting at or after the chosen boundary will move."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Analyze both guides, pin matching peaks, or enter a shift."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "The moving guide and checked tracks will change together. Positive shifts move later."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Pick a hit within the recorded range of both guides."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Pin a hit in the restarted recording."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Clear some hits before adding more."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Finding common hits..."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Finding the starting offset..."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Checking timing across the recording..."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Checking for timing jumps..."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "No clear matches. Try another channel, widen the search or pin one common hit first."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Moving"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Search +/- seconds"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Correct clock drift"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "View jump"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "View"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Also move with guide"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Hits / error in samples"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Skip / use"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Clear hits"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Moving center"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Click a peak to center it. Drag either guide, Shift-drag both, scroll to zoom. * marks the analysis channel."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Fixed sample"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Moving sample"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Go"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Pin pair"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "One pair fixes the shift. Two set the rate. A third replaces the nearer pin."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Match here"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "No distinct match near the cursor."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Find a nearby transient on both guides. Use Pin pair to keep it."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Extra shift (samples)"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Apply sync"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "No timing change to apply."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "All moving tracks must have the same sample rate."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "The stereo clip boundaries do not match. Align both sides first."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "A clip crosses the restart. Split it first or remove that track from the group."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Clock correction needs unstretched clips without cut lines, within 2000 ppm."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "This correction would overlap or collapse clips. No changes made."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "No matching clips on one of the moving tracks."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+#, c-format
+msgid ""
+"\n"
+"Only clips starting at or after sample %s."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Move these tracks together?"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Synchronized recorder tracks"
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Wait for queued audio processing to finish."
+msgstr ""
+
+#: src/sync/RecorderSyncDialog.cpp
+msgid "Sync needs two nonempty audio tracks."
 msgstr ""
 
 #. i18n-hint: Audio setup button text, keep as short as possible
@@ -17074,6 +18826,10 @@ msgid " Clipped "
 msgstr ""
 
 #: src/toolbars/MeterToolBar.cpp
+msgid "Meters"
+msgstr ""
+
+#: src/toolbars/MeterToolBar.cpp
 msgid "Record Meter"
 msgstr ""
 
@@ -17106,19 +18862,7 @@ msgid "Meter-Play"
 msgstr ""
 
 #: src/toolbars/MeterToolBar.cpp
-msgid "Recording Meter"
-msgstr ""
-
-#: src/toolbars/MeterToolBar.cpp
-msgid "Combined Meter"
-msgstr ""
-
-#: src/toolbars/MeterToolBar.cpp
-msgid "&Recording Meter Toolbar"
-msgstr ""
-
-#: src/toolbars/MeterToolBar.cpp
-msgid "&Playback Meter Toolbar"
+msgid "&Meters Toolbar"
 msgstr ""
 
 #: src/toolbars/MeterToolBar.cpp
@@ -17147,6 +18891,144 @@ msgstr ""
 
 #: src/toolbars/MeterToolBar.cpp
 msgid "D&ecrease Recording Volume"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Operations Queue"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "No active or pending operations"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Operations"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Operation progress"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Queue"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Recording position"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "%d recording channels"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "~%s left · %s free · %d ch"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "%d recording channels · space unknown"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Waiting to add result: %s"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid ""
+"%s\n"
+"Double-click to widen to the dock edge."
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Queue (%d)"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Paused: %s"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Active: %s"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Pending: %s"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Select two audio tracks with the same channel count for a null test."
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Level matching requires overlapping audio and a gain adjustment within 24 dB."
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Null Test: %s"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Mix and Render: %s"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Mix and Render to New Track: %s"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Mix"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "A render source changed. The project audio was kept."
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Null Test"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Rendered all audio in track '%s'"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Mixed and rendered %d tracks into one new stereo track"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#, c-format
+msgid "Mixed and rendered %d tracks into one new mono track"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Render"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "Rendered null test"
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "The render failed."
+msgstr ""
+
+#: src/toolbars/OperationsToolBar.cpp
+msgid "&Operations Toolbar"
 msgstr ""
 
 #: src/toolbars/ScrubbingToolBar.cpp
@@ -17223,45 +19105,10 @@ msgstr ""
 msgid "Selection Toolbar Setup"
 msgstr ""
 
-#: src/toolbars/SelectionBar.cpp
-msgid "Start and End of Selection"
-msgstr ""
-
-#: src/toolbars/SelectionBar.cpp
-msgid "Start and Length of Selection"
-msgstr ""
-
-#: src/toolbars/SelectionBar.cpp
-msgid "Length and End of Selection"
-msgstr ""
-
-#: src/toolbars/SelectionBar.cpp
-msgid "Length and Center of Selection"
-msgstr ""
-
 #. i18n-hint: Clicking this menu item shows the toolbar
 #. for selecting a time range of audio
 #: src/toolbars/SelectionBar.cpp
 msgid "&Selection Toolbar"
-msgstr ""
-
-#: src/toolbars/SnappingToolBar.cpp
-msgid "Snap"
-msgstr ""
-
-#: src/toolbars/SnappingToolBar.cpp
-msgid "Snapping"
-msgstr ""
-
-#. i18n-hint: combo box is the type of the control/widget
-#: src/toolbars/SnappingToolBar.cpp
-msgid "Snap to combo box"
-msgstr ""
-
-#. i18n-hint: Clicking this menu item shows the toolbar
-#. for selecting a time range of audio
-#: src/toolbars/SnappingToolBar.cpp
-msgid "&Snapping Toolbar"
 msgstr ""
 
 #: src/toolbars/SpectralSelectionBar.cpp
@@ -17329,11 +19176,20 @@ msgid "Time Signature Toolbar"
 msgstr ""
 
 #: src/toolbars/TimeToolBar.cpp
+msgid "Snap"
+msgstr ""
+
+#: src/toolbars/TimeToolBar.cpp
 msgid "Time"
 msgstr ""
 
 #: src/toolbars/TimeToolBar.cpp
 msgid "Audio Position"
+msgstr ""
+
+#. i18n-hint: combo box is the type of the control/widget
+#: src/toolbars/TimeToolBar.cpp
+msgid "Snap to combo box"
 msgstr ""
 
 #. i18n-hint: Clicking this menu item shows the toolbar
@@ -17345,7 +19201,7 @@ msgstr ""
 #. i18n-hint: %s will be replaced by the name of the kind of toolbar.
 #: src/toolbars/ToolBar.cpp
 #, c-format
-msgid "Audacity %s Toolbar"
+msgid "Oldassity %s Toolbar"
 msgstr ""
 
 #: src/toolbars/ToolBar.cpp
@@ -17767,6 +19623,26 @@ msgid "Change Speed..."
 msgstr ""
 
 #: src/tracks/playabletrack/wavetrack/ui/WaveClipUtilities.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Set Clip Gain..."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveClipUtilities.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Clear Clip Gain"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveClipUtilities.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Normalize Clip Peak..."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveClipUtilities.cpp
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Normalize Clip Loudness..."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveClipUtilities.cpp
 msgid "Render Clip Stretching"
 msgstr ""
 
@@ -17803,6 +19679,87 @@ msgid "Rendered time-stretched audio"
 msgstr ""
 
 #: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Cleared clip gain"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Repeat Clear Clip Gain"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Set Clip Gain"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+#: plug-ins/SpectralEditParametricEQ.ny plug-ins/SpectralEditShelves.ny
+msgid "Gain (dB)"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Adjust each clip’s existing gain by this amount"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Adjusted selected clip gains"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Set clip gain"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Repeat Set Clip Gain"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Normalize Clip Loudness"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Normalize Clip Peak"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Normalize stereo channels independently"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Apply one gain adjustment to selected clips on each track"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Measure the clips in timeline order without the gaps between them."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Treat mono as dual mono"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Stereo clip channels must have matching lengths and sample rates."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Clips measured together for loudness must have the same sample rate. Uncheck the shared adjustment to normalize them individually."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Analyzing clips"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "A selected clip changed during analysis. No gain was applied."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Repeat Normalize Clip Loudness"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
+msgid "Repeat Normalize Clip Peak"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
 msgid "&Rename Clip..."
 msgstr ""
 
@@ -17812,6 +19769,53 @@ msgstr ""
 
 #: src/tracks/playabletrack/wavetrack/ui/WaveTrackAffordanceControls.cpp
 msgid "Render Clip S&tretching"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+#, c-format
+msgid "Width: %ld%%"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+#, c-format
+msgid "Right: %+ld%%"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+#, c-format
+msgid "Left: %+ld%%"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Changed stereo pan and width"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Stereo Pan"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Right (%)"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Left (%)"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Width (%)"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Balanced"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Arm or disarm this recording input"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Changed recording arm"
 msgstr ""
 
 #: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
@@ -17930,20 +19934,39 @@ msgid "Split Stereo to Mo&no"
 msgstr ""
 
 #: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
-msgid ""
-"The tracks you are attempting to merge to stereo contain clips at\n"
-"different positions, or otherwise mismatching clips. Merging them\n"
-"will render the tracks.\n"
-"\n"
-"This causes any realtime effects to be applied to the waveform and\n"
-"hidden data to be removed. Additionally, the entire track will\n"
-"become one large clip.\n"
-"\n"
-"Do you wish to continue?"
+msgid "Keep References uses the upper track’s effect stack, gain, mute and solo settings for both channels. Render Both Channels applies each track’s effects and gain to new audio."
 msgstr ""
 
 #: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
-msgid "Combine mono to stereo"
+msgid "Combine Mono to Stereo"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Keep References"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "Render Both Channels"
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "The tracks have different sample rates."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "The tracks have different sample formats."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+msgid "The clips differ in position, length, hidden trims or stretch ratio."
+msgstr ""
+
+#: src/tracks/playabletrack/wavetrack/ui/WaveTrackControls.cpp
+#, c-format
+msgid ""
+"%s Combining these tracks requires rendering them into one new stereo clip. Realtime effects will be applied and hidden clip audio will be removed.\n"
+"\n"
+"Render both channels?"
 msgstr ""
 
 #. i18n-hint: The string names a track
@@ -18125,7 +20148,7 @@ msgid "Logarithmic &Interpolation"
 msgstr ""
 
 #: src/tracks/timetrack/ui/TimeTrackMenuItems.cpp
-msgid "This version of Audacity only allows one time track for each project window."
+msgid "This version of Oldassity only allows one time track for each project window."
 msgstr ""
 
 #: src/tracks/timetrack/ui/TimeTrackMenuItems.cpp
@@ -18468,12 +20491,12 @@ msgstr ""
 
 #. i18n-hint: The first paragraph of app update notice dialog.
 #: src/update/UpdateNoticeDialog.cpp
-msgid "To stay up to date, you will receive an in-app notification whenever there is a new version of Audacity available to download."
+msgid "This optional check reports releases of upstream Audacity. For Oldassity updates, use the Oldassity releases page on GitHub."
 msgstr ""
 
 #. i18n-hint: The second paragraph of app update notice dialog
 #: src/update/UpdateNoticeDialog.cpp
-msgid "In order to protect your privacy, Audacity does not collect any personal information. However, app update checking does require network access."
+msgid "Checking for updates contacts the Audacity update service."
 msgstr ""
 
 #. i18n-hint: Hint to the user about how to turn the app update off. %s is replaced with "Preferences > Application" link
@@ -18837,10 +20860,6 @@ msgstr ""
 
 #: plug-ins/SpectralEditParametricEQ.ny resources/EffectsMenuDefaults.xml
 msgid "Spectral Edit Parametric EQ"
-msgstr ""
-
-#: plug-ins/SpectralEditParametricEQ.ny plug-ins/SpectralEditShelves.ny
-msgid "Gain (dB)"
 msgstr ""
 
 #: plug-ins/SpectralEditParametricEQ.ny
@@ -19468,31 +21487,6 @@ msgid ""
 "                 Only one sound detected."
 msgstr ""
 
-#: plug-ins/limiter.ny resources/EffectsMenuDefaults.xml
-msgid "Limiter"
-msgstr ""
-
-#: plug-ins/limiter.ny
-msgid "Type"
-msgstr ""
-
-#: plug-ins/limiter.ny
-msgid "Soft Limit"
-msgstr ""
-
-#: plug-ins/limiter.ny
-msgid "Hard Limit"
-msgstr ""
-
-#. i18n-hint: clipping of wave peaks and troughs, not division of a track into clips
-#: plug-ins/limiter.ny
-msgid "Soft Clip"
-msgstr ""
-
-#: plug-ins/limiter.ny
-msgid "Hard Clip"
-msgstr ""
-
 #: plug-ins/limiter.ny
 msgid ""
 "Input Gain (dB)\n"
@@ -19505,68 +21499,12 @@ msgid ""
 "Right channel"
 msgstr ""
 
-#: plug-ins/limiter.ny
-msgid "Limit to (dB)"
-msgstr ""
-
-#: plug-ins/limiter.ny plug-ins/noisegate.ny
-msgid "Hold (ms)"
-msgstr ""
-
-#: plug-ins/limiter.ny
-msgid "Apply Make-up Gain"
-msgstr ""
-
 #: plug-ins/lowpass.ny resources/EffectsMenuDefaults.xml
 msgid "Low-Pass Filter"
 msgstr ""
 
-#: plug-ins/noisegate.ny resources/EffectsMenuDefaults.xml
-msgid "Noise Gate"
-msgstr ""
-
 #: plug-ins/noisegate.ny
 msgid "Select Function"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Gate"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Analyze Noise Level"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Stereo Linking"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Link Stereo Tracks"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Don't Link Stereo"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Gate threshold (dB)"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Gate frequencies above (kHz)"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Level reduction (dB)"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Attack (ms)"
-msgstr ""
-
-#: plug-ins/noisegate.ny
-msgid "Decay (ms)"
 msgstr ""
 
 #: plug-ins/noisegate.ny

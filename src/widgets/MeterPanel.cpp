@@ -344,7 +344,7 @@ MeterPanel::MeterPanel(AudacityProject *project,
 
    if (mStyle != MixerTrackCluster)
    {
-      mSlider = std::make_unique<LWSlider>(this, XO(""),
+      mSlider = std::make_unique<LWSlider>(this, TranslatableString{},
          pos,
          size,
          PERCENT_SLIDER,
