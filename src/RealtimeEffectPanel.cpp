@@ -2212,7 +2212,7 @@ RealtimeEffectPanel::RealtimeEffectPanel(
                continue;
             auto name = effect->GetName().Translation();
             if (const auto norm = PreviewPeakGain::ReadNormalization(state->GetSettings()))
-               name = norm->mode == 2 ? wxT("LUFS") : _("Peak");
+               name = norm->mode == 2 ? wxString(wxT("LUFS")) : _("Peak");
             addStop(static_cast<int>(i + 1), wxString::Format("%zu. %s", i + 1, name));
          }
          menu.AppendSubMenu(targets, _("Preview through"));
