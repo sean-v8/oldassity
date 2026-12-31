@@ -139,17 +139,20 @@ if( ${_OPT}has_tests )
                --timeout ${JOURNAL_TEST_TIMEOUT_SECONDS}
          )
       else()
-         set( oldassity_target "$<TARGET_FILE:Oldassity>" )
+         set( oldassity_target
+            "${CMAKE_COMMAND}"
+            "-DAPP=$<TARGET_FILE:Oldassity>"
+            "-DJOURNAL=${journal_file}"
+            -P "${OLDASSITY_MODULE_PATH}/RunJournal.cmake"
+         )
       endif()
 
       # Adds a test that invokes Oldassity with the given journal file
 
-      add_test(
-         NAME
-            ${test_name}
-         COMMAND
-            ${oldassity_target} --journal ${journal_file}
-      )
+      if( APPLE OR WIN32 )
+         list( APPEND oldassity_target --journal "${journal_file}" )
+      endif()
+      add_test( NAME ${test_name} COMMAND ${oldassity_target} )
 
       set_tests_properties(
          ${test_name}

@@ -9,7 +9,7 @@ Install the system build dependencies:
 ```sh
 sudo apt install build-essential cmake git pkg-config \
     libgtk2.0-dev libasound2-dev libjack-jackd2-dev \
-    uuid-dev libmpg123-dev
+    uuid-dev libmpg123-dev libportmidi-dev libx11-dev
 ```
 
 Additional dependencies are managed by Conan 2. With `uv` installed,
@@ -33,6 +33,30 @@ cmake -S . -B build -G "Unix Makefiles" \
     -Doldassity_use_libmpg123=system
 
 cmake --build build --parallel
+```
+
+Linux builds prefer system PortMidi when installed. For an existing build
+directory that cached Conan PortMidi, add `-Doldassity_use_midi=system`
+to the configure command. Nyquist selects GNU C17 for its own C sources.
+
+## Tests
+
+To include tests, add `-Doldassity_has_tests=ON` when configuring and rebuild.
+With no X11 or Wayland display, the journal test uses a virtual X display.
+Install the helpers on Ubuntu with `sudo apt install xvfb xauth`. For a test
+run with an isolated profile, close Oldassity and run:
+
+```bash
+(
+    set -e
+    export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+    profile=$(mktemp -d)
+    trap 'rm -rf -- "$profile"' EXIT
+    export HOME="$profile" XDG_CONFIG_HOME="$profile/config"
+    export XDG_CACHE_HOME="$profile/cache" XDG_DATA_HOME="$profile/data"
+    export XDG_STATE_HOME="$profile/state"
+    ctest --test-dir build --output-on-failure --no-tests=error --timeout 900
+)
 ```
 
 ## Install

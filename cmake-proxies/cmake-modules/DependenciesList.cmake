@@ -69,6 +69,17 @@ endif()
 
 oldassity_find_package(RapidJSON REQUIRED)
 
+# The bundled PortMidi r234 recipe fails under the C23 compiler default.
+# Prefer the distribution library on Linux when available. Respect explicit
+# choices (including off) and retain Conan as a fallback on other systems.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT DEFINED oldassity_use_midi)
+   find_path(portmidi_INCLUDE_DIR portmidi.h)
+   find_library(portmidi_LIBRARIES NAMES portmidi)
+   if(portmidi_INCLUDE_DIR AND portmidi_LIBRARIES)
+      set(oldassity_use_midi system CACHE STRING "Use system PortMidi")
+   endif()
+endif()
+
 if("${oldassity_use_midi}" STREQUAL "system")
    oldassity_find_package(PortMidi OPTION_NAME midi FIND_PACKAGE_OPTIONS MODULE)
 else()

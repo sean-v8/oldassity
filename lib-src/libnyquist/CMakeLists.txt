@@ -2,6 +2,17 @@ set( TARGET libnyquist )
 
 add_library( ${TARGET} STATIC )
 
+# Nyquist uses pre-C23 function declarations with unspecified arguments.
+# Keep the older dialect local to its C sources, including on GCC 15+.
+if( CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$" )
+   if( CMAKE_VERSION VERSION_LESS 3.21 )
+      # Older CMake versions do not recognize C_STANDARD 17.
+      set_target_properties( ${TARGET} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON )
+   else()
+      set_target_properties( ${TARGET} PROPERTIES C_STANDARD 17 C_EXTENSIONS ON )
+   endif()
+endif()
+
 def_vars()
 
 list( APPEND SOURCES
