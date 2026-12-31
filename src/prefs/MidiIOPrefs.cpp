@@ -38,7 +38,7 @@ other settings.
 #include "NoteTrack.h"
 #include "Prefs.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 enum {
    HostID = 10000,

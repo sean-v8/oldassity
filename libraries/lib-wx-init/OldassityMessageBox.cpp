@@ -2,13 +2,13 @@
 
   Audacity: A Digital Audio Editor
 
-  AudacityMessageBox.cpp
+  OldassityMessageBox.cpp
 
   Paul Licameli split this out of ErrorDialog.cpp
 
 **********************************************************************/
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "Internat.h"
 
 #include "Journal.h"

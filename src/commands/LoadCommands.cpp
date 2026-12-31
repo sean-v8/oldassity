@@ -106,7 +106,7 @@ wxString BuiltinCommandsModule::GetVersion() const
 
 TranslatableString BuiltinCommandsModule::GetDescription() const
 {
-   return XO("Provides builtin commands to Audacity");
+   return XO("Provides built-in commands to Oldassity");
 }
 
 // ============================================================================

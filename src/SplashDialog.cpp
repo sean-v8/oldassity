@@ -40,7 +40,7 @@ most commonly asked questions about Audacity.
 #include "Project.h"
 #include "ProjectWindows.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "HelpSystem.h"
 
 #include "AllThemeResources.h"

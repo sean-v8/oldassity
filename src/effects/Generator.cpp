@@ -22,7 +22,7 @@
 
 #include "TimeWarper.h"
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 bool Generator::Process(EffectInstance &, EffectSettings &settings)
 {

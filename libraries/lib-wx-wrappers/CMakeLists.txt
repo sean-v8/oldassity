@@ -7,8 +7,8 @@ Very much not toolkit-neutral!
 ]]
 
 set( SOURCES
-   AudacityTextEntryDialog.cpp
-   AudacityTextEntryDialog.h
+   OldassityTextEntryDialog.cpp
+   OldassityTextEntryDialog.h
    SpinControl.cpp
    SpinControl.h
    FileDialog/FileDialog.cpp

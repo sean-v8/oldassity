@@ -25,7 +25,7 @@
 #include "../commands/CommandManager.h"
 #include "../toolbars/ControlToolBar.h"
 #include "../toolbars/ToolManager.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "BasicUI.h"
 #include "ProgressDialog.h"
 

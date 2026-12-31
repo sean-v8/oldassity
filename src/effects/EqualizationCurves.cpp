@@ -16,7 +16,7 @@
 #include "EqualizationParameters.h"
 
 #include <wx/log.h>
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "FileNames.h"
 #include "XMLFileReader.h"
 

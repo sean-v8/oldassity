@@ -45,7 +45,7 @@ Paul Licameli split from TrackPanel.cpp
 #include "RealtimeEffectManager.h"
 #include "../../../../prefs/PrefsDialog.h"
 #include "../../../../prefs/ThemePrefs.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ProgressDialog.h"
 #include "UserException.h"
 #include "Identifier.h"

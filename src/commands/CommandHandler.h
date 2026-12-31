@@ -17,7 +17,7 @@
 #define __COMMANDHANDLER__
 
 #include <memory>
-class AudacityApp;
+class OldassityApp;
 class AudacityProject;
 class AppCommandEvent;
 class CommandContext;

@@ -4,7 +4,7 @@
 
   @file PathList.cpp
 
-  Paul Licameli split from AudacityApp.cpp
+  Paul Licameli split from OldassityApp.cpp
 
 **********************************************************************/
 

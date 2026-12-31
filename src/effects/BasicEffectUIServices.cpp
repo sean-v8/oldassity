@@ -18,7 +18,7 @@
 #include <wx/ffile.h>
 #include <wx/filedlg.h>
 #include "SelectFile.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../widgets/VetoDialogHook.h"
 
 int BasicEffectUIServices::ShowClientInterface(const EffectPlugin &plugin,

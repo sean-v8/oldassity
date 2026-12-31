@@ -13,7 +13,7 @@
 #include "Internat.h"
 #include "ShuttleGui.h"
 #include "prefs/LibraryPrefs.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "HelpSystem.h"
 #include "ReadOnlyText.h"
 #include <wx/stattext.h>

@@ -117,7 +117,7 @@ wxString NyquistEffectsModule::GetVersion() const
 
 TranslatableString NyquistEffectsModule::GetDescription() const
 {
-   return XO("Provides Nyquist Effects support to Audacity");
+   return XO("Provides Nyquist Effects support to Oldassity");
 }
 
 // ============================================================================

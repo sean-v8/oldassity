@@ -25,7 +25,7 @@ of languages for Audacity.
 
 #include "Languages.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "wxPanelWrapper.h"
 
 class LangChoiceDialog final : public wxDialogWrapper {

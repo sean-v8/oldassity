@@ -27,7 +27,7 @@ Paul Licameli
 
 #include <cmath>
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 IntSetting SpectrumMaxFreq{
    L"/Spectrum/MaxFreq", 20000 };

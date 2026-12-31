@@ -16,7 +16,7 @@ Paul Licameli split from AutoRecovery.cpp
 #include "ProjectFileManager.h"
 #include "ShuttleGui.h"
 #include "TempDirectory.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "wxPanelWrapper.h"
 
 #include <wx/dir.h>
@@ -46,7 +46,7 @@ private:
    void PopulateList();
    bool HaveChecked();
 
-   void OnQuitAudacity(wxCommandEvent &evt);
+   void OnQuitOldassity(wxCommandEvent &evt);
    void OnDiscardSelected(wxCommandEvent &evt);
    void OnRecoverSelected(wxCommandEvent &evt);
    void OnSkip(wxCommandEvent &evt);
@@ -63,7 +63,7 @@ public:
 };
 
 BEGIN_EVENT_TABLE(AutoRecoveryDialog, wxDialogWrapper)
-   EVT_BUTTON(ID_QUIT_AUDACITY, AutoRecoveryDialog::OnQuitAudacity)
+   EVT_BUTTON(ID_QUIT_AUDACITY, AutoRecoveryDialog::OnQuitOldassity)
    EVT_BUTTON(ID_DISCARD_SELECTED, AutoRecoveryDialog::OnDiscardSelected)
    EVT_BUTTON(ID_RECOVER_SELECTED, AutoRecoveryDialog::OnRecoverSelected)
    EVT_BUTTON(ID_SKIP, AutoRecoveryDialog::OnSkip)
@@ -228,7 +228,7 @@ bool AutoRecoveryDialog::HaveChecked()
    return false;
 }
 
-void AutoRecoveryDialog::OnQuitAudacity(wxCommandEvent &WXUNUSED(evt))
+void AutoRecoveryDialog::OnQuitOldassity(wxCommandEvent &WXUNUSED(evt))
 {
    EndModal(ID_QUIT_AUDACITY);
 }

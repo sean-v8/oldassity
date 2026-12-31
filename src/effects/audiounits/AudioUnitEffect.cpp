@@ -44,7 +44,7 @@
 
 #include "SelectFile.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../../widgets/valnum.h"
 
 //

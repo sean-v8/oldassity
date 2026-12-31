@@ -53,7 +53,7 @@
 #include "../SpectrumTransformer.h"
 
 #include "WaveTrack.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../widgets/valnum.h"
 
 #include <algorithm>

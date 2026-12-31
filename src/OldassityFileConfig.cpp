@@ -2,14 +2,14 @@
 
 Audacity: A Digital Audio Editor
 
-AudacityFileConfig.cpp
+OldassityFileConfig.cpp
 
 Paul Licameli split from Prefs.cpp
 
 **********************************************************************/
 
 
-#include "AudacityFileConfig.h"
+#include "OldassityFileConfig.h"
 
 #include "HelpSystem.h"
 #include "wxPanelWrapper.h"

@@ -10,7 +10,7 @@
 #define __AUDACITY_COMMAND_FUNCTORS__
 
 class AudacityProject;
-class AudacityApp;
+class OldassityApp;
 class CommandContext;
 
 // Forward-declaring this type before including wx/event.h causes strange

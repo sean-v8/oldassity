@@ -2,7 +2,7 @@
 
   Audacity: A Digital Audio Editor
 
-  AudacityMessageBox.h
+  OldassityMessageBox.h
 
   Paul Licameli split this out of ErrorDialog.h
 

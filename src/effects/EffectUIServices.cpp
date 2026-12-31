@@ -9,7 +9,7 @@
 **********************************************************************/
 #include "EffectUIServices.h"
 #include "EffectBase.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 EffectUIServices::~EffectUIServices() = default;
 

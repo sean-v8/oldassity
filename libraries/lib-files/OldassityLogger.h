@@ -2,7 +2,7 @@
 
   Audacity: A Digital Audio Editor
 
-  AudacityLogger.h
+  OldassityLogger.h
 
   Dominic Mazzoni
 

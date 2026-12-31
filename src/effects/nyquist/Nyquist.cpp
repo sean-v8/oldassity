@@ -62,7 +62,7 @@ effects from this one class.
 #include "../../widgets/valnum.h"
 #include "../EffectEditor.h"
 #include "../EffectManager.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "BasicUI.h"
 #include "FileNames.h"
 #include "Languages.h"
@@ -2374,7 +2374,7 @@ bool NyquistEffect::Parse(
                //       wxOK | wxICON_EXCLAMATION,
                //       XO("Nyquist Warning") );
 
-               // Note that the AudacityApp's mLogger has not yet been created,
+               // Note that the OldassityApp's mLogger has not yet been created,
                // so this brings up an alert box, but after the Audacity frame is up.
                wxLogWarning(str);
                return true;

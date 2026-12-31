@@ -14,7 +14,7 @@ Paul Licameli
 #ifdef HAS_SENTRY_REPORTING
 #include "ErrorReportDialog.h"
 #endif
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ProgressDialog.h"
 #include "MultiDialog.h"
 #include <wx/app.h>

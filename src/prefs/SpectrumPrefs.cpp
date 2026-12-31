@@ -32,7 +32,7 @@
 
 #include <algorithm>
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 SpectrumPrefs::SpectrumPrefs(wxWindow * parent, wxWindowID winid,
    AudacityProject *pProject, WaveTrack *wt)

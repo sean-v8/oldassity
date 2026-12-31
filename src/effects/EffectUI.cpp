@@ -104,7 +104,7 @@ private:
 #include "ViewInfo.h"
 #include "../commands/AudacityCommand.h"
 #include "../commands/CommandContext.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "HelpSystem.h"
 #include "../widgets/AButton.h"
 
@@ -914,7 +914,7 @@ void EffectUIHost::OnImport(wxCommandEvent & WXUNUSED(evt))
 void EffectUIHost::OnExport(wxCommandEvent & WXUNUSED(evt))
 {
    // may throw
-   // exceptions are handled in AudacityApp::OnExceptionInMainLoop
+   // exceptions are handled in OldassityApp::OnExceptionInMainLoop
    if (TransferDataFromWindow())
      mClient.ExportPresets(mEffectUIHost, mpAccess->Get());
    

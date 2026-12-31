@@ -12,7 +12,7 @@
 
 #include <wx/frame.h>
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "AudioIO.h"
 #include "CommonCommandFlags.h"
 #include "Menus.h"

@@ -39,7 +39,7 @@ Paul Licameli split from TrackPanel.cpp
 #include "../../../TrackPanelMouseEvent.h"
 #include "UndoManager.h"
 #include "ViewInfo.h"
-#include "AudacityTextEntryDialog.h"
+#include "OldassityTextEntryDialog.h"
 #include "wxWidgetsWindowPlacement.h"
 
 #include <wx/clipbrd.h>

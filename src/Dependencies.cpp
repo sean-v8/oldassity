@@ -57,7 +57,7 @@ AliasedFile s.
 #include "WaveTrack.h"
 #include "WaveClip.h"
 #include "prefs/QualityPrefs.h"
-#include "widgets/AudacityMessageBox.h"
+#include "widgets/OldassityMessageBox.h"
 #include "widgets/ProgressDialog.h"
 
 #include <unordered_map>

@@ -33,7 +33,7 @@
 #include "../toolbars/OperationsToolBar.h"
 #include "../toolbars/ToolManager.h"
 #include "../widgets/ASlider.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ProgressDialog.h"
 
 #include <wx/combobox.h>

@@ -28,7 +28,7 @@ Paul Licameli split from TrackPanel.cpp
 #include "WaveClip.h"
 #include "WaveTrack.h"
 #include "../../../../../images/Cursors.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 
 static const int SMOOTHING_KERNEL_RADIUS = 3;

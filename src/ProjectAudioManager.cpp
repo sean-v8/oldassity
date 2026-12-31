@@ -65,7 +65,7 @@ Paul Licameli split from ProjectManager.cpp
 #include "tracks/ui/ChannelView.h"
 #include "tracks/playabletrack/wavetrack/ui/WaveTrackControls.h"
 #include "widgets/MeterPanelBase.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 
 static AudacityProject::AttachedObjects::RegisteredFactory

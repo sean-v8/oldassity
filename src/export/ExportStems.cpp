@@ -19,7 +19,7 @@
 #include "RealtimeEffectList.h"
 #include "RealtimeEffectState.h"
 #include "AudacityException.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "AudioIOBase.h"
 #include "BasicUI.h"
 #include "FileFormats.h"

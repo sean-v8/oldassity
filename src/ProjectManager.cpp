@@ -49,7 +49,7 @@ Paul Licameli split from AudacityProject.cpp
 #include "toolbars/OperationsToolBar.h"
 #include "toolbars/TimeToolBar.h"
 #include "toolbars/ToolManager.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "widgets/FileHistory.h"
 #include "WindowAccessible.h"
 

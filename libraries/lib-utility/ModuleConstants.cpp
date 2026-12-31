@@ -10,8 +10,8 @@
 
 #include "ModuleConstants.h"
 
-// We want Audacity with a capital 'A'
-// DA: App name
+// Historical wx application and vendor key. Changing this can move user data.
+// The visible application name is set separately during startup.
 const std::wstring AppName =
 #ifndef EXPERIMENTAL_DA
    L"Audacity"

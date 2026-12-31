@@ -15,7 +15,7 @@
 #include "PluginManager.h"
 #include "PluginStartupRegistration.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ProgressDialog.h"
 
 #include <set>

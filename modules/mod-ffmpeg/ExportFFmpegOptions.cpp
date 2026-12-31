@@ -22,7 +22,7 @@
 #include "ShuttleGui.h"
 #include "FFmpegPresets.h"
 #include "FFmpegDefines.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "HelpSystem.h"
 
 BEGIN_EVENT_TABLE(ExportFFmpegOptions, wxDialogWrapper)

@@ -673,13 +673,13 @@ add_subdirectory( "tests/journals" )
 
 # Generate config file
 if( CMAKE_SYSTEM_NAME MATCHES "Windows" )
-   configure_file( src/audacity_config.h.in src/private/configwin.h )
+   configure_file( src/oldassity_config.h.in src/private/configwin.h )
 elseif( CMAKE_SYSTEM_NAME MATCHES "Darwin" )
    set( HAVE_VISIBILITY 1 )
-   configure_file( src/audacity_config.h.in src/private/configmac.h )
+   configure_file( src/oldassity_config.h.in src/private/configmac.h )
 else()
    set( HAVE_VISIBILITY 1 )
-   configure_file( src/audacity_config.h.in src/private/configunix.h )
+   configure_file( src/oldassity_config.h.in src/private/configunix.h )
 endif()
 
 # Generate a picture of module dependencies

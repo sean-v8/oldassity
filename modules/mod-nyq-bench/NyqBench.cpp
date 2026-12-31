@@ -36,7 +36,7 @@
 #include "../images/AudacityLogo.xpm"
 #include "../../src/commands/CommandContext.h"
 #include "../../src/commands/CommandManager.h"
-#include "widgets/AudacityMessageBox.h"
+#include "widgets/OldassityMessageBox.h"
 
 #include "NyqBench.h"
 

@@ -24,7 +24,7 @@
 #include "Prefs.h"
 #include "ShuttleGui.h"
 #include "Import.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../widgets/Grid.h"
 
 #define EXTIMPORT_MIME_SUPPORT 0

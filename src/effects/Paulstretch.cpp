@@ -27,7 +27,7 @@
 #include "ShuttleGui.h"
 #include "FFT.h"
 #include "../widgets/valnum.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "Prefs.h"
 #include "SyncLock.h"
 #include "TimeWarper.h"

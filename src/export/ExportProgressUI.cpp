@@ -14,7 +14,7 @@
 #include "ExportPlugin.h"
 #include "Internat.h"
 #include "BasicUI.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "FileException.h"
 #include "../toolbars/OperationsToolBar.h"
 #include <mutex>

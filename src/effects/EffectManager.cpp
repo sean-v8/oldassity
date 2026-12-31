@@ -24,7 +24,7 @@ effects.
 
 #include <algorithm>
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 #include "ConfigInterface.h"
 #include "../ShuttleGetDefinition.h"

@@ -929,7 +929,7 @@ static const WaveChannelSubViews::RegisteredFactory key{
 #include "../../../../RefreshCode.h"
 #include "../../../../prefs/PrefsDialog.h"
 #include "../../../../prefs/SpectrumPrefs.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../../../../widgets/PopupMenuTable.h"
 
 namespace {

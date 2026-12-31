@@ -35,7 +35,7 @@
 #include "SyncLock.h"
 #include "WaveTrack.h"
 #include "../widgets/valnum.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 class Enums {
 public:

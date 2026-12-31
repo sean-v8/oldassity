@@ -35,7 +35,7 @@
 
 #include "SelectFile.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ConfigInterface.h"
 
 // NOTE:  To debug the subprocess, use wxLogDebug and, on Windows, Debugview

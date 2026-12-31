@@ -33,7 +33,7 @@ threshold of difference in two selected tracks
 
 #include "SettingsVisitor.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../widgets/valnum.h"
 #include "CommandContext.h"
 

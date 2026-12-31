@@ -64,13 +64,13 @@ list( APPEND SOURCES
       $<$<BOOL:${${_OPT}bundle_gplv3}>:AboutDialogGPLv3Text.cpp>
       AdornedRulerPanel.cpp
       AdornedRulerPanel.h
-      AudacityApp.cpp
-      AudacityApp.h
-      $<$<BOOL:${wxIS_MAC}>:AudacityApp.mm>
-      AudacityFileConfig.cpp
-      AudacityFileConfig.h
-      AudacityHeaders.cpp
-      AudacityHeaders.h
+      OldassityApp.cpp
+      OldassityApp.h
+      $<$<BOOL:${wxIS_MAC}>:OldassityApp.mm>
+      OldassityFileConfig.cpp
+      OldassityFileConfig.h
+      OldassityHeaders.cpp
+      OldassityHeaders.h
       AudioPasteDialog.cpp
       AudioPasteDialog.h
       AutoRecoveryDialog.cpp
@@ -1190,7 +1190,7 @@ elseif( CMAKE_SYSTEM_NAME MATCHES "Darwin" )
    # These sources must be compiled as Objective C++ and excluded
    # from precompiled header usage
    set_source_files_properties(
-      AudacityApp.mm
+      OldassityApp.mm
       KeyboardCapture.cpp
       effects/EffectUI.mm
       effects/VST/VSTControlOSX.mm
@@ -1450,7 +1450,7 @@ if( CMAKE_VERSION VERSION_GREATER_EQUAL "3.16" AND NOT CCACHE_PROGRAM )
          $<$<PLATFORM_ID:Windows>:${CMAKE_BINARY_DIR}/src/private/configwin.h>
          $<$<PLATFORM_ID:Darwin>:${CMAKE_BINARY_DIR}/src/private/configmac.h>
          $<$<NOT:$<PLATFORM_ID:Windows,Darwin>>:${CMAKE_BINARY_DIR}/src/private/configunix.h>
-         AudacityHeaders.h
+         OldassityHeaders.h
       )
    else()
       message( STATUS "Not using precompiled headers" )

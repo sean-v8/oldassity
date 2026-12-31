@@ -24,7 +24,7 @@ License: GPL v2 or later.  See License.txt.
 #include "FileNames.h"
 #include "SelectFile.h"
 #include "HelpSystem.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ShuttleGui.h"
 
 #include <wx/checkbox.h>

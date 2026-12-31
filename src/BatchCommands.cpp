@@ -48,7 +48,7 @@ processing.  See also MacrosWindow and ApplyMacroDialog.
 
 #include "AllThemeResources.h"
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 #include "commands/CommandContext.h"
 #include "commands/CommandDispatch.h"

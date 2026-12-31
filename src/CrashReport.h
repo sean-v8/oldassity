@@ -5,7 +5,7 @@
  CrashReport.h
  
  Paul Licameli
- split from AudacityApp.h
+ split from OldassityApp.h
  
  **********************************************************************/
 

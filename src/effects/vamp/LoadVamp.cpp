@@ -88,7 +88,7 @@ wxString VampEffectsModule::GetVersion() const
 
 TranslatableString VampEffectsModule::GetDescription() const
 {
-   return XO("Provides Vamp Effects support to Audacity");
+   return XO("Provides Vamp Effects support to Oldassity");
 }
 
 // ============================================================================

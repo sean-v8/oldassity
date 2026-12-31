@@ -2,7 +2,7 @@
  
  Audacity: A Digital Audio Editor
  
- @file AudacityTextEntryDialog.h
+ @file OldassityTextEntryDialog.h
  
  Paul Licameli split from ErrorDialog.h
  

@@ -8,7 +8,7 @@
 
 *******************************************************************//*!
 
-\class AudacityPrintout
+\class OldassityPrintout
 \brief Derived from wxPrintout, this class helps with printing.
 
 *//*******************************************************************/
@@ -26,7 +26,7 @@
 #include "ViewInfo.h"
 #include "Track.h"
 #include "widgets/Ruler.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "widgets/LinearUpdater.h"
 #include "widgets/TimeFormat.h"
 
@@ -48,10 +48,10 @@ wxPrintData &gPrintData()
    return theData;
 }
 
-class AudacityPrintout final : public wxPrintout
+class OldassityPrintout final : public wxPrintout
 {
  public:
-   AudacityPrintout(wxString title,
+   OldassityPrintout(wxString title,
                     TrackList *tracks, TrackPanel &panel):
       wxPrintout(title),
         mPanel(panel)
@@ -69,7 +69,7 @@ class AudacityPrintout final : public wxPrintout
    TrackList *mTracks;
 };
 
-bool AudacityPrintout::OnPrintPage(int WXUNUSED(page))
+bool OldassityPrintout::OnPrintPage(int WXUNUSED(page))
 {
    wxDC *dc = GetDC();
    if (!dc)
@@ -146,17 +146,17 @@ bool AudacityPrintout::OnPrintPage(int WXUNUSED(page))
    return true;
 }
 
-bool AudacityPrintout::HasPage(int page)
+bool OldassityPrintout::HasPage(int page)
 {
    return (page==1);
 }
 
-bool AudacityPrintout::OnBeginDocument(int startPage, int endPage)
+bool OldassityPrintout::OnBeginDocument(int startPage, int endPage)
 {
    return wxPrintout::OnBeginDocument(startPage, endPage);
 }
 
-void AudacityPrintout::GetPageInfo(int *minPage, int *maxPage,
+void OldassityPrintout::GetPageInfo(int *minPage, int *maxPage,
                                    int *selPageFrom, int *selPageTo)
 {
    *minPage = 1;
@@ -182,7 +182,7 @@ void HandlePrint(
    wxPrintDialogData printDialogData(gPrintData());
 
    wxPrinter printer(&printDialogData);
-   AudacityPrintout printout(name, tracks, panel);
+   OldassityPrintout printout(name, tracks, panel);
    if (!printer.Print(parent, &printout, true)) {
       if (wxPrinter::GetLastError() == wxPRINTER_ERROR) {
          AudacityMessageBox(

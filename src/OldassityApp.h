@@ -2,17 +2,17 @@
 
   Audacity: A Digital Audio Editor
 
-  AudacityApp.h
+  OldassityApp.h
 
   Dominic Mazzoni
 
-  This is the main source file for Audacity which handles
+  This is the main source file for Oldassity which handles
   initialization and termination by subclassing wxApp.
 
 **********************************************************************/
 
-#ifndef __AUDACITY_APP__
-#define __AUDACITY_APP__
+#ifndef OLDASSITY_APP_H
+#define OLDASSITY_APP_H
 
 
 #include "Identifier.h"
@@ -34,10 +34,10 @@ class CommandHandler;
 class AppCommandEvent;
 class AudacityProject;
 
-class AudacityApp final : public wxApp {
+class OldassityApp final : public wxApp {
  public:
-   AudacityApp();
-   ~AudacityApp();
+   OldassityApp();
+   ~OldassityApp();
    
    bool Initialize(int& argc, wxChar** argv) override;
 #ifdef __WXMAC__
@@ -136,6 +136,6 @@ class AudacityApp final : public wxApp {
     DECLARE_EVENT_TABLE()
 };
 
-extern AudacityApp & wxGetApp();
+extern OldassityApp & wxGetApp();
 
 #endif

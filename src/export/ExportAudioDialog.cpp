@@ -11,7 +11,7 @@
 **********************************************************************/
 
 #include "ExportAudioDialog.h"
-#include "AudacityLogger.h"
+#include "OldassityLogger.h"
 #include "FileNames.h"
 
 #include <cmath>
@@ -60,7 +60,7 @@
 #include <wx/event.h>
 
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "Theme.h"
 #include "HelpSystem.h"
 #include "TagsEditor.h"

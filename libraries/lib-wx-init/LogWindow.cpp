@@ -4,7 +4,7 @@ Audacity: A Digital Audio Editor
 
 LogWindow.cpp
 
-Paul Licameli split from AudacityLogger.cpp
+Paul Licameli split from OldassityLogger.cpp
 
 **********************************************************************/
 #include "LogWindow.h"
@@ -17,8 +17,8 @@ Paul Licameli split from AudacityLogger.cpp
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
-#include "AudacityLogger.h"
-#include "AudacityMessageBox.h"
+#include "OldassityLogger.h"
+#include "OldassityMessageBox.h"
 #include "FileNames.h"
 #include "Internat.h"
 #include "MemoryX.h"

@@ -37,7 +37,7 @@
 #include "WaveClip.h"
 #include "WaveTrack.h"
 #include "WaveTrackUtilities.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 const EffectParameterMethods& EffectAutoDuck::Parameters() const
 {

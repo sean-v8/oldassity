@@ -29,7 +29,7 @@
 #include "../effects/EffectUI.h"
 #include "RealtimeEffectManager.h"
 #include "../prefs/PrefsDialog.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "MenuHelper.h"
 #include "prefs/EffectsPrefs.h"
 

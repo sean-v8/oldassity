@@ -17,7 +17,7 @@ Paul Licameli -- split from ProjectFileIO.cpp
 
 #include <wx/string.h>
 
-#include "AudacityLogger.h"
+#include "OldassityLogger.h"
 #include "BasicUI.h"
 #include "FileNames.h"
 #include "Internat.h"

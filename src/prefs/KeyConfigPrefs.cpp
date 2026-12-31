@@ -47,7 +47,7 @@ KeyConfigPrefs and MousePrefs use.
 
 #include "../widgets/BasicMenu.h"
 #include "../widgets/KeyView.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "wxWidgetsWindowPlacement.h"
 
 #if wxUSE_ACCESSIBILITY
@@ -492,7 +492,7 @@ void KeyConfigPrefs::OnImport(wxCommandEvent & WXUNUSED(event))
    wxString file = wxT("Audacity-keys.xml");
 
    file = SelectFile(FileNames::Operation::Open,
-      XO("Select an XML file containing Audacity keyboard shortcuts..."),
+      XO("Select an XML file containing keyboard shortcuts..."),
       wxEmptyString,
       file,
       wxT(""),

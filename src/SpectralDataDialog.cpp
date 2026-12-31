@@ -58,7 +58,7 @@
 #include "WaveTrack.h"
 
 #include "commands/CommandManagerWindowClasses.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "wxPanelWrapper.h" // to inherit
 
 // If defined, make a checkbox for smart selection of the fundamental

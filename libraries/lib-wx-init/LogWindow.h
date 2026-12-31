@@ -4,7 +4,7 @@ Audacity: A Digital Audio Editor
 
 LogWindow.h
 
-Paul Licameli split from AudacityLogger.h
+Paul Licameli split from OldassityLogger.h
 
 **********************************************************************/
 

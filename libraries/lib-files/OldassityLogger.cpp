@@ -2,7 +2,7 @@
 
   Audacity: A Digital Audio Editor
 
-  AudacityLogger.cpp
+  OldassityLogger.cpp
 
 ******************************************************************//**
 
@@ -14,7 +14,7 @@ Provides thread-safe logging based on the wxWidgets log facility.
 *//*******************************************************************/
 
 
-#include "AudacityLogger.h"
+#include "OldassityLogger.h"
 
 #include "Internat.h"
 #include "MemoryX.h"

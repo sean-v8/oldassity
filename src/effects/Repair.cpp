@@ -23,7 +23,7 @@ the audio, rather than actually finding the clicks.
 
 #include <math.h>
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "EffectOutputTracks.h"
 #include "InterpolateAudio.h"
 #include "LoadEffects.h"

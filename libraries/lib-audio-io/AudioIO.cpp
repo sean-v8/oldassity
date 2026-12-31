@@ -471,7 +471,7 @@ wxArrayString AudioIO::GetInputSourceNames()
 #endif
 }
 
-static PaSampleFormat AudacityToPortAudioSampleFormat(sampleFormat format)
+static PaSampleFormat OldassityToPortAudioSampleFormat(sampleFormat format)
 {
    switch(format) {
    case int16Sample:
@@ -630,7 +630,7 @@ bool AudioIO::StartPortAudioStream(const AudioIOStartStreamOptions &options,
          mRate = captureDeviceInfo->defaultSampleRate;
 
       captureParameters.sampleFormat =
-         AudacityToPortAudioSampleFormat(mCaptureFormat);
+         OldassityToPortAudioSampleFormat(mCaptureFormat);
 
       captureParameters.hostApiSpecificStreamInfo = NULL;
       captureParameters.channelCount = mNumCaptureChannels;

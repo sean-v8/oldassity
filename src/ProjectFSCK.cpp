@@ -16,7 +16,7 @@
 
 #include "BlockFile.h"
 #include "DirManager.h"
-#include "widgets/AudacityMessageBox.h"
+#include "widgets/OldassityMessageBox.h"
 #include "Internat.h"
 #include "MemoryX.h"
 #include "widgets/MultiDialog.h"

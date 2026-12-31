@@ -2,21 +2,21 @@
 
   Audacity: A Digital Audio Editor
 
-  AudacityApp.cpp
+  OldassityApp.cpp
 
   Dominic Mazzoni
 
 ******************************************************************//**
 
-\class AudacityApp
-\brief AudacityApp is the 'main' class for Audacity
+\class OldassityApp
+\brief OldassityApp is the 'main' class for Audacity
 
 It handles initialization and termination by subclassing wxApp.
 
 *//*******************************************************************/
 
 
-#include "AudacityApp.h"
+#include "OldassityApp.h"
 
 
 
@@ -74,11 +74,11 @@ It handles initialization and termination by subclassing wxApp.
 #include <wx/msw/registry.h> // for wxRegKey
 #endif
 
-#include "AudacityLogger.h"
+#include "OldassityLogger.h"
 #include "AboutDialog.h"
 #include "ActiveProject.h"
 #include "AColor.h"
-#include "AudacityFileConfig.h"
+#include "OldassityFileConfig.h"
 #include "AudioIO.h"
 #include "Benchmark.h"
 #include "Clipboard.h"
@@ -114,7 +114,7 @@ It handles initialization and termination by subclassing wxApp.
 #include "AutoRecoveryDialog.h"
 #include "SplashDialog.h"
 #include "FFT.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "prefs/DirectoriesPrefs.h"
 #include "prefs/GUISettings.h"
 #include "tracks/ui/Scrubbing.h"
@@ -538,7 +538,7 @@ static bool CloseAllProjects( bool force )
    return true;
 }
 
-static void QuitAudacity(bool bForce)
+static void QuitOldassity(bool bForce)
 {
    // guard against recursion
    if (gIsQuitting)
@@ -611,9 +611,9 @@ static void QuitAudacity(bool bForce)
    }
 }
 
-static void QuitAudacity()
+static void QuitOldassity()
 {
-   QuitAudacity(false);
+   QuitOldassity(false);
 }
 
 #if defined(__WXGTK__) && defined(HAVE_GTK)
@@ -727,7 +727,7 @@ class GnomeShutdown
  public:
    GnomeShutdown()
    {
-      mArgv[0].reset(strdup("Audacity"));
+      mArgv[0].reset(strdup("Oldassity"));
 
       mGnomeui = dlopen("libgnomeui-2.so.0", RTLD_NOW);
       if (!mGnomeui) {
@@ -871,7 +871,7 @@ public:
 
 #if defined(__WXMAC__)
 
-IMPLEMENT_APP_NO_MAIN(AudacityApp)
+IMPLEMENT_APP_NO_MAIN(OldassityApp)
 IMPLEMENT_WX_THEME_SUPPORT
 
 #include <ApplicationServices/ApplicationServices.h>
@@ -902,7 +902,7 @@ int main(int argc, char *argv[])
 
 // Specially define main() for Linux debug
 
-IMPLEMENT_APP_NO_MAIN(AudacityApp)
+IMPLEMENT_APP_NO_MAIN(OldassityApp)
 IMPLEMENT_WX_THEME_SUPPORT
 
 int main(int argc, char *argv[])
@@ -937,7 +937,7 @@ int main(int argc, char *argv[])
 
    return wxEntry(argc, argv);
 }
-wxIMPLEMENT_APP_NO_MAIN(AudacityApp);
+wxIMPLEMENT_APP_NO_MAIN(OldassityApp);
 
 #else
 
@@ -955,26 +955,26 @@ extern "C" int WINAPI WinMain(HINSTANCE hInstance,
 
    return wxEntry(hInstance, hPrevInstance, lpCmdLine, nCmdShow);
 }
-wxIMPLEMENT_APP_NO_MAIN(AudacityApp);
+wxIMPLEMENT_APP_NO_MAIN(OldassityApp);
 
 #endif
 
 #ifdef __WXMAC__
 
 // in response of an open-document apple event
-void AudacityApp::MacOpenFile(const wxString &fileName)
+void OldassityApp::MacOpenFile(const wxString &fileName)
 {
    ofqueue.push_back(fileName);
 }
 
 // in response of a print-document apple event
-void AudacityApp::MacPrintFile(const wxString &fileName)
+void OldassityApp::MacPrintFile(const wxString &fileName)
 {
    ofqueue.push_back(fileName);
 }
 
 // in response of a open-application apple event
-void AudacityApp::MacNewFile()
+void OldassityApp::MacNewFile()
 {
    if (!gInited)
       return;
@@ -987,7 +987,7 @@ void AudacityApp::MacNewFile()
 }
 
 #ifdef HAS_CUSTOM_URL_HANDLING
-void AudacityApp::MacOpenURL (const wxString& url)
+void OldassityApp::MacOpenURL (const wxString& url)
 {
    if(!url.IsEmpty())
       ofqueue.push_back(urlPrefix + url);
@@ -1001,50 +1001,50 @@ void AudacityApp::MacOpenURL (const wxString& url)
 #define ID_IPC_SOCKET   6201
 
 // we don't really care about the timer id, but set this value just in case we do in the future
-#define kAudacityAppTimerID 0
+#define kOldassityAppTimerID 0
 
-BEGIN_EVENT_TABLE(AudacityApp, wxApp)
-   EVT_IDLE( AudacityApp::OnIdle )
+BEGIN_EVENT_TABLE(OldassityApp, wxApp)
+   EVT_IDLE( OldassityApp::OnIdle )
 
-   EVT_QUERY_END_SESSION(AudacityApp::OnQueryEndSession)
-   EVT_END_SESSION(AudacityApp::OnEndSession)
+   EVT_QUERY_END_SESSION(OldassityApp::OnQueryEndSession)
+   EVT_END_SESSION(OldassityApp::OnEndSession)
 
-   EVT_TIMER(kAudacityAppTimerID, AudacityApp::OnTimer)
+   EVT_TIMER(kOldassityAppTimerID, OldassityApp::OnTimer)
 #ifdef __WXMAC__
-   EVT_MENU(wxID_NEW, AudacityApp::OnMenuNew)
-   EVT_MENU(wxID_OPEN, AudacityApp::OnMenuOpen)
-   EVT_MENU(wxID_ABOUT, AudacityApp::OnMenuAbout)
-   EVT_MENU(wxID_PREFERENCES, AudacityApp::OnMenuPreferences)
+   EVT_MENU(wxID_NEW, OldassityApp::OnMenuNew)
+   EVT_MENU(wxID_OPEN, OldassityApp::OnMenuOpen)
+   EVT_MENU(wxID_ABOUT, OldassityApp::OnMenuAbout)
+   EVT_MENU(wxID_PREFERENCES, OldassityApp::OnMenuPreferences)
 #endif
 
    // Associate the handler with the menu id on all operating systems, even
    // if they don't have an application menu bar like in macOS, so that
    // other parts of the program can send the application a shut-down
    // event
-   EVT_MENU(wxID_EXIT, AudacityApp::OnMenuExit)
+   EVT_MENU(wxID_EXIT, OldassityApp::OnMenuExit)
 
 #ifndef __WXMSW__
-   EVT_SOCKET(ID_IPC_SERVER, AudacityApp::OnServerEvent)
-   EVT_SOCKET(ID_IPC_SOCKET, AudacityApp::OnSocketEvent)
+   EVT_SOCKET(ID_IPC_SERVER, OldassityApp::OnServerEvent)
+   EVT_SOCKET(ID_IPC_SOCKET, OldassityApp::OnSocketEvent)
 #endif
 
    // Recent file event handlers.
-   EVT_MENU(FileHistory::ID_RECENT_CLEAR, AudacityApp::OnMRUClear)
+   EVT_MENU(FileHistory::ID_RECENT_CLEAR, OldassityApp::OnMRUClear)
    EVT_MENU_RANGE(FileHistory::ID_RECENT_FIRST, FileHistory::ID_RECENT_LAST,
-      AudacityApp::OnMRUFile)
+      OldassityApp::OnMRUFile)
 
    // Handle AppCommandEvents (usually from a script)
-   EVT_APP_COMMAND(wxID_ANY, AudacityApp::OnReceiveCommand)
+   EVT_APP_COMMAND(wxID_ANY, OldassityApp::OnReceiveCommand)
 
    // Global ESC key handling
-   EVT_KEY_DOWN(AudacityApp::OnKeyDown)
+   EVT_KEY_DOWN(OldassityApp::OnKeyDown)
 END_EVENT_TABLE()
 
 // backend for OnMRUFile
 // TODO: Would be nice to make this handle not opening a file with more panache.
 //  - Inform the user if DefaultOpenPath not set.
 //  - Switch focus to correct instance of project window, if already open.
-bool AudacityApp::MRUOpen(const FilePath &fullPathStr) {
+bool OldassityApp::MRUOpen(const FilePath &fullPathStr) {
    // Most of the checks below are copied from ProjectManager::OpenFiles.
    // - some rationalisation might be possible.
 
@@ -1081,12 +1081,12 @@ bool AudacityApp::MRUOpen(const FilePath &fullPathStr) {
    return(true);
 }
 
-bool AudacityApp::SafeMRUOpen(const wxString &fullPathStr)
+bool OldassityApp::SafeMRUOpen(const wxString &fullPathStr)
 {
    return GuardedCall< bool >( [&]{ return MRUOpen( fullPathStr ); } );
 }
 
-void AudacityApp::OnMRUClear(wxCommandEvent& WXUNUSED(event))
+void OldassityApp::OnMRUClear(wxCommandEvent& WXUNUSED(event))
 {
    FileHistory::Global().Clear();
 }
@@ -1094,7 +1094,7 @@ void AudacityApp::OnMRUClear(wxCommandEvent& WXUNUSED(event))
 //vvv Basically, anything from Recent Files is treated as a .aup3, until proven otherwise,
 // then it tries to Import(). Very questionable handling, imo.
 // Better, for example, to check the file type early on.
-void AudacityApp::OnMRUFile(wxCommandEvent& event) {
+void OldassityApp::OnMRUFile(wxCommandEvent& event) {
    int n = event.GetId() - FileHistory::ID_RECENT_FIRST;
    auto &history = FileHistory::Global();
    const auto &fullPathStr = history[ n ];
@@ -1102,7 +1102,7 @@ void AudacityApp::OnMRUFile(wxCommandEvent& event) {
    // Try to open only if not already open.
    // Test IsAlreadyOpen() here even though AudacityProject::MRUOpen() also now checks,
    // because we don't want to Remove() just because it already exists,
-   // and AudacityApp::OnMacOpenFile() calls MRUOpen() directly.
+   // and OldassityApp::OnMacOpenFile() calls MRUOpen() directly.
    // that method does not return the bad result.
    // PRL: Don't call SafeMRUOpen
    // -- if open fails for some exceptional reason of resource exhaustion that
@@ -1112,7 +1112,7 @@ void AudacityApp::OnMRUFile(wxCommandEvent& event) {
 }
 
 #ifdef __WXGTK__
-void AudacityApp::OpenDesktopFiles(const wxArrayString &paths)
+void OldassityApp::OpenDesktopFiles(const wxArrayString &paths)
 {
    if (paths.size() == 1 && paths[0].StartsWith(recordingFolderPrefix)) {
       GuardedCall([&] {
@@ -1187,7 +1187,7 @@ void AudacityApp::OpenDesktopFiles(const wxArrayString &paths)
 }
 #endif
 
-void AudacityApp::OnTimer(wxTimerEvent& WXUNUSED(event))
+void OldassityApp::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
    // Filenames are queued when Audacity receives a few of the
    // AppleEvent messages (via wxWidgets).  So, open any that are
@@ -1270,7 +1270,7 @@ wxLanguageInfo userLangs[] =
 };
 #endif
 
-void AudacityApp::OnFatalException()
+void OldassityApp::OnFatalException()
 {
 #if defined(HAS_CRASH_REPORT)
    CrashReport::Generate(wxDebugReport::Context_Exception);
@@ -1286,7 +1286,7 @@ void AudacityApp::OnFatalException()
 #pragma warning( disable : 4702) // unreachable code warning.
 #endif //_MSC_VER
 
-bool AudacityApp::OnExceptionInMainLoop()
+bool OldassityApp::OnExceptionInMainLoop()
 {
    // This function is invoked from catch blocks in the wxWidgets framework,
    // and throw; without argument re-throws the exception being handled,
@@ -1336,11 +1336,11 @@ bool AudacityApp::OnExceptionInMainLoop()
 #pragma warning( pop )
 #endif //_MSC_VER
 
-AudacityApp::AudacityApp()
+OldassityApp::OldassityApp()
 {
 }
 
-bool AudacityApp::Initialize(int& argc, wxChar** argv)
+bool OldassityApp::Initialize(int& argc, wxChar** argv)
 {
    if(!PluginHost::IsHostProcess())
    {
@@ -1349,7 +1349,7 @@ bool AudacityApp::Initialize(int& argc, wxChar** argv)
    return wxApp::Initialize(argc, argv);
 }
 
-void AudacityApp::CleanUp()
+void OldassityApp::CleanUp()
 {
    //Reset the current wxConfigBase instance manually
    //to avoid double deletion in wxWidgets 3.2
@@ -1360,18 +1360,18 @@ void AudacityApp::CleanUp()
 }
 
 #ifdef __WXMAC__
-bool AudacityApp::OSXIsGUIApplication()
+bool OldassityApp::OSXIsGUIApplication()
 {
    return sOSXIsGUIApplication;
 }
 #endif
 
-AudacityApp::~AudacityApp()
+OldassityApp::~OldassityApp()
 {
 }
 
 // Some of the many initialization steps
-void AudacityApp::OnInit0()
+void OldassityApp::OnInit0()
 {
    // Inject basic GUI services behind the facades
    {
@@ -1391,7 +1391,7 @@ void AudacityApp::OnInit0()
       this->CallAfter([]{
          ::AudacityMessageBox(
             XO("SQLite library failed to initialize.  Oldassity cannot continue.") );
-         QuitAudacity( true );
+         QuitOldassity( true );
       });
 
 
@@ -1441,7 +1441,12 @@ void AudacityApp::OnInit0()
 
    wxTheApp->SetAppName(AppName);
    // Explicitly set since OSX will use it for the "Quit" menu item
+   // AppName and VendorName also select existing preferences and data paths.
+#ifndef EXPERIMENTAL_DA
+   wxTheApp->SetAppDisplayName(wxT("Oldassity"));
+#else
    wxTheApp->SetAppDisplayName(AppName);
+#endif
    wxTheApp->SetVendorName(AppName);
 
    ::wxInitAllImageHandlers();
@@ -1452,7 +1457,7 @@ void AudacityApp::OnInit0()
 
 // The `main program' equivalent, creating the windows and returning the
 // main frame
-bool AudacityApp::OnInit()
+bool OldassityApp::OnInit()
 {
    // JKC: ANSWER-ME: Who actually added the event loop guarantor?
    // Although 'blame' says Leland, I think it came from a donated patch.
@@ -1532,7 +1537,7 @@ bool AudacityApp::OnInit()
 #endif
 }
 
-bool AudacityApp::InitPart2()
+bool OldassityApp::InitPart2()
 {
 #if defined(__WXMAC__)
    SetExitOnFrameDelete(false);
@@ -1767,7 +1772,7 @@ bool AudacityApp::InitPart2()
       {
          if (!ShowAutoRecoveryDialogIfNeeded(project, &didRecoverAnything))
          {
-            QuitAudacity(true);
+            QuitOldassity(true);
          }
       }
 
@@ -1787,7 +1792,7 @@ bool AudacityApp::InitPart2()
          if (parser->Found(wxT("t")))
          {
             RunBenchmark( nullptr, *project);
-            QuitAudacity(true);
+            QuitOldassity(true);
          }
 
 #ifdef __WXGTK__
@@ -1818,7 +1823,7 @@ bool AudacityApp::InitPart2()
 
    ModuleManager::Get().Dispatch(AppInitialized);
 
-   mTimer.SetOwner(this, kAudacityAppTimerID);
+   mTimer.SetOwner(this, kOldassityAppTimerID);
    mTimer.Start(200);
 
 #ifdef EXPERIMENTAL_EASY_CHANGE_KEY_BINDINGS
@@ -1887,7 +1892,7 @@ bool AudacityApp::InitPart2()
    return TRUE;
 }
 
-int AudacityApp::OnRun()
+int OldassityApp::OnRun()
 {
    // Returns 0 to the command line if the run completed normally
    auto result = wxApp::OnRun();
@@ -1897,7 +1902,7 @@ int AudacityApp::OnRun()
    return result;
 }
 
-void AudacityApp::OnIdle( wxIdleEvent &evt )
+void OldassityApp::OnIdle( wxIdleEvent &evt )
 {
    evt.Skip();
    try {
@@ -1913,20 +1918,20 @@ void AudacityApp::OnIdle( wxIdleEvent &evt )
    }
 }
 
-void AudacityApp::InitCommandHandler()
+void OldassityApp::InitCommandHandler()
 {
    mCmdHandler = std::make_unique<CommandHandler>();
    //SetNextHandler(mCmdHandler);
 }
 
 // AppCommandEvent callback - just pass the event on to the CommandHandler
-void AudacityApp::OnReceiveCommand(AppCommandEvent &event)
+void OldassityApp::OnReceiveCommand(AppCommandEvent &event)
 {
    wxASSERT(NULL != mCmdHandler);
    mCmdHandler->OnReceiveCommand(event);
 }
 
-void AudacityApp::OnKeyDown(wxKeyEvent &event)
+void OldassityApp::OnKeyDown(wxKeyEvent &event)
 {
    if(event.GetKeyCode() == WXK_ESCAPE) {
       // Stop play, including scrub, but not record
@@ -1967,7 +1972,7 @@ void SetToExtantDirectory( wxString & result, const wxString & dir ){
       result = dir;
 }
 
-bool AudacityApp::InitTempDir()
+bool OldassityApp::InitTempDir()
 {
    // We need to find a temp directory location.
    auto tempFromPrefs = TempDirectory::TempDir();
@@ -2010,10 +2015,10 @@ bool AudacityApp::InitTempDir()
       // Failed
       if( !TempDirectory::IsTempDirectoryNameOK( tempFromPrefs ) ) {
          AudacityMessageBox(XO(
-"Audacity could not find a safe place to store temporary files.\nAudacity needs a place where automatic cleanup programs won't delete the temporary files.\nPlease enter an appropriate directory in the preferences dialog."));
+"Oldassity could not find a safe place to store temporary files.\nAudacity needs a place where automatic cleanup programs won't delete the temporary files.\nPlease enter an appropriate directory in the preferences dialog."));
       } else {
          AudacityMessageBox(XO(
-"Audacity could not find a place to store temporary files.\nPlease enter an appropriate directory in the preferences dialog."));
+"Oldassity could not find a place to store temporary files.\nPlease enter an appropriate directory in the preferences dialog."));
       }
 
       // Only want one page of the preferences
@@ -2023,7 +2028,7 @@ bool AudacityApp::InitTempDir()
       dialog.ShowModal();
 
       AudacityMessageBox(XO(
-"Audacity is now going to exit. Please launch Audacity again to use the new temporary directory."));
+"Oldassity is now going to exit. Please launch Oldassity again to use the new temporary directory."));
       return false;
    }
 
@@ -2044,7 +2049,7 @@ bool AudacityApp::InitTempDir()
 // Return true if there are no other instances of Audacity running,
 // false otherwise.
 
-bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
+bool OldassityApp::CreateSingleInstanceChecker(const wxString &dir)
 {
    wxString name = wxString::Format(wxT("audacity-lock-%s"), wxGetUserId());
    mChecker.reset();
@@ -2058,7 +2063,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
       // whether there is another instance running or not.
 
       auto prompt = XO(
-"Audacity was not able to lock the temporary files directory.\nThis folder may be in use by another copy of Audacity.\n")
+"Oldassity was not able to lock the temporary files directory.\nThis folder may be in use by another copy of Oldassity.\n")
          + runningTwoCopiesStr
          + XO("Do you still want to start Oldassity?");
       int action = AudacityMessageBox(
@@ -2147,10 +2152,10 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
       // There is another copy of Audacity running.  Force quit.
 
       auto prompt =  XO(
-"The system has detected that another copy of Audacity is running.\n")
+"The system has detected that another copy of Oldassity is running.\n")
          + runningTwoCopiesStr
          + XO(
-"Use the New or Open commands in the currently running Audacity\nprocess to open multiple projects simultaneously.\n");
+"Use the New or Open commands in the currently running Oldassity\nprocess to open multiple projects simultaneously.\n");
       AudacityMessageBox(
          prompt, XO("Oldassity is already running"),
          wxOK | wxICON_ERROR);
@@ -2174,7 +2179,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
 // Return true if there are no other instances of Audacity running,
 // false otherwise.
 
-bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
+bool OldassityApp::CreateSingleInstanceChecker(const wxString &dir)
 {
    mIPCServ.reset();
 
@@ -2420,7 +2425,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
 
 #if defined(__WXMAC__)
    // On macOS the client gets events from the wxWidgets framework that
-   // go to AudacityApp::MacOpenFile. Forward the file names to the prior
+   // go to OldassityApp::MacOpenFile. Forward the file names to the prior
    // instance via the socket.
    for (const auto &filename: ofqueue)
    {
@@ -2465,7 +2470,7 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
    return false;
 }
 
-void AudacityApp::OnServerEvent(wxSocketEvent & /* evt */)
+void OldassityApp::OnServerEvent(wxSocketEvent & /* evt */)
 {
    wxSocketBase *sock;
 
@@ -2483,7 +2488,7 @@ void AudacityApp::OnServerEvent(wxSocketEvent & /* evt */)
    } while (sock);
 }
 
-void AudacityApp::OnSocketEvent(wxSocketEvent & evt)
+void OldassityApp::OnSocketEvent(wxSocketEvent & evt)
 {
    wxSocketBase *sock = evt.GetSocket();
 
@@ -2526,7 +2531,7 @@ void AudacityApp::OnSocketEvent(wxSocketEvent & evt)
 
 #endif
 
-std::unique_ptr<wxCmdLineParser> AudacityApp::ParseCommandLine()
+std::unique_ptr<wxCmdLineParser> OldassityApp::ParseCommandLine()
 {
    auto parser = std::make_unique<wxCmdLineParser>(argc, argv);
    if (!parser)
@@ -2579,7 +2584,7 @@ std::unique_ptr<wxCmdLineParser> AudacityApp::ParseCommandLine()
    return{};
 }
 
-void AudacityApp::OnQueryEndSession(wxCloseEvent & event)
+void OldassityApp::OnQueryEndSession(wxCloseEvent & event)
 {
    bool mustVeto = false;
 
@@ -2593,7 +2598,7 @@ void AudacityApp::OnQueryEndSession(wxCloseEvent & event)
       OnEndSession(event);
 }
 
-void AudacityApp::OnEndSession(wxCloseEvent & event)
+void OldassityApp::OnEndSession(wxCloseEvent & event)
 {
    bool force = !event.CanVeto();
 
@@ -2612,7 +2617,7 @@ void AudacityApp::OnEndSession(wxCloseEvent & event)
    }
 }
 
-int AudacityApp::OnExit()
+int OldassityApp::OnExit()
 {
    gIsQuitting = true;
    while(Pending())
@@ -2662,7 +2667,7 @@ int AudacityApp::OnExit()
 // and skip the event unless none are open (which should only happen
 // on the Mac, at least currently.)
 
-void AudacityApp::OnMenuAbout(wxCommandEvent & /*event*/)
+void OldassityApp::OnMenuAbout(wxCommandEvent & /*event*/)
 {
    // This function shadows a similar function
    // in Menus.cpp, but should only be used on the Mac platform.
@@ -2680,7 +2685,7 @@ void AudacityApp::OnMenuAbout(wxCommandEvent & /*event*/)
 #endif
 }
 
-void AudacityApp::OnMenuNew(wxCommandEvent & event)
+void OldassityApp::OnMenuNew(wxCommandEvent & event)
 {
    // This function shadows a similar function
    // in Menus.cpp, but should only be used on the Mac platform
@@ -2695,7 +2700,7 @@ void AudacityApp::OnMenuNew(wxCommandEvent & event)
 }
 
 
-void AudacityApp::OnMenuOpen(wxCommandEvent & event)
+void OldassityApp::OnMenuOpen(wxCommandEvent & event)
 {
    // This function shadows a similar function
    // in Menus.cpp, but should only be used on the Mac platform
@@ -2712,7 +2717,7 @@ void AudacityApp::OnMenuOpen(wxCommandEvent & event)
 
 }
 
-void AudacityApp::OnMenuPreferences(wxCommandEvent & event)
+void OldassityApp::OnMenuPreferences(wxCommandEvent & event)
 {
    // This function shadows a similar function
    // in Menus.cpp, but should only be used on the Mac platform
@@ -2729,7 +2734,7 @@ void AudacityApp::OnMenuPreferences(wxCommandEvent & event)
 
 }
 
-void AudacityApp::OnMenuExit(wxCommandEvent & event)
+void OldassityApp::OnMenuExit(wxCommandEvent & event)
 {
    // This function shadows a similar function
    // in Menus.cpp, but should only be used on the Mac platform
@@ -2739,7 +2744,7 @@ void AudacityApp::OnMenuExit(wxCommandEvent & event)
 
    // LL:  Removed "if" to allow closing based on final project count.
    // if(AllProjects{}.empty())
-      QuitAudacity();
+      QuitOldassity();
 
    // LL:  Veto quit if projects are still open.  This can happen
    //      if the user selected Cancel in a Save dialog.
@@ -2748,7 +2753,7 @@ void AudacityApp::OnMenuExit(wxCommandEvent & event)
 }
 
 #ifndef __WXMAC__
-void AudacityApp::OnThemeChange(ThemeChangeMessage)
+void OldassityApp::OnThemeChange(ThemeChangeMessage)
 {
    // Currently this is implemented only on macOS
 }
@@ -2763,7 +2768,7 @@ void AudacityApp::OnThemeChange(ThemeChangeMessage)
    //      if people want to manually change associations.
 */
 #if defined(__WXMSW__) && !defined(__WXUNIVERSAL__) && !defined(__CYGWIN__)
-void AudacityApp::AssociateFileTypes()
+void OldassityApp::AssociateFileTypes()
 {
    // Check pref in case user has already decided against it.
    bool bWantAssociateFiles = true;
@@ -2890,21 +2895,21 @@ void AudacityApp::AssociateFileTypes()
       // These can be use later to support more startup messages
       // like maybe "Import into existing project" or some such.
       // Leaving here for an example...
-      associateFileTypes.SetName(root_key + wxT("Audacity.Project\\shell\\open\\ddeexec"));
+      associateFileTypes.SetName(root_key + wxT("Oldassity.Project\\shell\\open\\ddeexec"));
       if (!associateFileTypes.Exists())
       {
          associateFileTypes.Create(true);
          associateFileTypes = wxT("%1");
       }
 
-      associateFileTypes.SetName(root_key + wxT("Audacity.Project\\shell\\open\\ddeexec\\Application"));
+      associateFileTypes.SetName(root_key + wxT("Oldassity.Project\\shell\\open\\ddeexec\\Application"));
       if (!associateFileTypes.Exists())
       {
          associateFileTypes.Create(true);
          associateFileTypes = IPC_APPL;
       }
 
-      associateFileTypes.SetName(root_key + wxT("Audacity.Project\\shell\\open\\ddeexec\\Topic"));
+      associateFileTypes.SetName(root_key + wxT("Oldassity.Project\\shell\\open\\ddeexec\\Topic"));
       if (!associateFileTypes.Exists())
       {
          associateFileTypes.Create(true);

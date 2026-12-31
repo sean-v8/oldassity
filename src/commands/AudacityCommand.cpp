@@ -38,7 +38,7 @@ ShuttleGui.
 #include "ShuttleGui.h"
 #include "ProgressDialog.h"
 #include "HelpSystem.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../widgets/VetoDialogHook.h"
 
 #include <unordered_map>

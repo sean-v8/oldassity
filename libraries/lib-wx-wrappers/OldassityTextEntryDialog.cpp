@@ -2,13 +2,13 @@
  
  Audacity: A Digital Audio Editor
  
- @file AudacityTextEntryDialog.cpp
+ @file OldassityTextEntryDialog.cpp
  
  Paul Licameli split from ErrorDialog.cpp
  
  **********************************************************************/
 
-#include "AudacityTextEntryDialog.h"
+#include "OldassityTextEntryDialog.h"
 
 void AudacityTextEntryDialog::SetInsertionPointEnd()
 {

@@ -16,7 +16,7 @@
 
 #include <wx/listctrl.h>
 #include "ShuttleGui.h"
-#include "AudacityTextEntryDialog.h"
+#include "OldassityTextEntryDialog.h"
 
 BEGIN_EVENT_TABLE(EqualizationCurvesDialog, wxDialogWrapper)
    EVT_BUTTON(UpButtonID, EqualizationCurvesDialog::OnUp)

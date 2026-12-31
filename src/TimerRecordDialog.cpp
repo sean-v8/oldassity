@@ -54,7 +54,7 @@
 #include "TagsEditor.h"
 #include "widgets/NumericTextCtrl.h"
 #include "HelpSystem.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ExportPluginRegistry.h"
 #include "ExportUtils.h"
 #include "ProgressDialog.h"

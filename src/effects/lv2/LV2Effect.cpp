@@ -35,7 +35,7 @@
 #include <wx/evtloop.h>
 #endif
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 
 #if defined(__WXGTK__)
 #include <gtk/gtk.h>

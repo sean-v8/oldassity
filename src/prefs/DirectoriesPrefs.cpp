@@ -31,7 +31,7 @@
 #include "Prefs.h"
 #include "ShuttleGui.h"
 #include "TempDirectory.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "ReadOnlyText.h"
 #include "FileNames.h"
 

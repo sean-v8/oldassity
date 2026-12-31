@@ -21,7 +21,7 @@
 #include "CommandManager.h"
 #include "../CommonCommandFlags.h"
 #include "LoadCommands.h"
-#include "AudacityLogger.h"
+#include "OldassityLogger.h"
 #include "Project.h"
 #include "ProjectFileIO.h"
 #include "../ProjectFileManager.h"

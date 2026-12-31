@@ -32,7 +32,7 @@
 #include "ProjectWindows.h"
 #include "SelectFile.h"
 #include "../SelectUtilities.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "../widgets/FileHistory.h"
 
 // Given an existing project, try to import into it, return true on success

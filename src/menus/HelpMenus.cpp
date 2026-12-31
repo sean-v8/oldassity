@@ -27,7 +27,7 @@
 #include "../commands/CommandContext.h"
 #include "../commands/CommandManager.h"
 #include "../prefs/PrefsDialog.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "HelpSystem.h"
 
 #include "FrameStatisticsDialog.h"

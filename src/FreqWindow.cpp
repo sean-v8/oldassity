@@ -79,7 +79,7 @@ the mouse around.
 #include "WaveTrack.h"
 
 #include "HelpSystem.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "widgets/RulerPanel.h"
 #include "widgets/LinearUpdater.h"
 #include "widgets/LogarithmicUpdater.h"

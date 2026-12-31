@@ -9,8 +9,8 @@ Also the global logger which can save to a file.
 ]]#
 
 set( SOURCES
-   AudacityLogger.cpp
-   AudacityLogger.h
+   OldassityLogger.cpp
+   OldassityLogger.h
    FileException.cpp
    FileException.h
    FileIO.cpp

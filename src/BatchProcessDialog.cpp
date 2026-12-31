@@ -58,8 +58,8 @@
 #include "FileDialog/FileDialog.h"
 #include "FileNames.h"
 #include "Import.h"
-#include "AudacityMessageBox.h"
-#include "AudacityTextEntryDialog.h"
+#include "OldassityMessageBox.h"
+#include "OldassityTextEntryDialog.h"
 #include "HelpSystem.h"
 
 #if wxUSE_ACCESSIBILITY

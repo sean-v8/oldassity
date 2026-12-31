@@ -7,8 +7,8 @@ set( SOURCES
    AccessibleLinksFormatter.cpp
    AccessibleLinksFormatter.h
    AudacityLogoAlpha.xpm
-   AudacityMessageBox.cpp
-   AudacityMessageBox.h
+   OldassityMessageBox.cpp
+   OldassityMessageBox.h
    $<$<BOOL:${${_OPT}has_sentry_reporting}>:
       ErrorReportDialog.cpp
       ErrorReportDialog.h

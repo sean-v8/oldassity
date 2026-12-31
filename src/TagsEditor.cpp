@@ -13,7 +13,7 @@
 #include "ProjectWindows.h"
 #include "SelectFile.h"
 #include "ShuttleGui.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "widgets/Grid.h"
 #include "HelpSystem.h"
 #include "XMLFileReader.h"

@@ -27,7 +27,7 @@
 
 #include <wx/setup.h> // for wxUSE_* macros
 
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "Internat.h"
 
 #ifdef __BORLANDC__

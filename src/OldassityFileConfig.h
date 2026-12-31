@@ -2,7 +2,7 @@
 
 Audacity: A Digital Audio Editor
 
-@file AudacityFileConfig.h
+@file OldassityFileConfig.h
 @brief Extend FileConfig with application-specific behavior
 
 Paul Licameli split from Prefs.h

@@ -39,7 +39,7 @@ of sample block storage.
 
 #include "FileNames.h"
 #include "SelectFile.h"
-#include "AudacityMessageBox.h"
+#include "OldassityMessageBox.h"
 #include "wxPanelWrapper.h"
 
 // Change these to the desired format...should probably make the
