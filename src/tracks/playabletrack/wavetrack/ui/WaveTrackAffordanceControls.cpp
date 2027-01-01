@@ -289,7 +289,7 @@ wxString ClipLevels(const WaveClip &clip, const WaveClip::ImportMeasurement &m)
       const double weight = !m.right && gPrefs->ReadBool(wxT("/ClipGain/DualMono"), true)
          ? 2.0 : 1.0;
       // Gain can move quiet blocks across the absolute gate.
-      append(wxString::Format("~%.2fLUFS", 10.0 * std::log10(m.power * weight) + db));
+      append(wxString::Format("%.2fLUFS", 10.0 * std::log10(m.power * weight) + db));
    }
    return text;
 }
