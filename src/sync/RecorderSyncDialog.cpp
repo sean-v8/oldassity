@@ -298,6 +298,7 @@ class SyncDialog final : public wxDialog
    {
       auto *v = new wxTextCtrl(this, wxID_ANY, "0", wxDefaultPosition,
                                FromDIP(wxSize(width, -1)), wxTE_PROCESS_ENTER | wxTE_RIGHT);
+      v->SetMinSize(wxSize(std::max(width, v->GetTextExtent("-000000000000").x + 32), -1));
       s->Add(v, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, margin);
       return v;
    }
@@ -356,7 +357,7 @@ class SyncDialog final : public wxDialog
       extra->ChangeValue("0");
       const auto pos = std::llround(ViewInfo::Get(project).selectedRegion.t0() * rate);
       center.fixed = std::clamp(pos, Begin(), End());
-      center.moving = center.fixed - Begin() + std::llround(B().track->GetStartTime() * rate);
+      center.moving = center.fixed;
       Refit();
       Draw();
    }
@@ -375,17 +376,13 @@ class SyncDialog final : public wxDialog
       const auto error = fit.residual(center) + Extra();
       details->SetLabel(wxString::Format("%d Hz    |    %s    |    Center error  %+.2f samples",
                                          rate, Time(center.fixed, rate), error));
-      const auto length =
-         std::llround((B().track->GetEndTime() - B().track->GetStartTime()) * rate);
       const auto pinned =
          std::count_if(points.begin(), points.end(), [](auto p) { return p.manual; });
       const auto used = std::count_if(points.begin(), points.end(),
                                       [](auto p) { return !p.excluded && !p.manual; });
-      status->SetLabel(wxString::Format("Shift at zero  %+.2f samples    |    Duration  %+.4f "
-                                        "ppm  (%+lld samples)    |    %d hits, %d pins",
-                                        fit.intercept + Extra(), (fit.slope - 1) * 1.e6,
-                                        std::llround((fit.slope - 1) * length), int(used),
-                                        int(pinned)));
+      status->SetLabel(wxString::Format(
+         "Speed %+.2f ppm    |    Shift at zero %+.2f samples    |    %d hits, %d pins",
+         (1.0 / fit.slope - 1.0) * 1.e6, fit.intercept + Extra(), int(used), int(pinned)));
       wxString msg;
       if (!pair)
          msg = XO("Choose two different tracks at the same sample rate.").Translation();
@@ -397,18 +394,9 @@ class SyncDialog final : public wxDialog
                                 "samples    |    Review before applying",
                                 Time(j.left, rate), Time(j.right, rate), j.delta);
       } else if (!points.empty() && !fit.reliable)
-         msg = XO("No reliable fit. Pin one hit for a shift or two distant hits for clock "
-                  "correction.")
-                  .Translation();
+         msg = XO("Uncertain match. Review hits or pin two points in Manual.").Translation();
       else if (restart)
-         msg =
-            XO("Only clips starting at or after the chosen boundary will move.").Translation();
-      else if (points.empty())
-         msg = XO("Analyze both guides, pin matching peaks, or enter a shift.").Translation();
-      else
-         msg = XO("The moving guide and checked tracks will change together. Positive shifts "
-                  "move later.")
-                  .Translation();
+         msg = XO("Only clips from this boundary will move.").Translation();
       warning->SetLabel(msg);
    }
    void Refit()
@@ -609,7 +597,7 @@ SyncDialog::SyncDialog(AudacityProject &p, std::vector<WaveTrack *> available)
       c->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { ResetGuides(); });
    }
    scope = new wxChoice(this, wxID_ANY);
-   scope->SetMinSize(FromDIP(wxSize(213, -1)));
+   scope->SetMinSize(wxSize(std::max(215, GetTextExtent("From clip at 000000000000").x + 50), -1));
    s->Add(scope, 0, wxALIGN_CENTER_VERTICAL);
    scope->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) {
       if (scope->GetSelection() > 0) {
@@ -630,6 +618,7 @@ SyncDialog::SyncDialog(AudacityProject &p, std::vector<WaveTrack *> available)
    Label(s, XO("Search +/- seconds").Translation());
    search = new wxSpinCtrl(this, wxID_ANY, "90", wxDefaultPosition, FromDIP(wxSize(88, -1)),
                            wxSP_ARROW_KEYS, 1, 900, 90);
+   search->SetMinSize(wxSize(std::max(100, search->GetBestSize().x), -1));
    s->Add(search, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
    analyze = Button(s, XO("Analyze").Translation(), [this] { Analyze(); });
    clock = new wxCheckBox(this, wxID_ANY, XO("Correct clock drift").Translation());
@@ -666,12 +655,14 @@ SyncDialog::SyncDialog(AudacityProject &p, std::vector<WaveTrack *> available)
              wxBOTTOM, margin);
    linked = new wxCheckListBox(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(220, 102)), 0,
                                nullptr, wxLB_HSCROLL);
+   linked->SetMinSize(wxSize(225, 60));
    rail->Add(linked, 1, wxEXPAND);
    rail->Add(new wxStaticText(this, wxID_ANY, XO("Hits / error in samples").Translation()), 0,
              wxTOP | wxBOTTOM, margin);
    hits = new wxListBox(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(220, 110)), 0,
                         nullptr, wxLB_HSCROLL);
-   rail->Add(hits, 2, wxEXPAND);
+   hits->SetMinSize(wxSize(225, 130));
+   rail->Add(hits, 3, wxEXPAND);
    hits->Bind(wxEVT_LISTBOX, [this](wxCommandEvent &e) { Visit(e.GetSelection()); });
    s = new wxBoxSizer(wxHORIZONTAL);
    rail->Add(s, 0, wxEXPAND | wxTOP, margin);
@@ -713,6 +704,9 @@ SyncDialog::SyncDialog(AudacityProject &p, std::vector<WaveTrack *> available)
       center.fixed = pos;
       Draw();
    });
+   auto *manual = new wxCheckBox(this, wxID_ANY, XO("Manual").Translation());
+   s->Add(manual, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
+   auto *nudge = s = line();
    Label(s, XO("Moving center").Translation());
    for (int d : {-1000, -1, 1, 1000})
       Button(s, wxString::Format("%+d", d), [this, d] {
@@ -721,11 +715,8 @@ SyncDialog::SyncDialog(AudacityProject &p, std::vector<WaveTrack *> available)
             Draw();
          }
       });
-   s = line();
-   Label(s, XO("Click a peak to center it. Drag either guide, Shift-drag both, scroll to zoom. "
-               "* marks the analysis channel.")
-               .Translation());
-   s = line();
+   review->SetToolTip(XO("Drag to align, Shift-drag to pan, scroll to zoom.").Translation());
+   auto *samples = s = line();
    Label(s, XO("Fixed sample").Translation());
    fixed = Field(s, 140);
    Label(s, XO("Moving sample").Translation());
@@ -759,7 +750,7 @@ SyncDialog::SyncDialog(AudacityProject &p, std::vector<WaveTrack *> available)
       ->SetToolTip(
          XO("Find a nearby transient on both guides. Use Pin pair to keep it.").Translation());
 
-   s = line();
+   auto *shiftRow = s = line();
    Label(s, XO("Extra shift (samples)").Translation());
    extra = Field(s, 116);
    extra->Bind(wxEVT_TEXT, [this](wxCommandEvent &) {
@@ -785,8 +776,16 @@ SyncDialog::SyncDialog(AudacityProject &p, std::vector<WaveTrack *> available)
    root->AddSpacer(margin);
    SetSizer(root);
    ResetGuides();
-   SetMinSize(GetBestSize());
-   SetSize(FromDIP(wxSize(1020, 696)));
+   const auto showManual = [this, manual, nudge, samples, shiftRow] {
+      for (auto *row : {nudge, samples, shiftRow})
+         row->ShowItems(manual->IsChecked());
+      Layout();
+   };
+   manual->Bind(wxEVT_CHECKBOX, [showManual](wxCommandEvent &) { showManual(); });
+   root->SetSizeHints(this);
+   const auto minimum = GetSize();
+   SetSize(wxSize(std::max(1080, minimum.x), std::max(680, minimum.y)));
+   showManual();
    CentreOnParent();
 }
 

@@ -252,41 +252,8 @@ wxRect TrackArt::DrawClipAffordance(wxDC& dc, const wxRect& rect, bool highlight
 namespace{
 wxString GetPlaybackSpeedFullText(double clipStretchRatio)
 {
-   // clang-format off
-   // We reckon that most of the time, a rounded percentage value is sufficient.
-   // There are two exceptions:
-   // - The clip is only slightly stretched such that the rounded value is 100.
-   //   There should be an indicator if and only if the clip is stretched, this
-   //   must be reliable. Yet showing "100%" would be confusing. Hence in that
-   //   case we constrain the values to [99.1, ..., 99.9, 100.1,
-   //   ..., 100.9], i.e., omitting 100.0.
-   // - The clip is stretched so much that the playback speed is less than 1%.
-   //   Make sure in that case that we never show 0%, but always at least 0.1%.
-   // clang-format on
-
-   const auto playbackSpeed = 100 / clipStretchRatio;
-   wxString fullText;
-
-   // We compare with .95 rather than 1, since playback speeds within [100.95,
-   // 101) get rounded to 101.0 and (99, 99.05] to 99.0 by `wxString::Format`.
-   // Let these be processed by the integer-display branch of this if statement
-   // instead.
-   if (fabs(playbackSpeed - 100.) < .95)
-      // Never show 100.0%
-      fullText = wxString::Format(
-         "%.1f%% speed", playbackSpeed > 100 ?
-                              std::max(playbackSpeed, 100.1) :
-                              std::min(playbackSpeed, 99.9));
-   else if (playbackSpeed < 1)
-      // Never show 0.0%
-      fullText =
-         wxString::Format("%.1f%% speed", std::max(playbackSpeed, 0.1));
-   else {
-      const auto roundedPlaybackSpeed =
-         static_cast<int>(std::round(playbackSpeed));
-      fullText = wxString::Format("%d%% speed", roundedPlaybackSpeed);
-   }
-   return fullText;
+   const double ppm = (1.0 / clipStretchRatio - 1.0) * 1.e6;
+   return wxString::Format("%+.2f ppm", ppm);
 }
 
 enum class HAlign
@@ -345,13 +312,9 @@ bool TrackArt::DrawAudioClipTitle(
          titleRect.GetWidth() - dc.GetTextExtent(clipTitle->text).GetWidth() -
             minSpaceBetweenTitleAndSpeed,
          0);
-      const auto truncatedText =
-         TrackArt::TruncateText(dc, fullText, remainingWidth);
-      if (truncatedText.find('%') != std::string::npos)
-         // Only show if there is room for the % sign, or else it can be hard to
-         // interpret.
+      if (dc.GetTextExtent(fullText).GetWidth() <= remainingWidth)
          dc.DrawLabel(
-            TrackArt::TruncateText(dc, fullText, remainingWidth), titleRect,
+            fullText, titleRect,
             (clipTitle->alignment == HAlign::left ? wxALIGN_RIGHT :
                                                     wxALIGN_LEFT) |
                wxALIGN_CENTER_VERTICAL);
