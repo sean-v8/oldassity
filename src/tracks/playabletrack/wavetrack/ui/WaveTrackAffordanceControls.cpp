@@ -36,6 +36,8 @@
 #include "ViewInfo.h"
 #include "WaveTrack.h"
 #include "WaveClip.h"
+#include "Sequence.h"
+#include "SampleBlock.h"
 #include "WaveTrackUtilities.h"
 #include "UndoManager.h"
 #include "ShuttleGui.h"
@@ -242,6 +244,57 @@ std::vector<UIHandlePtr> WaveTrackAffordanceControls::HitTest(const TrackPanelMo
     return results;
 }
 
+namespace {
+// A stereo reading belongs to the pair. Never reuse it for just one side,
+// or combine separate mono readings after their loudness gates ran.
+const WaveClip::ImportMeasurement *TitleMeasurement(
+   const WaveClip &left, const WaveClip *right)
+{
+   const auto *m = left.GetImportMeasurement();
+   if (!m || !right)
+      return m && !m->right ? m : nullptr;
+   const auto *r = right->GetImportMeasurement();
+   if (!r || !m->right || r->left != m->left || r->right != m->right ||
+       r->frames != m->frames || r->rate != m->rate ||
+       r->peak != m->peak || r->power != m->power ||
+       left.GetSequence(0)->GetBlockArray().front().sb->GetBlockID() != m->left ||
+       right->GetSequence(0)->GetBlockArray().front().sb->GetBlockID() != m->right ||
+       left.GetClipGain() != right->GetClipGain() ||
+       left.GetClipGainTarget() != right->GetClipGainTarget() ||
+       left.IsClipGainLoudness() != right->IsClipGainLoudness() ||
+       left.IsSharedClipNormalization() != right->IsSharedClipNormalization())
+      return nullptr;
+   return m;
+}
+
+wxString ClipLevels(const WaveClip &clip, const WaveClip::ImportMeasurement &m)
+{
+   const auto db = 20.0 * std::log10(clip.GetClipGain());
+   const bool target = clip.GetClipGainTarget() && !clip.IsSharedClipNormalization();
+   const bool lufs = target && clip.IsClipGainLoudness();
+   auto text = clip.GetClipGainLabel();
+   if (target && text.empty()) {
+      // A normalized stem may already have exactly the requested level.
+      text = wxString::Format(lufs ? "%+.2fdB to %.2fLUFS" : "%+.2fdB to %.2fdB peak",
+         db, *clip.GetClipGainTarget());
+   }
+   const auto append = [&](const wxString &level) {
+      if (!text.empty())
+         text += " / ";
+      text += level;
+   };
+   if (!target || lufs)
+      append(wxString::Format("%.2fdB peak", 20.0 * std::log10(m.peak) + db));
+   if (!lufs && m.power > 0) {
+      const double weight = !m.right && gPrefs->ReadBool(wxT("/ClipGain/DualMono"), true)
+         ? 2.0 : 1.0;
+      // Gain can move quiet blocks across the absolute gate.
+      append(wxString::Format("~%.2fLUFS", 10.0 * std::log10(m.power * weight) + db));
+   }
+   return text;
+}
+}
+
 void WaveTrackAffordanceControls::Draw(TrackPanelDrawingContext& context, const wxRect& rect, unsigned iPass)
 {
     if (iPass == TrackArtist::PassBackground) {
@@ -286,7 +339,10 @@ void WaveTrackAffordanceControls::Draw(TrackPanelDrawingContext& context, const 
                 const auto leftGain = interval->GetClip(0)->GetClipGainLabel();
                 const auto rightClip = waveTrack->NChannels() > 1 ? interval->GetClip(1) : nullptr;
                 const auto rightGain = rightClip ? rightClip->GetClipGainLabel() : leftGain;
-                if (leftGain != rightGain)
+                const auto &left = *interval->GetClip(0);
+                if (const auto *measurement = TitleMeasurement(left, rightClip.get()))
+                   displayName += " (" + ClipLevels(left, *measurement) + ")";
+                else if (leftGain != rightGain)
                    displayName += wxString::Format(" (L %s / R %s)",
                       leftGain.empty() ? wxString{"0.00dB"} : leftGain,
                       rightGain.empty() ? wxString{"0.00dB"} : rightGain);
@@ -731,6 +787,7 @@ struct ClipGainJob
    std::vector<unsigned> revisions;
    std::vector<std::pair<double, double>> timing;
    std::vector<double> result;
+   std::optional<WaveClip::ImportMeasurement> measurement;
    bool sharedNormalization{};
 
    bool IsCurrent(const AudacityProject &project) const
@@ -1036,13 +1093,29 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
 
       // Feed the meter continuously across clip boundaries without creating
       // joined audio or passing any samples for gaps between clips.
-      for (const auto *item : members) {
+      for (auto *item : members) {
          const auto &job = *item;
          const auto &clips = job.clips;
          const auto length = clips.front()->GetVisibleSampleCount();
          std::vector<double> existing;
          for (const auto &clip : clips)
             existing.push_back(clip->GetClipGain());
+         // For rendered mixes and older split stems, collect both statistics
+         // during the existing source scan. Cache only whole, unmodified audio.
+         const bool collect = members.size() == 1 && !perChannel && channels <= 2 &&
+            rate >= 8000 && !TitleMeasurement(*clips.front(),
+               channels == 2 ? clips[1].get() : nullptr) &&
+            std::all_of(clips.begin(), clips.end(), [](const auto &clip) {
+               return !clip->GetTrimLeft() && !clip->GetTrimRight() &&
+                  clip->GetStretchRatio() == 1.0 &&
+                  !clip->GetSequence(0)->GetBlockArray().empty();
+            });
+         const bool reuse = loudness && std::all_of(existing.begin(), existing.end(),
+            [](double g) { return g == 1.0; });
+         std::unique_ptr<EBUR128> raw;
+         if (collect && !reuse)
+            raw = std::make_unique<EBUR128>(rate, channels);
+         double rawPeak{};
          for (sampleCount start = 0; start < length;) {
             if (!job.IsCurrent(project)) {
                abortChanged();
@@ -1056,12 +1129,20 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
             for (size_t sample = 0; sample < size; ++sample) {
                for (size_t channel = 0; channel < channels; ++channel) {
                   const auto group = perChannel ? channel : 0;
-                  const auto value = buffer[channel][sample] * existing[channel];
+                  const auto input = buffer[channel][sample];
+                  if (collect) {
+                     rawPeak = std::max(rawPeak, std::abs(double(input)));
+                     if (raw)
+                        raw->ProcessSampleFromChannel(input, channel);
+                  }
+                  const auto value = input * existing[channel];
                   if (loudness)
                      meters[group]->ProcessSampleFromChannel(value, perChannel ? 0 : channel);
                   else
                      peaks[group] = std::max(peaks[group], std::abs(value));
                }
+               if (raw)
+                  raw->NextSample();
                if (loudness)
                   for (auto &meter : meters)
                      meter->NextSample();
@@ -1071,11 +1152,23 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
             if (progress->Poll(done, total) != BasicUI::ProgressResult::Success)
                return;
          }
+         if (collect && rawPeak > 0) {
+            const auto id = [&](size_t c) {
+               return clips[c]->GetSequence(0)->GetBlockArray().front().sb->GetBlockID();
+            };
+            item->measurement = WaveClip::ImportMeasurement{
+               id(0), channels == 2 ? id(1) : 0, length.as_long_long(),
+               static_cast<int>(rate), rawPeak, raw ? raw->IntegrativeLoudness() : 0.0};
+         }
       }
 
       for (size_t group = 0; group < meterCount; ++group) {
          if (loudness) {
             const auto extent = meters[group]->IntegrativeLoudness();
+            if (auto &m = members.front()->measurement; m && m->power == 0.0 &&
+                std::all_of(members.front()->clips.begin(), members.front()->clips.end(),
+                   [](const auto &clip) { return clip->GetClipGain() == 1.0; }))
+               m->power = extent;
             const auto monoWeight = perChannel || (channels == 1 && useDualMono) ? 2.0 : 1.0;
             if (extent > 0.0)
                multipliers[group] = std::sqrt(std::pow(10.0, targetDb / 10.0) /
@@ -1103,6 +1196,8 @@ void NormalizeClipGain(const CommandContext &context, bool loudness, bool repeat
       for (size_t channel = 0; channel < job.clips.size(); ++channel) {
          const auto gain = job.result[channel];
          auto &clip = *job.clips[channel];
+         if (job.measurement)
+            clip.SetImportMeasurement(*job.measurement);
          if (std::isfinite(gain) && gain > 0.0) {
             const auto base = (clip.IsSharedClipNormalization() || !job.sharedNormalization)
                ? clip.GainBeforeClipNormalization() : clip.GetClipGain();
