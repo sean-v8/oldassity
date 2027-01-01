@@ -73,7 +73,8 @@ LinkedMeter MakeImportMeter(double rate, size_t channels)
       return 0.0;
    };
 }
-const auto installImportMeter = (SetLinkedMeterFactory(MakeImportMeter), true);
+const auto installImportMeter = (SetLinkedMeterFactory(MakeImportMeter),
+   MixRenderJob::SetMeterFactory(MakeImportMeter), true);
 
 struct TrackStages
 {

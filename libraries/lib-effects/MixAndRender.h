@@ -22,6 +22,7 @@ class WaveTrackFactory;
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 /** @brief Mixes together all input tracks, applying any envelopes, amplitude
  * gain, panning, and real-time effects in the process.
@@ -60,6 +61,11 @@ EFFECTS_API TrackListHolder MixAndRender(
 class EFFECTS_API MixRenderJob final
 {
 public:
+   // The application supplies the same streaming R128 meter as linked
+   // import. Pass interleaved frames, then nullptr to retrieve gated power.
+   using Meter = std::function<double(const float *, size_t)>;
+   static void SetMeterFactory(Meter (*factory)(double, size_t));
+
    struct Checkpoint {
       const WaveTrack *audio{};
       size_t processedStages{};
@@ -89,6 +95,11 @@ private:
    MixRenderJob(TrackListHolder result, std::unique_ptr<Mixer> mixer,
       sampleFormat format, double startTime, double endTime);
 
+   void SaveLevels(WaveTrack &mix);
+   Meter mMeter;
+   std::vector<float> mSamples;
+   double mPeak{};
+   long long mFrames{};
    TrackListHolder mResult;
    std::unique_ptr<Mixer> mMixer;
    sampleFormat mFormat;

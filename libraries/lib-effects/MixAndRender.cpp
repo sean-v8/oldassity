@@ -15,11 +15,25 @@ Paul Licameli split from Mix.cpp
 #include "RealtimeEffectList.h"
 #include "StretchingSequence.h"
 #include "WaveTrack.h"
+#include "WaveClip.h"
+#include "SampleBlock.h"
+#include "Sequence.h"
+
+#include <cmath>
 
 #include <algorithm>
 #include <limits>
 
 using WaveTrackConstArray = std::vector < std::shared_ptr < const WaveTrack > >;
+
+namespace {
+MixRenderJob::Meter (*meterFactory)(double, size_t){};
+}
+
+void MixRenderJob::SetMeterFactory(Meter (*factory)(double, size_t))
+{
+   meterFactory = factory;
+}
 
 //TODO-MB: wouldn't it make more sense to DELETE the time track after 'mix and render'?
 std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
@@ -140,8 +154,11 @@ std::unique_ptr<MixRenderJob> MixRenderJob::Begin(
       true, warpOptions,
       startTime, endTime, mono ? 1 : 2, maxBlockLen, false,
       rate, format, true, nullptr, true, Mixer::Stages{}, offlineWorkers);
-   return std::unique_ptr<MixRenderJob>(new MixRenderJob(
+   auto job = std::unique_ptr<MixRenderJob>(new MixRenderJob(
       std::move(result), std::move(mixer), format, startTime, endTime));
+   if (meterFactory && rate >= 8000)
+      job->mMeter = meterFactory(rate, mono ? 1 : 2);
+   return job;
 }
 
 MixRenderJob::MixRenderJob(TrackListHolder result, std::unique_ptr<Mixer> mixer,
@@ -159,12 +176,50 @@ bool MixRenderJob::ProcessNext(size_t maxSamples)
       return false;
 
    auto &mix = static_cast<WaveTrack &>(**mResult->begin());
+   const auto channels = mix.NChannels();
+   if (mMeter)
+      mSamples.resize(blockLen * channels);
    for (auto channel : mix.Channels()) {
-      auto buffer = mMixer->GetBuffer(channel->ReallyGetChannelIndex());
+      const auto index = channel->ReallyGetChannelIndex();
+      auto buffer = mMixer->GetBuffer(index);
+      if (mMeter)
+         SamplesToFloats(buffer, mFormat, mSamples.data() + index, blockLen, 1, channels);
       channel->AppendBuffer(buffer, mFormat, blockLen, 1,
          mMixer->EffectiveFormat());
    }
+   if (mMeter) {
+      for (float sample : mSamples)
+         mPeak = std::max(mPeak, std::abs(double(sample)));
+      mMeter(mSamples.data(), blockLen);
+      mFrames += blockLen;
+   }
    return true;
+}
+
+void MixRenderJob::SaveLevels(WaveTrack &mix)
+{
+   if (!mMeter || !mFrames || !(mPeak > 0) || !std::isfinite(mPeak))
+      return;
+   const auto power = mMeter(nullptr, 0);
+   if (!std::isfinite(power) || power < 0)
+      return;
+
+   // Flush assigns the final sample block IDs. Check both channels before
+   // publishing a shared measurement for the complete rendered clip.
+   WaveClip::ImportMeasurement levels{
+      0, 0, mFrames, static_cast<int>(mix.GetRate()), mPeak, power};
+   for (auto channel : mix.Channels()) {
+      const auto &clips = channel->GetTrack().GetClips();
+      if (clips.size() != 1 || clips.front()->GetVisibleSampleCount().as_long_long() != mFrames)
+         return;
+      const auto &blocks = clips.front()->GetSequence(0)->GetBlockArray();
+      if (blocks.empty() || blocks.front().sb->GetBlockID() <= 0)
+         return;
+      (channel->ReallyGetChannelIndex() ? levels.right : levels.left) =
+         blocks.front().sb->GetBlockID();
+   }
+   for (auto channel : mix.Channels())
+      channel->GetTrack().GetClips().front()->SetImportMeasurement(levels);
 }
 
 size_t MixRenderJob::OfflineWorkerCount() const
@@ -182,6 +237,7 @@ TrackListHolder MixRenderJob::Finish()
    assert(mResult && mMixer);
    auto &mix = static_cast<WaveTrack &>(**mResult->begin());
    mix.Flush();
+   SaveLevels(mix);
    RealtimeEffectList::Get(mix).Clear();
    mMixer.reset();
    return std::move(mResult);
