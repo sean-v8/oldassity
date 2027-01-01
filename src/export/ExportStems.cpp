@@ -1161,15 +1161,44 @@ void ExportStems(AudacityProject &project)
             const auto link = [&](const std::vector<wxString> &group,
                Frame frames, Frame offset) {
                const auto fileChannels = leader->NChannels() / group.size();
+               // Split stems share one stereo gate. Feed the decoded left
+               // samples alongside the right import, including WAV rounding.
+               std::shared_ptr<WaveClip> left;
+               std::unique_ptr<EBUR128> stereo;
+               Frame position{};
+               double peak{};
+               std::vector<float> buffer;
                for (size_t file = 0; file < group.size(); ++file) {
                   const auto base = done;
                   const auto fileFrames = frames / static_cast<Frame>(group.size()) +
                      (file == 0 ? frames % static_cast<Frame>(group.size()) : 0);
+                  LinkedMeter meter;
+                  if (left && rate >= 8000) {
+                     stereo = std::make_unique<EBUR128>(rate, 2);
+                     meter = [&](const float *right, size_t count) {
+                        // Do not store a joint reading as a mono measurement.
+                        if (!right)
+                           return -1.0;
+                        buffer.resize(count);
+                        if (!left->GetSamples(0, reinterpret_cast<samplePtr>(buffer.data()),
+                              floatSample, position, count))
+                           throw ExportError{XO("Could not read the left stem.")};
+                        for (size_t i = 0; i < count; ++i) {
+                           peak = std::max({peak, std::abs(double(buffer[i])),
+                              std::abs(double(right[i]))});
+                           stereo->ProcessSampleFromChannel(buffer[i], 0);
+                           stereo->ProcessSampleFromChannel(right[i], 1);
+                           stereo->NextSample();
+                        }
+                        position += count;
+                        return 0.0;
+                     };
+                  }
                   auto imported = ImportLinkedWav(project, group[file], {},
                      [&](double fraction) {
                         return progress->Poll(base + static_cast<unsigned long long>(
                            fraction * fileFrames), total) == BasicUI::ProgressResult::Success;
-                     });
+                     }, std::move(meter));
                   if (!imported)
                      throw Cancelled{};
                   auto *stem = *imported->Any<WaveTrack>().begin();
@@ -1186,6 +1215,16 @@ void ExportStems(AudacityProject &project)
                          clips.front()->GetVisibleSampleCount().as_long_long() != frames)
                         throw verifyError();
                      auto clip = source.RemoveAndReturnClip(clips.front().get());
+                     if (group.size() == 2 && file == 0)
+                        left = clip;
+                     else if (stereo && position == frames && frames > 0) {
+                        const WaveClip::ImportMeasurement pair{
+                           left->GetSequence(0)->GetBlockArray().front().sb->GetBlockID(),
+                           clip->GetSequence(0)->GetBlockArray().front().sb->GetBlockID(),
+                           frames, rate, peak, stereo->IntegrativeLoudness()};
+                        left->SetImportMeasurement(pair);
+                        clip->SetImportMeasurement(pair);
+                     }
                      clip->SetName(leader->GetName());
                      clip->ShiftBy(static_cast<double>(offset) / rate);
                      if (!leader->GetChannel(file * fileChannels + local)->GetTrack().AddClip(clip))

@@ -21,7 +21,7 @@ PROJECT_FILE_IO_API void SetLinkedMeterFactory(LinkedMeterFactory factory);
 // The callback returns false to cancel before the tracks enter the project.
 PROJECT_FILE_IO_API TrackListHolder ImportLinkedWav(AudacityProject &project,
    const FilePath &path, std::optional<double> peakTargetDb,
-   const std::function<bool(double)> &progress);
+   const std::function<bool(double)> &progress, LinkedMeter customMeter = {});
 
 struct LinkedAudioClipPlacement
 {

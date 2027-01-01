@@ -643,8 +643,8 @@ namespace
       }
    };
 
-   // Import statistics describe one complete interleaved file. Don't
-   // combine separately gated LUFS values or assume split stereo pairs.
+   // Whole-file mono peaks can be combined exactly. Independently gated
+   // mono loudness measurements cannot predict a stereo measurement.
    bool ApplyImportMeasurement(WaveTrack &track, bool loudness, double db)
    {
       const auto channels = track.NChannels();
@@ -665,15 +665,24 @@ namespace
       if (clips.empty())
          return false;
       const auto &m = *clips.front()->GetImportMeasurement();
-      if ((channels == 2) != (m.right != 0))
+      const bool split = channels == 2 && !m.right;
+      if ((channels == 1 && m.right) || (split && loudness))
          return false;
+      double peak = m.peak;
       for (size_t c = 0; c < channels; ++c) {
          const auto &other = *clips[c]->GetImportMeasurement();
-         if (other.left != m.left || other.right != m.right ||
-             other.peak != m.peak || other.power != m.power ||
-             clips[c]->GetClipGain() != clips.front()->GetClipGain() ||
-             clips[c]->GetSequence(0)->GetBlockArray().front().sb->GetBlockID() !=
-                (c ? m.right : m.left))
+         if (other.frames != m.frames || other.rate != m.rate ||
+             clips[c]->GetClipGain() != clips.front()->GetClipGain())
+            return false;
+         if (split) {
+            if (other.right)
+               return false;
+            peak = std::max(peak, other.peak);
+         }
+         else if (other.left != m.left || other.right != m.right ||
+                  other.peak != m.peak || other.power != m.power ||
+                  clips[c]->GetSequence(0)->GetBlockArray().front().sb->GetBlockID() !=
+                     (c ? m.right : m.left))
             return false;
       }
       // Measure both source modes relative to the original file. Applying
@@ -683,7 +692,7 @@ namespace
       if (loudness && m.power <= 0.0)
          return false;
       const auto gain = loudness ? std::sqrt(std::pow(10.0, db / 10.0) / (m.power * weight))
-                                 : std::pow(10.0, db / 20.0) / m.peak;
+                                 : std::pow(10.0, db / 20.0) / peak;
       if (!(gain > 0) || !std::isfinite(gain))
          return false;
       for (auto &clip : clips)

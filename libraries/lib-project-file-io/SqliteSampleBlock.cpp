@@ -529,7 +529,8 @@ void SetLinkedMeterFactory(LinkedMeterFactory factory)
 }
 
 TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
-   std::optional<double> peakTargetDb, const std::function<bool(double)> &progress)
+   std::optional<double> peakTargetDb, const std::function<bool(double)> &progress,
+   LinkedMeter customMeter)
 {
    auto reference = ReadLinkedFileIdentity(path);
    LinkedWavReader reader{reference};
@@ -561,8 +562,9 @@ TrackListHolder ImportLinkedWav(AudacityProject &project, const FilePath &path,
    const auto chunkSize = clips.front()->GetSequence(0)->GetMaxBlockSize();
    std::vector<float> interleaved(chunkSize * clips.size());
    std::vector<float> mono(chunkSize);
-   auto meter = linkedMeterFactory && reader.info.samplerate >= 8000
-      ? linkedMeterFactory(reader.info.samplerate, clips.size()) : LinkedMeter{};
+   auto meter = std::move(customMeter);
+   if (!meter && linkedMeterFactory && reader.info.samplerate >= 8000)
+      meter = linkedMeterFactory(reader.info.samplerate, clips.size());
    double peak = 0.0;
    for (sf_count_t start = 0; start < reader.info.frames;) {
       const auto frames = std::min<sf_count_t>(chunkSize, reader.info.frames - start);
