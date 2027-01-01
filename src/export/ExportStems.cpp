@@ -972,7 +972,8 @@ void ExportStems(AudacityProject &project)
    }
    const auto &history = SyncNotes::Get(project).clockHistory;
    if (!history.empty())
-      syncText += "\nRecorder sync history (original timeline samples):\n" + history;
+      syncText = "Recorder sync history (original timeline samples):\n" + history +
+         (syncText.empty() ? "" : "\n") + syncText;
    const auto &notes = SyncNotes::Get(project).text;
    if (!notes.empty()) {
       if (!syncText.empty())
