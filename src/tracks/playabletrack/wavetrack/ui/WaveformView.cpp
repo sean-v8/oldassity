@@ -23,6 +23,8 @@ Paul Licameli split from WaveChannelView.cpp
 #include "Envelope.h"
 #include "../../../../EnvelopeEditor.h"
 #include "../../../../ProjectSettings.h"
+#include "../../../../ProjectAudioManager.h"
+#include "../../../../RecordingEnvelope.h"
 #include "SelectedRegion.h"
 #include "SyncLock.h"
 #include "../../../../TrackArt.h"
@@ -1011,6 +1013,25 @@ void WaveformView::DoDraw(TrackPanelDrawingContext &context, size_t channel,
       DrawClipWaveform(context, track, *pInterval, rect,
          dB, muted, (&pInterval->GetClip() == selectedClip), preview,
          TrackWaveformPreview::IsShowingBeforeClipNormalization(leader));
+   }
+   if (auto *project = track.GetOwner()->GetOwner()) {
+      if (const auto *live = ProjectAudioManager::Get(*project).FindRecordingEnvelope(track)) {
+         const auto &zoom = *artist->pZoomInfo;
+         float low, high;
+         WaveformScale::Get(track).GetDisplayBounds(low, high);
+         const auto range = WaveformSettings::Get(track).dBRange;
+         const auto y = [&](float value) {
+            return rect.y + std::clamp(GetWaveYPos(value, low, high,
+               rect.height, dB, true, range, false), 0, rect.height - 1);
+         };
+         artist->SetColours(0);
+         dc.SetPen(muted ? artist->muteSamplePen : artist->samplePen);
+         if (rect.height > 0)
+            live->Visit(zoom.PositionToTime(0), zoom.PositionToTime(rect.width),
+               rect.width, [&](int x, float minimum, float maximum) {
+                  dc.DrawLine(rect.x + x, y(maximum), rect.x + x, y(minimum) + 1);
+               });
+      }
    }
    DrawBoldBoundaries(context, track, rect);
 

@@ -1121,6 +1121,10 @@ void ProjectWindow::FixScrollbars()
    }
    LastTime =
       std::max(LastTime, viewInfo.selectedRegion.t1());
+   // File takes have no project clip until Stop.
+   if (ProjectAudioIO::Get(project).IsAudioActive() &&
+       AudioIO::Get()->GetNumCaptureChannels())
+      LastTime = std::max(LastTime, AudioIO::Get()->GetStreamTime());
 
    const double screen =
       viewInfo.GetScreenEndTime() - viewInfo.h;

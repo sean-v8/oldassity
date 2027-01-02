@@ -23,6 +23,8 @@ Paul Licameli split from ProjectManager.h
 
 constexpr int RATE_NOT_SELECTED{ -1 };
 
+class RecordingEnvelope;
+class Track;
 class AudacityProject;
 struct AudioIOStartStreamOptions;
 class TrackList;
@@ -92,6 +94,8 @@ public:
    // Whether recording into this project (not just into some project) is
    // active
    bool Recording() const;
+   bool UpdateRecordingEnvelopes();
+   const RecordingEnvelope *FindRecordingEnvelope(const Track &track) const;
 
    bool Stopping() const { return mStopping; }
 

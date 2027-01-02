@@ -459,6 +459,8 @@ void TrackPanel::OnTimer(wxTimerEvent& )
       // Periodically update the display while recording
 
       if ((mTimeCount % 5) == 0) {
+         if (ProjectAudioManager::Get(*p).UpdateRecordingEnvelopes())
+            MakeParentRedrawScrollbars();
          // Must tell OnPaint() to recreate the backing bitmap
          // since we've not done a full refresh.
          mRefreshBacking = true;

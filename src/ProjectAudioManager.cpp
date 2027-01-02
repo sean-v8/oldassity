@@ -10,6 +10,7 @@ Paul Licameli split from ProjectManager.cpp
 
 
 #include "ProjectAudioManager.h"
+#include "RecordingEnvelope.h"
 #include "TrackWaveformPreview.h"
 #include "StretchingSequence.h"
 #include <wx/log.h>
@@ -1124,6 +1125,7 @@ struct ProjectAudioManager::FileCapture final : RecordableSequence
          frames += written;
       if (written != wanted)
          Fail(XO("Could not write all recording samples to %s. The file was kept.").Format(filePath));
+      envelope.Append(reinterpret_cast<const float *>(buffer), len);
       if (Clock::now() - lastCheckpoint >= std::chrono::seconds{2})
          Checkpoint();
       // The audio is in the external file. No project sample block was added.
@@ -1150,6 +1152,7 @@ struct ProjectAudioManager::FileCapture final : RecordableSequence
    std::shared_ptr<WaveTrack> destination;
    const wxString filePath, clipName;
    const double startTime, rate;
+   RecordingEnvelope envelope{startTime, rate};
    sf_count_t frames{};
    bool finalized{};
    std::vector<std::pair<double, double>> dropouts;
@@ -1592,6 +1595,21 @@ void ProjectAudioManager::OnAudioIONewBlocks()
    auto &projectFileIO = ProjectFileIO::Get( project );
 
    wxTheApp->CallAfter( [&]{ projectFileIO.AutoSave(true); });
+}
+
+bool ProjectAudioManager::UpdateRecordingEnvelopes()
+{
+   for (const auto &capture : mFileCaptures)
+      capture->envelope.Update();
+   return !mFileCaptures.empty();
+}
+
+const RecordingEnvelope *ProjectAudioManager::FindRecordingEnvelope(const Track &track) const
+{
+   for (const auto &capture : mFileCaptures)
+      if (capture->destination.get() == &track)
+         return &capture->envelope;
+   return nullptr;
 }
 
 void ProjectAudioManager::LinkRecordedFiles()
