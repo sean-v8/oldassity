@@ -221,6 +221,10 @@ void PlayIndicatorOverlay::OnTimer(Observer::Message)
                newPos = viewInfo.OffsetTimeByPixels( newPos, -width );
                newPos = std::max( newPos, window.ScrollingLowerBoundTime() );
             }
+            if (gAudioIO->GetNumCaptureChannels()) {
+               const auto span = viewInfo.GetScreenEndTime() - viewInfo.h;
+               newPos = std::max(0.0, playPos - 0.9 * span);
+            }
             window.TP_ScrollWindow(newPos);
             // Might yet be off screen, check it
             onScreen = playPos >= 0.0 &&

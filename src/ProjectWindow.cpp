@@ -1870,12 +1870,38 @@ void ProjectWindow::PlaybackScroller::OnTimer()
    }
 }
 
+namespace {
+constexpr double recordingHeadFraction = 0.9;
+
+double RecordingPosition(const AudacityProject &project)
+{
+   if (ProjectAudioIO::Get(project).IsAudioActive() &&
+       AudioIO::Get()->GetNumCaptureChannels())
+      return AudioIO::Get()->GetStreamTime();
+   return -1.0;
+}
+
+bool ZoomRecording(ProjectWindow &window, AudacityProject &project, double factor)
+{
+   if (RecordingPosition(project) < 0.0)
+      return false;
+   window.ZoomBy(factor);
+   const auto &view = ViewInfo::Get(project);
+   const auto span = view.GetScreenEndTime() - view.h;
+   window.TP_ScrollWindow(std::max(0.0,
+      RecordingPosition(project) - recordingHeadFraction * span));
+   return true;
+}
+}
+
 void ProjectWindow::ZoomInByFactor( double ZoomFactor )
 {
    auto pProject = FindProject();
    if (!pProject)
       return;
    auto &project = *pProject;
+   if (ZoomRecording(*this, project, ZoomFactor))
+      return;
    auto &viewInfo = ViewInfo::Get( project );
 
    auto gAudioIO = AudioIO::Get();
@@ -1959,6 +1985,8 @@ void ProjectWindow::ZoomOutByFactor( double ZoomFactor )
    if (!pProject)
       return;
    auto &project = *pProject;
+   if (ZoomRecording(*this, project, ZoomFactor))
+      return;
    auto &viewInfo = ViewInfo::Get( project );
 
    //Zoom() may change these, so record original values:
@@ -1982,7 +2010,8 @@ double ProjectWindow::GetZoomOfToFit() const
    auto &tracks = TrackList::Get(project);
    auto &viewInfo = ViewInfo::Get(project);
 
-   const double end = tracks.GetEndTime();
+   const auto head = RecordingPosition(project);
+   const double end = std::max(tracks.GetEndTime(), head);
    const double start = viewInfo.bScrollBeyondZero
       ? std::min(tracks.GetStartTime(), 0.0)
       : 0;
@@ -1992,6 +2021,8 @@ double ProjectWindow::GetZoomOfToFit() const
       return viewInfo.GetZoom();
 
    auto w = viewInfo.GetTracksUsableWidth();
+   if (head >= 0.0)
+      return recordingHeadFraction * w / len;
    w -= 10;
    return w/len;
 }
@@ -2010,7 +2041,13 @@ void ProjectWindow::DoZoomFit()
       ? std::min(tracks.GetStartTime(), 0.0)
       : 0;
 
-   window.Zoom( window.GetZoomOfToFit() );
+   if (RecordingPosition(project) >= 0.0) {
+      // Fit once, without scrolling to the edit selection first.
+      viewInfo.SetZoom(window.GetZoomOfToFit());
+      window.FixScrollbars();
+   }
+   else
+      window.Zoom( window.GetZoomOfToFit() );
    window.TP_ScrollWindow(start);
 }
 
